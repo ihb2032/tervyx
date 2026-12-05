@@ -146,26 +146,26 @@ test "ascii differential checks across lengths and positions" {
 ///|
 test "SearchValues differential for exact ASCII and aliasing 8-bit sets" {
   // Pure ASCII set (exact_lut == true).
-  let json_sv = @memscan.SearchValues::from_bytes(b"\"\\\r\n")
+  let json_sv = @memscan.SearchValues(b"\"\\\r\n")
   assert_true(json_sv.contains(b'"'))
   assert_true(json_sv.contains(b'\\'))
   assert_false(json_sv.contains(b'a'))
   assert_false(json_sv.contains(b'\xFF'))
 
   // Aliasing 8-bit set (0x01 and 0x82 share nibble bits causing 0x02 / 0x81 false-positive candidates in LUT).
-  let alias_sv = @memscan.SearchValues::from_bytes(b"\x01\x82")
+  let alias_sv = @memscan.SearchValues(b"\x01\x82")
   assert_true(alias_sv.contains(b'\x01'))
   assert_true(alias_sv.contains(b'\x82'))
   assert_false(alias_sv.contains(b'\x02'))
   assert_false(alias_sv.contains(b'\x81'))
 
   // Empty set.
-  let empty_sv = @memscan.SearchValues::from_bytes(b"")
+  let empty_sv = @memscan.SearchValues(b"")
   assert_eq(empty_sv.index_of_any(b"0123456789abcdef0123"), None)
   assert_eq(empty_sv.index_of_any_except(b"0123456789abcdef0123"), Some(0))
 
   // All-match set for index_of_any_except tail.
-  let ab_sv = @memscan.SearchValues::from_bytes(b"ab")
+  let ab_sv = @memscan.SearchValues(b"ab")
   assert_eq(ab_sv.index_of_any_except(b"abababababababababab"), None)
   assert_eq(ab_sv.index_of_any_except(b"abababababababababX"), Some(18))
   assert_eq(ab_sv.index_of_any_except(b"abababXabababababab"), Some(6))

@@ -15,11 +15,10 @@ fn find_byte_impl(haystack : BytesView, needle : Byte) -> Int32? {
       i += 16
     }
   }
-  while i < len {
-    if haystack.unsafe_get(i) == needle {
-      return Some(i)
+  for j in i..<len {
+    if haystack.unsafe_get(j) == needle {
+      return Some(j)
     }
-    i += 1
   }
   None
 }
@@ -41,10 +40,9 @@ fn rfind_byte_impl(haystack : BytesView, needle : Byte) -> Int32? {
       i = base
     }
   }
-  while i > 0 {
-    i -= 1
-    if haystack.unsafe_get(i) == needle {
-      return Some(i)
+  for j in i>..0 {
+    if haystack.unsafe_get(j) == needle {
+      return Some(j)
     }
   }
   None
@@ -69,12 +67,11 @@ fn find_byte2_impl(haystack : BytesView, b1 : Byte, b2 : Byte) -> Int32? {
       i += 16
     }
   }
-  while i < len {
-    let c = haystack.unsafe_get(i)
+  for j in i..<len {
+    let c = haystack.unsafe_get(j)
     if c == b1 || c == b2 {
-      return Some(i)
+      return Some(j)
     }
-    i += 1
   }
   None
 }
@@ -105,12 +102,11 @@ fn find_byte3_impl(
       i += 16
     }
   }
-  while i < len {
-    let c = haystack.unsafe_get(i)
+  for j in i..<len {
+    let c = haystack.unsafe_get(j)
     if c == b1 || c == b2 || c == b3 {
-      return Some(i)
+      return Some(j)
     }
-    i += 1
   }
   None
 }
@@ -131,11 +127,10 @@ fn count_byte_impl(haystack : BytesView, needle : Byte) -> Int32 {
       i += 16
     }
   }
-  while i < len {
-    if haystack.unsafe_get(i) == needle {
+  for j in i..<len {
+    if haystack.unsafe_get(j) == needle {
       count += 1
     }
-    i += 1
   }
   count
 }
@@ -151,11 +146,10 @@ fn find_non_ascii_impl(data : BytesView) -> Int32? {
     }
     i += 16
   }
-  while i < len {
-    if (data.unsafe_get(i).to_int() & 0x80) != 0 {
-      return Some(i)
+  for j in i..<len {
+    if (data.unsafe_get(j).to_int() & 0x80) != 0 {
+      return Some(j)
     }
-    i += 1
   }
   None
 }
@@ -163,6 +157,18 @@ fn find_non_ascii_impl(data : BytesView) -> Int32? {
 ///|
 /// Precomputed lookup table for scanning arbitrary byte sets, inspired by
 /// .NET `SearchValues<Byte>` and `simdjson` nibble classification.
+///
+/// For any pure ASCII byte set (`0x00..0x7F`), the two 16-byte nibble lookup
+/// tables are exact with zero false-positive verification on SIMD targets.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let delims = @memscan.SearchValues(b"\"\\\r\n")
+///   debug_inspect(delims.index_of_any(b"plain text\nnext"), content="Some(10)")
+///   debug_inspect(delims.index_of_any_except(b"\r\n\"ok"), content="Some(3)")
+/// }
+/// ```
 pub struct SearchValues {
   priv lo_lut : V128
   priv hi_lut : V128
@@ -171,8 +177,8 @@ pub struct SearchValues {
 }
 
 ///|
-/// Builds a `SearchValues` matcher for the bytes present in `needles`.
-pub fn SearchValues::from_bytes(needles : BytesView) -> SearchValues {
+/// Builds a `SearchValues` matcher containing every byte present in `needles`.
+pub fn SearchValues::SearchValues(needles : BytesView) -> SearchValues {
   let table = FixedArray::make(256, b'\x00')
   let lo_arr = FixedArray::make(16, b'\x00')
   let hi_arr = FixedArray::make(16, b'\x00')
@@ -205,7 +211,8 @@ pub fn SearchValues::from_bytes(needles : BytesView) -> SearchValues {
 }
 
 ///|
-/// Finds the first index in `haystack` matching any byte in this set.
+/// Finds the first index in `haystack` matching any byte in this set in `O(n)`
+/// time.
 pub fn SearchValues::index_of_any(
   self : SearchValues,
   haystack : BytesView,
@@ -245,17 +252,17 @@ pub fn SearchValues::index_of_any(
       }
     }
   }
-  while i < len {
-    if self.contains(haystack.unsafe_get(i)) {
-      return Some(i)
+  for j in i..<len {
+    if self.contains(haystack.unsafe_get(j)) {
+      return Some(j)
     }
-    i += 1
   }
   None
 }
 
 ///|
-/// Finds the first index in `haystack` that does NOT belong to this set.
+/// Finds the first index in `haystack` that does not belong to this set in
+/// `O(n)` time.
 pub fn SearchValues::index_of_any_except(
   self : SearchValues,
   haystack : BytesView,
@@ -278,11 +285,10 @@ pub fn SearchValues::index_of_any_except(
       i += 16
     }
   }
-  while i < len {
-    if !self.contains(haystack.unsafe_get(i)) {
-      return Some(i)
+  for j in i..<len {
+    if !self.contains(haystack.unsafe_get(j)) {
+      return Some(j)
     }
-    i += 1
   }
   None
 }
@@ -323,13 +329,12 @@ fn find_bytes_multi(
       i += 16
     }
   }
-  while i < limit {
-    if haystack.unsafe_get(i) == first &&
-      haystack.unsafe_get(i + last_off) == last &&
-      bytes_match_inner(haystack, i, needle, nlen) {
-      return Some(i)
+  for j in i..<limit {
+    if haystack.unsafe_get(j) == first &&
+      haystack.unsafe_get(j + last_off) == last &&
+      bytes_match_inner(haystack, j, needle, nlen) {
+      return Some(j)
     }
-    i += 1
   }
   None
 }

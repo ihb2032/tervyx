@@ -1,25 +1,66 @@
+// ── Single & Multi-Byte Search ────────────────────────────────────────
+
 ///|
-/// Finds the first index of `needle` in `haystack`.
-/// Uses 16-byte `V128` SIMD scanning on `wasm`/`wasm-gc`/`native` and a tight
-/// scalar loop on `js`.
+/// Finds the first index of `needle` in `haystack`, or `None` if absent.
+///
+/// Runs in `O(n)` time, scanning 16 bytes per step with `V128` SIMD on
+/// `wasm` / `wasm-gc` / `native` and a tight scalar loop on `js`.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   debug_inspect(@memscan.find_byte(b"hello world", b'w'), content="Some(6)")
+///   debug_inspect(@memscan.find_byte(b"hello", b'z'), content="None")
+/// }
+/// ```
 pub fn find_byte(haystack : BytesView, needle : Byte) -> Int32? {
   find_byte_impl(haystack, needle)
 }
 
 ///|
-/// Finds the last index of `needle` in `haystack`.
+/// Finds the last index of `needle` in `haystack`, or `None` if absent.
+///
+/// Runs in `O(n)` time from the end of `haystack`.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   debug_inspect(@memscan.rfind_byte(b"abracadabra", b'a'), content="Some(10)")
+///   debug_inspect(@memscan.rfind_byte(b"hello", b'z'), content="None")
+/// }
+/// ```
 pub fn rfind_byte(haystack : BytesView, needle : Byte) -> Int32? {
   rfind_byte_impl(haystack, needle)
 }
 
 ///|
 /// Finds the first index of either `b1` or `b2` in `haystack`.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   debug_inspect(
+///     @memscan.find_byte2(b"key=value\n", b'=', b'\n'),
+///     content="Some(3)",
+///   )
+/// }
+/// ```
 pub fn find_byte2(haystack : BytesView, b1 : Byte, b2 : Byte) -> Int32? {
   find_byte2_impl(haystack, b1, b2)
 }
 
 ///|
 /// Finds the first index of `b1`, `b2`, or `b3` in `haystack`.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   debug_inspect(
+///     @memscan.find_byte3(b"a,b;c:d", b';', b':', b','),
+///     content="Some(1)",
+///   )
+/// }
+/// ```
 pub fn find_byte3(
   haystack : BytesView,
   b1 : Byte,
@@ -30,29 +71,67 @@ pub fn find_byte3(
 }
 
 ///|
-/// Counts occurrences of `needle` in `haystack`.
+/// Counts total occurrences of `needle` in `haystack` in `O(n)` time.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   inspect(@memscan.count_byte(b"banana", b'a'), content="3")
+/// }
+/// ```
 pub fn count_byte(haystack : BytesView, needle : Byte) -> Int32 {
   count_byte_impl(haystack, needle)
 }
 
+// ── ASCII Validation ──────────────────────────────────────────────────
+
 ///|
-/// Finds the first non-ASCII byte (`>= 0x80`) in `data`, or `None` if all bytes
-/// are valid 7-bit ASCII.
+/// Finds the first non-ASCII byte (`>= 0x80`) in `data`, or `None` if every
+/// byte is valid 7-bit ASCII.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   debug_inspect(@memscan.find_non_ascii(b"ascii"), content="None")
+///   debug_inspect(@memscan.find_non_ascii(b"hi\x80!"), content="Some(2)")
+/// }
+/// ```
 pub fn find_non_ascii(data : BytesView) -> Int32? {
   find_non_ascii_impl(data)
 }
 
 ///|
 /// Returns `true` if every byte in `data` is valid 7-bit ASCII (`<= 0x7F`).
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   assert_true(@memscan.is_valid_ascii(b"hello 123"))
+///   assert_false(@memscan.is_valid_ascii(b"hello \xFF"))
+/// }
+/// ```
 pub fn is_valid_ascii(data : BytesView) -> Bool {
   find_non_ascii(data) is None
 }
 
+// ── SearchValues Shared Inspection ────────────────────────────────────
+
 ///|
-/// Returns `true` if `b` belongs to this `SearchValues` set.
+/// Returns `true` if `b` belongs to this `SearchValues` set in `O(1)` time.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let sv = @memscan.SearchValues(b"\"\\\r\n")
+///   assert_true(sv.contains(b'"'))
+///   assert_false(sv.contains(b'a'))
+/// }
+/// ```
 pub fn SearchValues::contains(self : SearchValues, b : Byte) -> Bool {
   self.table.unsafe_get(b.to_int()) != b'\x00'
 }
+
+// ── Substring Search ──────────────────────────────────────────────────
 
 ///|
 fn bytes_match_inner(
@@ -62,7 +141,7 @@ fn bytes_match_inner(
   nlen : Int32,
 ) -> Bool {
   for j in 1..<(nlen - 1) {
-    if haystack.unsafe_get(pos + j) != needle.unsafe_get(j) {
+    guard haystack.unsafe_get(pos + j) == needle.unsafe_get(j) else {
       return false
     }
   }
@@ -70,19 +149,26 @@ fn bytes_match_inner(
 }
 
 ///|
-/// Finds the first index of `needle` inside `haystack`. Returns `Some(0)` for
-/// an empty `needle`.
+/// Finds the first index of `needle` inside `haystack`, or `None` if absent.
+///
+/// Returns `Some(0)` when `needle` is empty. Uses SIMD first+last byte
+/// filtering on `wasm` / `wasm-gc` / `native`.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   debug_inspect(
+///     @memscan.find_bytes(b"hello tervyx!", b"tervyx"),
+///     content="Some(6)",
+///   )
+///   debug_inspect(@memscan.find_bytes(b"hello", b""), content="Some(0)")
+/// }
+/// ```
 pub fn find_bytes(haystack : BytesView, needle : BytesView) -> Int32? {
   let hlen = haystack.length()
   let nlen = needle.length()
-  if nlen == 0 {
-    return Some(0)
-  }
-  if nlen > hlen {
-    return None
-  }
-  if nlen == 1 {
-    return find_byte(haystack, needle.unsafe_get(0))
-  }
+  guard nlen > 0 else { Some(0) }
+  guard nlen <= hlen else { None }
+  guard nlen > 1 else { find_byte(haystack, needle.unsafe_get(0)) }
   find_bytes_multi(haystack, needle, hlen, nlen)
 }

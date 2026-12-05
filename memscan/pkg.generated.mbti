@@ -24,8 +24,8 @@ pub fn rfind_byte(BytesView, Byte) -> Int32?
 pub struct SearchValues {
   // private fields
 }
+pub fn SearchValues::SearchValues(BytesView) -> Self
 pub fn SearchValues::contains(Self, Byte) -> Bool
-pub fn SearchValues::from_bytes(BytesView) -> Self
 pub fn SearchValues::index_of_any(Self, BytesView) -> Int32?
 pub fn SearchValues::index_of_any_except(Self, BytesView) -> Int32?
 
