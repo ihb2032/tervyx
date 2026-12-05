@@ -55,11 +55,14 @@ You can browse and install extra skills here:
   `assert_true(pattern is Pattern(...))` for deterministic algorithms and
   data-structure contracts; use `debug_inspect` with `derive(Debug)` for
   structured snapshots rather than `Show`.
+- Run `moon prove` (on Linux / WSL2 with Z3 `4.12.6`) to verify the Why3/Z3
+  proof obligations in `internal/verified_core`. CI enforces `moon prove` on
+  `ubuntu-latest`.
 - Run `moon bench --target all --release` to execute benchmarks across `wasm`,
   `wasm-gc`, `js`, and `native` and confirm they stay runnable without runtime
   errors. Every public sub-package must ship `*_bench_test.mbt` comparing
   against `moonbitlang/core` or scalar baselines and record cross-backend
-  results in `docs/benchmark/<pkg>.md`.
+  design and benchmark results in `docs/packages/<pkg>.md`.
 
 ## One Fact, One Home
 
@@ -71,6 +74,8 @@ elsewhere:
 | --- | --- |
 | A rule CI enforces | the workflow or guard script that enforces it |
 | What a symbol does and its complexity/contract | its docstring (rendered by `moon doc` and mooncakes.io) |
+| Unified container & scanner API vocabulary | `docs/api_conventions.md` |
+| Per-package design tradeoffs, formal proofs, and 4-backend benchmarks | `docs/packages/<pkg>.md` |
 | Module version and supported backends | `moon.mod` |
 | Toolchain version pin | `.github/workflows/ci.yml` and `.github/workflows/docs.yml` (kept in sync by `open_update_prs.sh`) |
 | What each guard governs and how to run it | this file |
@@ -125,7 +130,8 @@ The hook runs the fast local gate (`moon check --deny-warn`, `moon fmt`,
   `moon coverage analyze` and require it to report
   `All source files are fully covered`.
 - Ensure `moon check --deny-warn`, `moon fmt --check`, `moon info` (clean diff),
-  `moon test --target all`, `moon bench`, and the guard scripts all pass.
+  `moon prove`, `moon test --target all`, `moon bench`, and the guard scripts
+  all pass.
 - Update user-facing documentation and design/plan documents whenever behavior
   or public APIs change.
 - Each commit must contain only files changed for the current task. Stage files
