@@ -1,0 +1,20 @@
+import {
+  "ihb2032/tervyx/internal/simd_probe",
+}
+
+import {
+  "moonbitlang/core/bench",
+  "moonbitlang/core/hashmap",
+  "moonbitlang/core/sorted_map",
+} for "test"
+
+// `simd_probe` is used by `group_simd.mbt` on `wasm` and `native` targets only.
+
+warnings = "-unused_package"
+
+options(
+  targets: {
+    "group_simd.mbt": [ "wasm", "native" ],
+    "group_scalar.mbt": [ "wasm-gc", "js" ],
+  },
+)
