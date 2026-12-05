@@ -9,11 +9,12 @@ fn next_rng(state : Ref[UInt64]) -> UInt64 {
 
 ///|
 test "Key null sentinel and #valtype traits" {
-  let null_key = @slot_map.Key::null()
+  let null_key : @slot_map.Key = Default::default()
   assert_true(null_key.is_null())
+  assert_eq(null_key, @slot_map.Key::null())
   assert_eq(null_key.index(), 0)
   assert_eq(null_key.version(), 0U)
-  let sm : @slot_map.SlotMap[Int32] = @slot_map.SlotMap::new(capacity=-4)
+  let sm : @slot_map.SlotMap[Int32] = @slot_map.SlotMap(capacity=-4)
   assert_false(sm.contains_key(null_key))
   assert_eq(sm.get(null_key), None)
   assert_false(sm.set(null_key, 1))
@@ -32,11 +33,16 @@ test "Key null sentinel and #valtype traits" {
 }
 
 ///|
-test "SlotMap ABA protection, insert_with_key, retain, drain, and 5000-step differential" {
-  let sm : @slot_map.SlotMap[Int32] = @slot_map.SlotMap::new(capacity=4)
-  let self_key = sm.insert_with_key(fn(k) { k.index() * 10 + 7 })
+test "SlotMap ABA protection, traits, insert_with_key, retain, drain, and 5000-step differential" {
+  let def : @slot_map.SlotMap[Int32] = Default::default()
+  assert_true(def.is_empty())
+  debug_inspect(def, content="<SlotMap: {}>")
+
+  let sm : @slot_map.SlotMap[Int32] = @slot_map.SlotMap(capacity=4)
+  let self_key = sm.insert_with_key(k => k.index() * 10 + 7)
   assert_eq(sm.get(self_key), Some(7))
   assert_eq(sm.slot_count(), 1)
+  debug_inspect(sm, content="<SlotMap: { { idx: 0, ver: 1 }: 7 }>")
   assert_eq(sm.remove(self_key), Some(7))
   // Re-insert reuses slot 0 with bumped version; old key must NOT match!
   let reused = sm.insert(99)
@@ -49,7 +55,7 @@ test "SlotMap ABA protection, insert_with_key, retain, drain, and 5000-step diff
 
   let k2 = sm.insert(200)
   let k3 = sm.insert(300)
-  sm.retain(fn(_, v) { v >= 200 })
+  sm.retain((_, v) => v >= 200)
   assert_eq(sm.length(), 2)
   assert_false(sm.contains_key(reused))
   assert_true(sm.contains_key(k2))
@@ -59,9 +65,9 @@ test "SlotMap ABA protection, insert_with_key, retain, drain, and 5000-step diff
   assert_true(sm.is_empty())
   assert_eq(sm.get(k2), None)
 
-  // Randomized 5000-step differential test vs Map[Key, Int] + stale key bank.
+  // Randomized 5000-step differential test vs Map[Key, Int32] + stale key bank.
   let rng = Ref(0x13579BDF2468ACE0UL)
-  let map : @slot_map.SlotMap[Int32] = @slot_map.SlotMap::new()
+  let map : @slot_map.SlotMap[Int32] = @slot_map.SlotMap()
   let ref_map : Map[@slot_map.Key, Int32] = Map([])
   let live_keys : Array[@slot_map.Key] = []
   let stale_keys : Array[@slot_map.Key] = []
@@ -111,13 +117,13 @@ test "SlotMap ABA protection, insert_with_key, retain, drain, and 5000-step diff
     assert_eq(map.length(), ref_map.length())
     assert_eq(map.is_empty(), ref_map.is_empty())
     if step % 250 == 0 {
-      // Cross-check keys(), values(), and iter2() against ref_map.
       let mut seen = 0
       for k, v in map.iter2() {
         assert_eq(ref_map.get(k), Some(v))
         seen += 1
       }
       assert_eq(seen, ref_map.length())
+      assert_eq(map.iter().count(), ref_map.length())
       assert_eq(map.keys().count(), ref_map.length())
       assert_eq(map.values().count(), ref_map.length())
     }
@@ -125,8 +131,12 @@ test "SlotMap ABA protection, insert_with_key, retain, drain, and 5000-step diff
 }
 
 ///|
-test "DenseSlotMap 5000-step differential test and dense packing" {
-  let empty : @slot_map.DenseSlotMap[Int32] = @slot_map.DenseSlotMap::new(
+test "DenseSlotMap 5000-step differential test, traits, and dense packing" {
+  let def : @slot_map.DenseSlotMap[Int32] = Default::default()
+  assert_true(def.is_empty())
+  debug_inspect(def, content="<DenseSlotMap: {}>")
+
+  let empty : @slot_map.DenseSlotMap[Int32] = @slot_map.DenseSlotMap(
     capacity=-2,
   )
   let null_key = @slot_map.Key::null()
@@ -134,9 +144,12 @@ test "DenseSlotMap 5000-step differential test and dense packing" {
   assert_eq(empty.get(null_key), None)
   assert_false(empty.set(null_key, 1))
   assert_eq(empty.remove(null_key), None)
+  let dk = empty.insert(42)
+  debug_inspect(empty, content="<DenseSlotMap: { { idx: 0, ver: 1 }: 42 }>")
+  ignore(empty.remove(dk))
 
   let rng = Ref(0x2468ACE013579BDFUL)
-  let dsm : @slot_map.DenseSlotMap[Int32] = @slot_map.DenseSlotMap::new()
+  let dsm : @slot_map.DenseSlotMap[Int32] = @slot_map.DenseSlotMap()
   let ref_map : Map[@slot_map.Key, Int32] = Map([])
   let live_keys : Array[@slot_map.Key] = []
   let stale_keys : Array[@slot_map.Key] = []
@@ -193,6 +206,7 @@ test "DenseSlotMap 5000-step differential test and dense packing" {
         count += 1
       }
       assert_eq(count, ref_map.length())
+      assert_eq(dsm.iter().count(), ref_map.length())
       assert_eq(dsm.keys().count(), ref_map.length())
       assert_eq(dsm.values().count(), ref_map.length())
     }
@@ -200,11 +214,13 @@ test "DenseSlotMap 5000-step differential test and dense packing" {
 }
 
 ///|
-test "SecondaryMap version safety and differential test" {
-  let primary : @slot_map.SlotMap[String] = @slot_map.SlotMap::new()
-  let sec : @slot_map.SecondaryMap[Int32] = @slot_map.SecondaryMap::new(
-    capacity=-1,
-  )
+test "SecondaryMap version safety, traits, and differential test" {
+  let def : @slot_map.SecondaryMap[Int32] = Default::default()
+  assert_true(def.is_empty())
+  debug_inspect(def, content="<SecondaryMap: {}>")
+
+  let primary : @slot_map.SlotMap[String] = @slot_map.SlotMap()
+  let sec : @slot_map.SecondaryMap[Int32] = @slot_map.SecondaryMap(capacity=-1)
   let null_key = @slot_map.Key::null()
   assert_eq(sec.insert(null_key, 1), None)
   assert_false(sec.contains_key(null_key))
@@ -215,6 +231,7 @@ test "SecondaryMap version safety and differential test" {
   let k2 = primary.insert("b")
   assert_eq(sec.insert(k1, 10), None)
   assert_eq(sec.insert(k1, 11), Some(10))
+  debug_inspect(sec, content="<SecondaryMap: { { idx: 0, ver: 1 }: 11 }>")
   assert_eq(sec.insert(k2, 20), None)
   assert_eq(sec.length(), 2)
   assert_true(sec.contains_key(k1))
@@ -236,6 +253,7 @@ test "SecondaryMap version safety and differential test" {
     sum += v
   }
   assert_eq(sum, 119)
+  assert_eq(sec.iter().count(), 2)
   assert_eq(sec.remove(k2), Some(20))
   assert_eq(sec.length(), 1)
   sec.clear()

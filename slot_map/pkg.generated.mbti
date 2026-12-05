@@ -13,18 +13,21 @@ import {
 pub struct DenseSlotMap[T] {
   // private fields
 }
+pub fn[T] DenseSlotMap::DenseSlotMap(capacity? : Int32) -> Self[T]
 pub fn[T] DenseSlotMap::clear(Self[T]) -> Unit
 pub fn[T] DenseSlotMap::contains_key(Self[T], Key) -> Bool
 pub fn[T] DenseSlotMap::get(Self[T], Key) -> T?
 pub fn[T] DenseSlotMap::insert(Self[T], T) -> Key
 pub fn[T] DenseSlotMap::is_empty(Self[T]) -> Bool
+pub fn[T] DenseSlotMap::iter(Self[T]) -> Iter[(Key, T)]
 pub fn[T] DenseSlotMap::iter2(Self[T]) -> Iter2[Key, T]
 pub fn[T] DenseSlotMap::keys(Self[T]) -> Iter[Key]
 pub fn[T] DenseSlotMap::length(Self[T]) -> Int32
-pub fn[T] DenseSlotMap::new(capacity? : Int32) -> Self[T]
 pub fn[T] DenseSlotMap::remove(Self[T], Key) -> T?
 pub fn[T] DenseSlotMap::set(Self[T], Key, T) -> Bool
 pub fn[T] DenseSlotMap::values(Self[T]) -> Iter[T]
+pub impl[T] Default for DenseSlotMap[T]
+pub impl[T : @debug.Debug] @debug.Debug for DenseSlotMap[T]
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct Key {
@@ -34,23 +37,28 @@ pub fn Key::index(Self) -> Int32
 pub fn Key::is_null(Self) -> Bool
 pub fn Key::null() -> Self
 pub fn Key::version(Self) -> UInt32
+pub impl Default for Key
 
 pub struct SecondaryMap[T] {
   // private fields
 }
+pub fn[T] SecondaryMap::SecondaryMap(capacity? : Int32) -> Self[T]
 pub fn[T] SecondaryMap::clear(Self[T]) -> Unit
 pub fn[T] SecondaryMap::contains_key(Self[T], Key) -> Bool
 pub fn[T] SecondaryMap::get(Self[T], Key) -> T?
 pub fn[T] SecondaryMap::insert(Self[T], Key, T) -> T?
 pub fn[T] SecondaryMap::is_empty(Self[T]) -> Bool
+pub fn[T] SecondaryMap::iter(Self[T]) -> Iter[(Key, T)]
 pub fn[T] SecondaryMap::iter2(Self[T]) -> Iter2[Key, T]
 pub fn[T] SecondaryMap::length(Self[T]) -> Int32
-pub fn[T] SecondaryMap::new(capacity? : Int32) -> Self[T]
 pub fn[T] SecondaryMap::remove(Self[T], Key) -> T?
+pub impl[T] Default for SecondaryMap[T]
+pub impl[T : @debug.Debug] @debug.Debug for SecondaryMap[T]
 
 pub struct SlotMap[T] {
   // private fields
 }
+pub fn[T] SlotMap::SlotMap(capacity? : Int32) -> Self[T]
 pub fn[T] SlotMap::clear(Self[T]) -> Unit
 pub fn[T] SlotMap::contains_key(Self[T], Key) -> Bool
 pub fn[T] SlotMap::drain(Self[T]) -> Array[(Key, T)]
@@ -58,15 +66,17 @@ pub fn[T] SlotMap::get(Self[T], Key) -> T?
 pub fn[T] SlotMap::insert(Self[T], T) -> Key
 pub fn[T] SlotMap::insert_with_key(Self[T], (Key) -> T raise?) -> Key raise?
 pub fn[T] SlotMap::is_empty(Self[T]) -> Bool
+pub fn[T] SlotMap::iter(Self[T]) -> Iter[(Key, T)]
 pub fn[T] SlotMap::iter2(Self[T]) -> Iter2[Key, T]
 pub fn[T] SlotMap::keys(Self[T]) -> Iter[Key]
 pub fn[T] SlotMap::length(Self[T]) -> Int32
-pub fn[T] SlotMap::new(capacity? : Int32) -> Self[T]
 pub fn[T] SlotMap::remove(Self[T], Key) -> T?
 pub fn[T] SlotMap::retain(Self[T], (Key, T) -> Bool raise?) -> Unit raise?
 pub fn[T] SlotMap::set(Self[T], Key, T) -> Bool
 pub fn[T] SlotMap::slot_count(Self[T]) -> Int32
 pub fn[T] SlotMap::values(Self[T]) -> Iter[T]
+pub impl[T] Default for SlotMap[T]
+pub impl[T : @debug.Debug] @debug.Debug for SlotMap[T]
 
 // Type aliases
 

@@ -1,29 +1,39 @@
+// ── Types & Construction ──────────────────────────────────────────────
+
 ///|
 /// Compact bit set storing bits `0..63` inline in a single `UInt64` with zero
 /// heap allocation, spilling transparently to `FixedArray[UInt64]` only when a
 /// bit `>= 64` is inserted.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let bs = @small_vec.SmallBitSet()
+///   assert_true(bs.insert(3))
+///   assert_true(bs.insert(42))
+///   assert_true(bs.is_inline())
+///   debug_inspect(bs, content="<SmallBitSet: [3, 42]>")
+/// }
+/// ```
 pub struct SmallBitSet {
   priv mut inline_bits : UInt64
   priv mut heap : FixedArray[UInt64]?
 }
 
 ///|
-/// Creates an empty `SmallBitSet` in zero-allocation inline mode.
-pub fn SmallBitSet::new() -> SmallBitSet {
-  SmallBitSet::{ inline_bits: 0UL, heap: None, }
-}
-
-///|
-/// Creates an empty `SmallBitSet` pre-sized for at least `bits` positions.
-/// Stays inline when `bits <= 64`.
-pub fn SmallBitSet::with_capacity(bits : Int32) -> SmallBitSet {
-  if bits <= 64 {
-    SmallBitSet::new()
+/// Creates an empty `SmallBitSet` pre-sized for at least `capacity` bits.
+///
+/// Stays in zero-allocation inline mode when `capacity <= 64`.
+pub fn SmallBitSet::SmallBitSet(capacity~ : Int32 = 0) -> SmallBitSet {
+  if capacity <= 64 {
+    SmallBitSet::{ inline_bits: 0UL, heap: None, }
   } else {
-    let words = (bits + 63) >> 6
+    let words = (capacity + 63) >> 6
     SmallBitSet::{ inline_bits: 0UL, heap: Some(FixedArray::make(words, 0UL)), }
   }
 }
+
+// ── Inspection & Word Helpers ─────────────────────────────────────────
 
 ///|
 /// Returns `true` if storage is currently inline (no heap backing array).
@@ -65,12 +75,29 @@ fn SmallBitSet::ensure_word(
 }
 
 ///|
-/// Inserts `bit` into the set. Returns `true` if the bit was not previously set,
-/// or `false` if already present or `bit < 0`.
-pub fn SmallBitSet::insert(self : SmallBitSet, bit : Int32) -> Bool {
-  if bit < 0 {
-    return false
+fn SmallBitSet::word_count(self : SmallBitSet) -> Int32 {
+  match self.heap {
+    None => 1
+    Some(arr) => arr.length()
   }
+}
+
+///|
+fn SmallBitSet::word_at(self : SmallBitSet, w : Int32) -> UInt64 {
+  match self.heap {
+    None => if w == 0 { self.inline_bits } else { 0UL }
+    Some(arr) => if w < arr.length() { arr[w] } else { 0UL }
+  }
+}
+
+// ── Membership & Bit Operations ───────────────────────────────────────
+
+///|
+/// Inserts `bit` into the set in `O(1)` amortized time.
+/// Returns `true` if the bit was not previously set, or `false` if already
+/// present or `bit < 0`.
+pub fn SmallBitSet::insert(self : SmallBitSet, bit : Int32) -> Bool {
+  guard bit >= 0 else { false }
   let word = bit >> 6
   let mask = 1UL << (bit & 63)
   if self.heap is None && word == 0 {
@@ -88,11 +115,10 @@ pub fn SmallBitSet::insert(self : SmallBitSet, bit : Int32) -> Bool {
 }
 
 ///|
-/// Removes `bit` from the set. Returns `true` if the bit was previously set.
+/// Removes `bit` from the set in `O(1)` time. Returns `true` if the bit was
+/// previously set.
 pub fn SmallBitSet::remove(self : SmallBitSet, bit : Int32) -> Bool {
-  if bit < 0 {
-    return false
-  }
+  guard bit >= 0 else { false }
   let word = bit >> 6
   let mask = 1UL << (bit & 63)
   match self.heap {
@@ -118,11 +144,9 @@ pub fn SmallBitSet::remove(self : SmallBitSet, bit : Int32) -> Bool {
 }
 
 ///|
-/// Returns `true` if `bit` is present in the set.
+/// Returns `true` if `bit` is present in the set in `O(1)` time.
 pub fn SmallBitSet::contains(self : SmallBitSet, bit : Int32) -> Bool {
-  if bit < 0 {
-    return false
-  }
+  guard bit >= 0 else { false }
   let word = bit >> 6
   let mask = 1UL << (bit & 63)
   match self.heap {
@@ -132,11 +156,10 @@ pub fn SmallBitSet::contains(self : SmallBitSet, bit : Int32) -> Bool {
 }
 
 ///|
-/// Toggles `bit` in the set and returns its new membership state (`false` if `bit < 0`).
+/// Toggles `bit` in the set and returns its new membership state (`false` if
+/// `bit < 0`).
 pub fn SmallBitSet::toggle(self : SmallBitSet, bit : Int32) -> Bool {
-  if bit < 0 {
-    return false
-  }
+  guard bit >= 0 else { false }
   if self.contains(bit) {
     ignore(self.remove(bit))
     false
@@ -154,7 +177,7 @@ pub fn SmallBitSet::clear(self : SmallBitSet) -> Unit {
 }
 
 ///|
-/// Returns the number of set bits in the set.
+/// Returns the number of set bits in the set (`O(words)`).
 pub fn SmallBitSet::count_ones(self : SmallBitSet) -> Int32 {
   match self.heap {
     None => self.inline_bits.popcnt()
@@ -169,15 +192,13 @@ pub fn SmallBitSet::count_ones(self : SmallBitSet) -> Int32 {
 }
 
 ///|
-/// Returns `true` if no bits are set.
+/// Returns `true` if no bits are set (`O(words)`).
 pub fn SmallBitSet::is_empty(self : SmallBitSet) -> Bool {
   match self.heap {
     None => self.inline_bits == 0UL
     Some(arr) => {
       for w in arr {
-        if w != 0UL {
-          return false
-        }
+        guard w == 0UL else { return false }
       }
       true
     }
@@ -193,9 +214,7 @@ pub fn SmallBitSet::next_one(self : SmallBitSet, from : Int32) -> Int32? {
   let first_mask = 0xFFFFFFFFFFFFFFFFUL << start_bit
   match self.heap {
     None => {
-      if start_word > 0 {
-        return None
-      }
+      guard start_word == 0 else { None }
       let masked = self.inline_bits & first_mask
       if masked == 0UL {
         None
@@ -204,9 +223,7 @@ pub fn SmallBitSet::next_one(self : SmallBitSet, from : Int32) -> Int32? {
       }
     }
     Some(arr) => {
-      if start_word >= arr.length() {
-        return None
-      }
+      guard start_word < arr.length() else { None }
       let first = arr[start_word] & first_mask
       if first != 0UL {
         return Some((start_word << 6) + first.ctz())
@@ -228,21 +245,7 @@ pub fn SmallBitSet::first_one(self : SmallBitSet) -> Int32? {
   self.next_one(0)
 }
 
-///|
-fn SmallBitSet::word_count(self : SmallBitSet) -> Int32 {
-  match self.heap {
-    None => 1
-    Some(arr) => arr.length()
-  }
-}
-
-///|
-fn SmallBitSet::word_at(self : SmallBitSet, w : Int32) -> UInt64 {
-  match self.heap {
-    None => if w == 0 { self.inline_bits } else { 0UL }
-    Some(arr) => if w < arr.length() { arr[w] } else { 0UL }
-  }
-}
+// ── Set Algebra ───────────────────────────────────────────────────────
 
 ///|
 /// Mutates `self` to hold the union (`self |= other`).
@@ -257,9 +260,7 @@ pub fn SmallBitSet::union_with(self : SmallBitSet, other : SmallBitSet) -> Unit 
           last_nz = i
         }
       }
-      if last_nz < 0 {
-        return
-      }
+      guard last_nz >= 0 else { () }
       if last_nz == 0 && self.heap is None {
         self.inline_bits = self.inline_bits | b[0]
       } else {
@@ -308,25 +309,37 @@ pub fn SmallBitSet::difference_with(
   }
 }
 
+// ── Iteration & Conversion ────────────────────────────────────────────
+
 ///|
 /// Iterates over all set bit indices in ascending order.
 pub fn SmallBitSet::iter_ones(self : SmallBitSet) -> Iter[Int32] {
   let mut cursor = 0
-  Iter(fn() {
-    match self.next_one(cursor) {
-      Some(bit) => {
-        cursor = bit + 1
-        Some(bit)
+  Iter(
+    fn() {
+      match self.next_one(cursor) {
+        Some(bit) => {
+          cursor = bit + 1
+          Some(bit)
+        }
+        None => None
       }
-      None => None
-    }
-  })
+    },
+    size_hint=self.count_ones(),
+  )
 }
 
 ///|
-/// Collects all set bit indices in ascending order into an `Array[Int]`.
+/// Collects all set bit indices in ascending order into an `Array[Int32]`.
 pub fn SmallBitSet::to_array(self : SmallBitSet) -> Array[Int32] {
   self.iter_ones().collect()
+}
+
+// ── Trait Implementations ─────────────────────────────────────────────
+
+///|
+pub impl Default for SmallBitSet with fn default() {
+  SmallBitSet()
 }
 
 ///|
@@ -337,9 +350,12 @@ pub impl Eq for SmallBitSet with fn equal(self, other) {
     other.word_count()
   }
   for i in 0..<n {
-    if self.word_at(i) != other.word_at(i) {
-      return false
-    }
+    guard self.word_at(i) == other.word_at(i) else { return false }
   }
   true
+}
+
+///|
+pub impl @debug.Debug for SmallBitSet with fn to_repr(self) {
+  @debug.Repr::opaque_("SmallBitSet", Repr(self.to_array()))
 }

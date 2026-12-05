@@ -8,14 +8,19 @@ fn next_rng(state : Ref[UInt64]) -> UInt64 {
 }
 
 ///|
-test "SmallVec4 ownership boundary, inline/spill transitions, and iterators" {
-  let src = [1, 2, 3]
-  let sv_inline = @small_vec.SmallVec4::from_array(src)
+test "SmallVec4 ownership boundary, inline/spill transitions, traits, and iterators" {
+  let def : @small_vec.SmallVec4[Int32] = Default::default()
+  assert_true(def.is_empty())
+  debug_inspect(def, content="<SmallVec4: []>")
+
+  let src : FixedArray[Int32] = [1, 2, 3]
+  let sv_inline = @small_vec.SmallVec4(src)
   src[0] = 999
   assert_false(sv_inline.is_spilled())
   assert_eq(sv_inline.to_array(), [1, 2, 3])
+  debug_inspect(sv_inline, content="<SmallVec4: [1, 2, 3]>")
 
-  let src_big = [10, 20, 30, 40, 50]
+  let src_big : FixedArray[Int32] = [10, 20, 30, 40, 50]
   let sv_big = @small_vec.SmallVec4::from_array(src_big)
   src_big[0] = -1
   assert_true(sv_big.is_spilled())
@@ -27,13 +32,13 @@ test "SmallVec4 ownership boundary, inline/spill transitions, and iterators" {
 
   // Exercise each() in both inline and spilled states + Eq mismatch paths.
   let mut sum = 0
-  sv_inline.each(fn(x) { sum += x })
+  sv_inline.each(x => sum += x)
   assert_eq(sum, 6)
-  sv_big.each(fn(x) { sum += x })
+  sv_big.each(x => sum += x)
   assert_eq(sum, 156)
   assert_false(sv_inline == sv_big)
-  assert_false(sv_inline == @small_vec.SmallVec4::from_array([1, 2, 4]))
-  assert_true(sv_inline == @small_vec.SmallVec4::from_array([1, 2, 3]))
+  assert_false(sv_inline == @small_vec.SmallVec4([1, 2, 4]))
+  assert_true(sv_inline == @small_vec.SmallVec4([1, 2, 3]))
 
   // Negative / oversized truncate and out-of-bounds guards.
   assert_eq(sv_inline.get(-1), None)
@@ -53,7 +58,7 @@ test "SmallVec4 ownership boundary, inline/spill transitions, and iterators" {
   assert_eq(sv_inline.pop(), None)
 
   // Insert causing inline -> heap spill at len == 4.
-  let sv4 = @small_vec.SmallVec4::from_array([1, 2, 3, 4])
+  let sv4 = @small_vec.SmallVec4([1, 2, 3, 4])
   assert_true(sv4.insert(2, 99))
   assert_true(sv4.is_spilled())
   assert_eq(sv4.to_array(), [1, 2, 99, 3, 4])
@@ -67,7 +72,7 @@ test "SmallVec4 ownership boundary, inline/spill transitions, and iterators" {
 ///|
 test "SmallVec4 differential test against Array (4000 steps)" {
   let rng = Ref(0x1020304050607080UL)
-  let sv : @small_vec.SmallVec4[Int32] = @small_vec.SmallVec4::new()
+  let sv : @small_vec.SmallVec4[Int32] = @small_vec.SmallVec4([])
   let ref_arr : Array[Int32] = []
   for step in 0..<4000 {
     let op = (next_rng(rng) % 10UL).to_int()
@@ -128,27 +133,31 @@ test "SmallVec4 differential test against Array (4000 steps)" {
 
 ///|
 test "SmallVec8 ownership boundary and differential test (4000 steps)" {
-  let src = [1, 2, 3, 4, 5, 6, 7, 8]
-  let sv8 = @small_vec.SmallVec8::from_array(src)
+  let def : @small_vec.SmallVec8[Int32] = Default::default()
+  assert_true(def.is_empty())
+  debug_inspect(def, content="<SmallVec8: []>")
+
+  let src : FixedArray[Int32] = [1, 2, 3, 4, 5, 6, 7, 8]
+  let sv8 = @small_vec.SmallVec8(src)
   src[0] = -1
   assert_false(sv8.is_spilled())
   assert_eq(sv8.to_array(), [1, 2, 3, 4, 5, 6, 7, 8])
   assert_true(sv8.insert(3, 99))
   assert_true(sv8.is_spilled())
   assert_eq(sv8.to_array(), [1, 2, 3, 99, 4, 5, 6, 7, 8])
-  let big = @small_vec.SmallVec8::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+  let big = @small_vec.SmallVec8([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
   assert_true(big.is_spilled())
   assert_eq(big.get(9), Some(9))
   let mut total = 0
-  sv8.each(fn(x) { total += x })
+  sv8.each(x => total += x)
   assert_eq(total, 135)
   let inline_sv = @small_vec.SmallVec8::from_iter([1, 2, 3].iter())
-  inline_sv.each(fn(x) { total += x })
+  inline_sv.each(x => total += x)
   assert_eq(total, 141)
   assert_eq(inline_sv.iter().collect(), [1, 2, 3])
   assert_false(inline_sv == sv8)
-  assert_false(inline_sv == @small_vec.SmallVec8::from_array([1, 2, 9]))
-  assert_true(inline_sv == @small_vec.SmallVec8::from_array([1, 2, 3]))
+  assert_false(inline_sv == @small_vec.SmallVec8([1, 2, 9]))
+  assert_true(inline_sv == @small_vec.SmallVec8([1, 2, 3]))
   assert_eq(inline_sv.get(-1), None)
   assert_false(inline_sv.set(5, 0))
   assert_false(inline_sv.insert(-1, 0))
@@ -158,7 +167,7 @@ test "SmallVec8 ownership boundary and differential test (4000 steps)" {
   assert_eq(inline_sv.pop(), None)
 
   let rng = Ref(0xA1B2C3D4E5F60718UL)
-  let sv : @small_vec.SmallVec8[Int32] = @small_vec.SmallVec8::new()
+  let sv : @small_vec.SmallVec8[Int32] = @small_vec.SmallVec8([])
   let ref_arr : Array[Int32] = []
   for step in 0..<4000 {
     let op = (next_rng(rng) % 10UL).to_int()
@@ -216,13 +225,15 @@ test "SmallVec8 ownership boundary and differential test (4000 steps)" {
 }
 
 ///|
-test "StaticVec differential test and bounds" {
-  let empty = @small_vec.StaticVec::new(-3)
+test "StaticVec differential test, bounds, and traits" {
+  let empty = @small_vec.StaticVec(-3)
   assert_eq(empty.capacity(), 0)
   assert_true(empty.is_full())
   assert_false(empty.try_push(1))
 
-  let v : @small_vec.StaticVec[Int32] = @small_vec.StaticVec::new(4)
+  let v : @small_vec.StaticVec[Int32] = @small_vec.StaticVec(4)
+  let other : @small_vec.StaticVec[Int32] = @small_vec.StaticVec(4)
+  assert_true(v == other)
   assert_true(v.is_empty())
   assert_eq(v.remaining_capacity(), 4)
   assert_eq(v.pop(), None)
@@ -230,6 +241,9 @@ test "StaticVec differential test and bounds" {
   assert_false(v.set(0, 1))
   assert_eq(v.swap_remove(0), None)
   assert_true(v.try_push(10))
+  assert_false(v == other)
+  assert_true(other.try_push(99))
+  assert_false(v == other)
   assert_true(v.try_push(20))
   assert_true(v.try_push(30))
   assert_true(v.try_push(40))
@@ -238,6 +252,7 @@ test "StaticVec differential test and bounds" {
   assert_eq(v.remaining_capacity(), 0)
   assert_eq(v.get(2), Some(30))
   assert_true(v.set(1, 25))
+  debug_inspect(v, content="<StaticVec: [10, 25, 30, 40]>")
   assert_eq(v.iter().collect(), [10, 25, 30, 40])
   assert_eq(v.swap_remove(1), Some(25))
   assert_eq(v.to_array(), [10, 40, 30])
@@ -249,8 +264,12 @@ test "StaticVec differential test and bounds" {
 }
 
 ///|
-test "SmallBitSet edge cases and 4000-step differential test against Map" {
-  let bs = @small_vec.SmallBitSet::with_capacity(32)
+test "SmallBitSet edge cases, traits, and 4000-step differential test against Map" {
+  let def : @small_vec.SmallBitSet = Default::default()
+  assert_true(def.is_empty())
+  debug_inspect(def, content="<SmallBitSet: []>")
+
+  let bs = @small_vec.SmallBitSet(capacity=32)
   assert_true(bs.is_inline())
   assert_true(bs.is_empty())
   assert_eq(bs.first_one(), None)
@@ -261,7 +280,7 @@ test "SmallBitSet edge cases and 4000-step differential test against Map" {
   assert_false(bs.contains(-1))
   assert_false(bs.toggle(-1))
 
-  let big = @small_vec.SmallBitSet::with_capacity(200)
+  let big = @small_vec.SmallBitSet(capacity=200)
   assert_false(big.is_inline())
   assert_true(big.is_empty())
   assert_eq(big.next_one(500), None)
@@ -271,7 +290,7 @@ test "SmallBitSet edge cases and 4000-step differential test against Map" {
   assert_eq(big.next_one(151), None)
 
   // Ensure word growth doubling loop when jumping far ahead.
-  let jump = @small_vec.SmallBitSet::new()
+  let jump = @small_vec.SmallBitSet()
   assert_true(jump.insert(5))
   assert_true(jump.insert(300))
   assert_true(jump.insert(2000))
@@ -279,13 +298,13 @@ test "SmallBitSet edge cases and 4000-step differential test against Map" {
   assert_false(jump == bs)
 
   // Union / intersect / difference across inline & heap combinations.
-  let u_in = @small_vec.SmallBitSet::new()
+  let u_in = @small_vec.SmallBitSet()
   ignore(u_in.insert(2))
-  let u_heap_empty = @small_vec.SmallBitSet::with_capacity(128)
+  let u_heap_empty = @small_vec.SmallBitSet(capacity=128)
   u_in.union_with(u_heap_empty)
   assert_true(u_in.is_inline())
   assert_eq(u_in.to_array(), [2])
-  let u_heap_low = @small_vec.SmallBitSet::with_capacity(128)
+  let u_heap_low = @small_vec.SmallBitSet(capacity=128)
   ignore(u_heap_low.insert(7))
   u_in.union_with(u_heap_low)
   assert_true(u_in.is_inline())
@@ -297,7 +316,7 @@ test "SmallBitSet edge cases and 4000-step differential test against Map" {
   assert_false(u_in == u_heap_low)
   u_in.union_with(u_heap_low)
   assert_eq(u_in.to_array(), [2, 7, 100])
-  let small_other = @small_vec.SmallBitSet::new()
+  let small_other = @small_vec.SmallBitSet()
   ignore(small_other.insert(7))
   u_in.intersect_with(small_other)
   assert_eq(u_in.to_array(), [7])
@@ -306,9 +325,9 @@ test "SmallBitSet edge cases and 4000-step differential test against Map" {
 
   // Randomized differential test across bits 0..220.
   let rng = Ref(0x5566778899AABBCCUL)
-  let set_a = @small_vec.SmallBitSet::new()
+  let set_a = @small_vec.SmallBitSet()
   let ref_a : Map[Int32, Unit] = Map([])
-  let set_b = @small_vec.SmallBitSet::new()
+  let set_b = @small_vec.SmallBitSet()
   let ref_b : Map[Int32, Unit] = Map([])
   for _ in 0..<4000 {
     let op = (next_rng(rng) % 9UL).to_int()
@@ -335,7 +354,6 @@ test "SmallBitSet edge cases and 4000-step differential test against Map" {
       }
       4 => {
         assert_eq(set_a.contains(bit), ref_a.contains(bit))
-        // Keep set_b populated with varied inline/heap bits.
         ignore(set_b.insert(bit))
         ref_b[bit] = ()
       }

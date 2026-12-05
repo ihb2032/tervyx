@@ -1,15 +1,30 @@
+// ── Types & Construction ──────────────────────────────────────────────
+
 ///|
 priv struct DenseSlot {
   mut ver : UInt32
-  // When live (odd ver): index into `keys`/`vals`. When free (even ver): next free slot or -1.
+  // When live (odd ver): index into `keys_arr`/`vals_arr`.
+  // When free (even ver): next free slot index or -1.
   mut pos_or_next : Int32
 }
 
 ///|
 /// Generational arena map that keeps all live keys and values packed densely in
-/// contiguous arrays for cache-friendly O(N) iteration without scanning holes.
+/// contiguous arrays for cache-friendly `O(n)` iteration without scanning holes.
 ///
 /// Inspired by Rust `slotmap::DenseSlotMap`.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let dsm : @slot_map.DenseSlotMap[Int32] = @slot_map.DenseSlotMap()
+///   let k1 = dsm.insert(10)
+///   let k2 = dsm.insert(20)
+///   debug_inspect(dsm.remove(k1), content="Some(10)")
+///   assert_eq(dsm.get(k2), Some(20))
+///   assert_eq(dsm.values().collect(), [20])
+/// }
+/// ```
 pub struct DenseSlotMap[T] {
   priv slots : Array[DenseSlot]
   priv keys_arr : Array[Key]
@@ -19,7 +34,8 @@ pub struct DenseSlotMap[T] {
 
 ///|
 /// Creates an empty `DenseSlotMap` with optional initial `capacity`.
-pub fn[T] DenseSlotMap::new(capacity~ : Int32 = 0) -> DenseSlotMap[T] {
+/// Negative `capacity` values are clamped to `0`.
+pub fn[T] DenseSlotMap::DenseSlotMap(capacity~ : Int32 = 0) -> DenseSlotMap[T] {
   let cap = if capacity < 0 { 0 } else { capacity }
   DenseSlotMap::{
     slots: Array(capacity=cap),
@@ -29,8 +45,10 @@ pub fn[T] DenseSlotMap::new(capacity~ : Int32 = 0) -> DenseSlotMap[T] {
   }
 }
 
+// ── Inspection ────────────────────────────────────────────────────────
+
 ///|
-/// Returns the number of live entries.
+/// Returns the number of live entries in `O(1)` time.
 pub fn[T] DenseSlotMap::length(self : DenseSlotMap[T]) -> Int32 {
   self.vals_arr.length()
 }
@@ -41,8 +59,11 @@ pub fn[T] DenseSlotMap::is_empty(self : DenseSlotMap[T]) -> Bool {
   self.vals_arr.is_empty()
 }
 
+// ── Lookup & Mutation ─────────────────────────────────────────────────
+
 ///|
-/// Inserts `value` into the dense array and returns its generational `Key`.
+/// Inserts `value` into the dense array in amortized `O(1)` time and returns
+/// its generational `Key`.
 pub fn[T] DenseSlotMap::insert(self : DenseSlotMap[T], value : T) -> Key {
   let dense_pos = self.vals_arr.length()
   let key = if self.free_head >= 0 {
@@ -63,22 +84,19 @@ pub fn[T] DenseSlotMap::insert(self : DenseSlotMap[T], value : T) -> Key {
 }
 
 ///|
-/// Returns `true` if `key` refers to a live entry.
+/// Returns `true` if `key` refers to a live entry (`O(1)`).
 pub fn[T] DenseSlotMap::contains_key(self : DenseSlotMap[T], key : Key) -> Bool {
   let idx = key.idx.reinterpret_as_int()
-  if key.ver == 0U || idx < 0 || idx >= self.slots.length() {
-    return false
-  }
+  guard key.ver != 0U && idx >= 0 && idx < self.slots.length() else { false }
   self.slots[idx].ver == key.ver
 }
 
 ///|
-/// Returns the value associated with `key`, or `None` if absent or stale.
+/// Returns the value associated with `key` in `O(1)` time, or `None` if absent
+/// or stale.
 pub fn[T] DenseSlotMap::get(self : DenseSlotMap[T], key : Key) -> T? {
   let idx = key.idx.reinterpret_as_int()
-  if key.ver == 0U || idx < 0 || idx >= self.slots.length() {
-    return None
-  }
+  guard key.ver != 0U && idx >= 0 && idx < self.slots.length() else { None }
   let slot = self.slots[idx]
   if slot.ver == key.ver {
     Some(self.vals_arr[slot.pos_or_next])
@@ -88,16 +106,15 @@ pub fn[T] DenseSlotMap::get(self : DenseSlotMap[T], key : Key) -> T? {
 }
 
 ///|
-/// Replaces the value for a live `key`. Returns `false` if absent or stale.
+/// Replaces the value for a live `key` in `O(1)` time. Returns `false` if
+/// absent or stale.
 pub fn[T] DenseSlotMap::set(
   self : DenseSlotMap[T],
   key : Key,
   value : T,
 ) -> Bool {
   let idx = key.idx.reinterpret_as_int()
-  if key.ver == 0U || idx < 0 || idx >= self.slots.length() {
-    return false
-  }
+  guard key.ver != 0U && idx >= 0 && idx < self.slots.length() else { false }
   let slot = self.slots[idx]
   if slot.ver == key.ver {
     self.vals_arr[slot.pos_or_next] = value
@@ -108,17 +125,13 @@ pub fn[T] DenseSlotMap::set(
 }
 
 ///|
-/// Removes and returns the value for `key` in O(1) via dense `swap_remove`,
-/// keeping the remaining values tightly packed.
+/// Removes and returns the value for `key` in `O(1)` time via dense swap-remove,
+/// keeping remaining values tightly packed. Returns `None` if absent or stale.
 pub fn[T] DenseSlotMap::remove(self : DenseSlotMap[T], key : Key) -> T? {
   let idx = key.idx.reinterpret_as_int()
-  if key.ver == 0U || idx < 0 || idx >= self.slots.length() {
-    return None
-  }
+  guard key.ver != 0U && idx >= 0 && idx < self.slots.length() else { None }
   let slot = self.slots[idx]
-  if slot.ver != key.ver {
-    return None
-  }
+  guard slot.ver == key.ver else { None }
   let dense_pos = slot.pos_or_next
   let last_pos = self.vals_arr.length() - 1
   let removed = self.vals_arr[dense_pos]
@@ -137,7 +150,7 @@ pub fn[T] DenseSlotMap::remove(self : DenseSlotMap[T], key : Key) -> T? {
 }
 
 ///|
-/// Removes all live entries and invalidates all outstanding keys.
+/// Removes all live entries in `O(n)` time and invalidates all outstanding keys.
 pub fn[T] DenseSlotMap::clear(self : DenseSlotMap[T]) -> Unit {
   for key in self.keys_arr {
     let idx = key.idx.reinterpret_as_int()
@@ -149,6 +162,8 @@ pub fn[T] DenseSlotMap::clear(self : DenseSlotMap[T]) -> Unit {
   self.keys_arr.clear()
   self.vals_arr.clear()
 }
+
+// ── Iteration ─────────────────────────────────────────────────────────
 
 ///|
 /// Iterates over all live values in contiguous memory order.
@@ -164,17 +179,38 @@ pub fn[T] DenseSlotMap::keys(self : DenseSlotMap[T]) -> Iter[Key] {
 
 ///|
 /// Iterates over all live `(Key, T)` pairs in contiguous memory order.
-pub fn[T] DenseSlotMap::iter2(self : DenseSlotMap[T]) -> Iter2[Key, T] {
+pub fn[T] DenseSlotMap::iter(self : DenseSlotMap[T]) -> Iter[(Key, T)] {
   let mut i = 0
-  Iter2(
-    Iter(fn() {
-      if i < self.vals_arr.length() {
-        let cur = i
-        i += 1
-        Some((self.keys_arr[cur], self.vals_arr[cur]))
-      } else {
-        None
-      }
-    }),
+  Iter(
+    fn() {
+      guard i < self.vals_arr.length() else { None }
+      let cur = i
+      i += 1
+      Some((self.keys_arr[cur], self.vals_arr[cur]))
+    },
+    size_hint=self.vals_arr.length(),
+  )
+}
+
+///|
+/// Iterates over all live `(Key, T)` pairs as a two-element iterator.
+pub fn[T] DenseSlotMap::iter2(self : DenseSlotMap[T]) -> Iter2[Key, T] {
+  Iter2(self.iter())
+}
+
+// ── Trait Implementations ─────────────────────────────────────────────
+
+///|
+pub impl[T] Default for DenseSlotMap[T] with fn default() {
+  DenseSlotMap()
+}
+
+///|
+pub impl[T : @debug.Debug] @debug.Debug for DenseSlotMap[T] with fn to_repr(
+  self,
+) {
+  @debug.Repr::opaque_(
+    "DenseSlotMap",
+    @debug.Repr::map([ for k, v in self.iter2() => (Repr(k), Repr(v)) ]),
   )
 }
