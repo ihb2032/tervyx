@@ -36,7 +36,7 @@ pub struct DenseSlotMap[T] {
 /// Creates an empty `DenseSlotMap` with optional initial `capacity`.
 /// Negative `capacity` values are clamped to `0`.
 pub fn[T] DenseSlotMap::DenseSlotMap(capacity~ : Int32 = 0) -> DenseSlotMap[T] {
-  let cap = if capacity < 0 { 0 } else { capacity }
+  let cap = @verified_core.clamp_nonneg(capacity)
   DenseSlotMap::{
     slots: Array(capacity=cap),
     keys_arr: Array(capacity=cap),

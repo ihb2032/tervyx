@@ -24,7 +24,7 @@ pub struct StaticVec[T] {
 /// Creates an empty `StaticVec` with fixed upper bound `capacity` (negative
 /// values are clamped to `0`).
 pub fn[T] StaticVec::StaticVec(capacity : Int32) -> StaticVec[T] {
-  let cap = if capacity < 0 { 0 } else { capacity }
+  let cap = @verified_core.clamp_nonneg(capacity)
   StaticVec::{ buf: FixedArray::make(cap, None), len: 0, }
 }
 

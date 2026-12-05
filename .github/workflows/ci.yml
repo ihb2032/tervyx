@@ -22,6 +22,7 @@ permissions:
 # first.
 env:
   MOONBIT_INSTALL_VERSION: "1.0.0-rc1+3c0520448"
+  Z3_VERSION: "4.12.6"
 
 jobs:
   build:
@@ -107,6 +108,30 @@ jobs:
         run: |
           sh .github/scripts/check_enum_surface.sh
           sh .github/scripts/check_comment_references.sh
+
+      - name: Install Z3 (for moon prove)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          z3_dir="z3-${Z3_VERSION}-x64-glibc-2.35"
+          z3_url="https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/${z3_dir}.zip"
+          for attempt in 1 2 3; do
+            if curl -fsSL "$z3_url" -o "$RUNNER_TEMP/z3.zip"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Failed to download Z3 from $z3_url" >&2
+              exit 1
+            fi
+            sleep $((attempt * 10))
+          done
+          unzip -q "$RUNNER_TEMP/z3.zip" -d "$RUNNER_TEMP/z3"
+          echo "$RUNNER_TEMP/z3/${z3_dir}/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/z3/${z3_dir}/bin/z3" --version
+
+      - name: Formal verification (moon prove)
+        if: runner.os == 'Linux'
+        run: moon prove
 
       # Advisory, never a failure: absolute claims in prose this branch adds.
       - name: Review absolute wording in added prose

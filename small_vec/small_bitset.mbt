@@ -25,10 +25,10 @@ pub struct SmallBitSet {
 ///
 /// Stays in zero-allocation inline mode when `capacity <= 64`.
 pub fn SmallBitSet::SmallBitSet(capacity~ : Int32 = 0) -> SmallBitSet {
-  if capacity <= 64 {
+  let words = @verified_core.bitset_words_for(capacity)
+  if words == 0 {
     SmallBitSet::{ inline_bits: 0UL, heap: None, }
   } else {
-    let words = (capacity + 63) >> 6
     SmallBitSet::{ inline_bits: 0UL, heap: Some(FixedArray::make(words, 0UL)), }
   }
 }
