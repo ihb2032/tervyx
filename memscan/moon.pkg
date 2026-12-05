@@ -1,0 +1,15 @@
+import {
+  "ihb2032/tervyx/internal/simd_probe",
+}
+
+import {
+  "moonbitlang/core/bench",
+} for "test"
+
+// `simd_probe` is consumed by `memscan_simd.mbt` on non-JS targets only.
+
+warnings = "-unused_package"
+
+options(
+  targets: { "memscan_simd.mbt": [ "not", "js" ], "memscan_js.mbt": [ "js" ] },
+)
