@@ -127,7 +127,7 @@ test "hash_string covers all length tiers and slice invariance" {
 
 ///|
 test "RapidHasher streaming determinism and sensitivity" {
-  let h1 = @hash.RapidHasher::new(seed=7UL)
+  let h1 = @hash.RapidHasher(seed=7UL)
   h1.write_byte(b'x')
   h1.write_int(123)
   h1.write_int64(-456L)
@@ -138,7 +138,7 @@ test "RapidHasher streaming determinism and sensitivity" {
   // finish() is idempotent.
   assert_eq(h1.finish(), d1)
 
-  let h2 = @hash.RapidHasher::new(seed=7UL)
+  let h2 = @hash.RapidHasher(seed=7UL)
   h2.write_byte(b'x')
   h2.write_int(123)
   h2.write_int64(-456L)
@@ -148,11 +148,11 @@ test "RapidHasher streaming determinism and sensitivity" {
   assert_eq(h2.finish(), d1)
 
   // Length-delimited write_bytes distinguishes boundary splits ("ab"+"c" != "a"+"bc").
-  let ha = @hash.RapidHasher::new()
+  let ha = @hash.RapidHasher()
   ha.write_bytes(b"ab")
   ha.write_bytes(b"c")
-  let hb = @hash.RapidHasher::new()
-  hb.write_bytes(b"a")
-  hb.write_bytes(b"bc")
+  let hb = @hash.RapidHasher()
+  hb..write_bytes(b"a")..write_bytes(b"bc") |> ignore
   assert_not_eq(ha.finish(), hb.finish())
+  assert_true(Repr(hb).to_string().length() > 0)
 }

@@ -1,6 +1,10 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "ihb2032/tervyx/hash"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
 pub const DEFAULT_SEED : UInt64 = 0xBDD89AA982704029
 
@@ -21,17 +25,21 @@ pub fn mix64(UInt64) -> UInt64
 // Errors
 
 // Types and methods
+#derive(@debug.Debug)
 pub struct RapidHasher {
   // private fields
 }
+pub fn RapidHasher::RapidHasher(seed? : UInt64) -> Self
+pub fn RapidHasher::default() -> Self
 pub fn RapidHasher::finish(Self) -> UInt64
-pub fn RapidHasher::new(seed? : UInt64) -> Self
+pub fn RapidHasher::to_repr(Self) -> @debug.Repr
 pub fn RapidHasher::write_byte(Self, Byte) -> Unit
 pub fn RapidHasher::write_bytes(Self, BytesView) -> Unit
 pub fn RapidHasher::write_int(Self, Int32) -> Unit
 pub fn RapidHasher::write_int64(Self, Int64) -> Unit
 pub fn RapidHasher::write_string(Self, StringView) -> Unit
 pub fn RapidHasher::write_uint64(Self, UInt64) -> Unit
+pub impl Default for RapidHasher
 
 // Type aliases
 

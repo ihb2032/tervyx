@@ -1,7 +1,6 @@
 ///|
 fn find_byte_impl(haystack : BytesView, needle : Byte) -> Int32? {
-  let len = haystack.length()
-  for i in 0..<len {
+  for i in 0..<haystack.length() {
     if haystack.unsafe_get(i) == needle {
       return Some(i)
     }
@@ -11,9 +10,7 @@ fn find_byte_impl(haystack : BytesView, needle : Byte) -> Int32? {
 
 ///|
 fn rfind_byte_impl(haystack : BytesView, needle : Byte) -> Int32? {
-  let mut i = haystack.length()
-  while i > 0 {
-    i -= 1
+  for i in haystack.length()>..0 {
     if haystack.unsafe_get(i) == needle {
       return Some(i)
     }
@@ -23,8 +20,7 @@ fn rfind_byte_impl(haystack : BytesView, needle : Byte) -> Int32? {
 
 ///|
 fn find_byte2_impl(haystack : BytesView, b1 : Byte, b2 : Byte) -> Int32? {
-  let len = haystack.length()
-  for i in 0..<len {
+  for i in 0..<haystack.length() {
     let c = haystack.unsafe_get(i)
     if c == b1 || c == b2 {
       return Some(i)
@@ -40,8 +36,7 @@ fn find_byte3_impl(
   b2 : Byte,
   b3 : Byte,
 ) -> Int32? {
-  let len = haystack.length()
-  for i in 0..<len {
+  for i in 0..<haystack.length() {
     let c = haystack.unsafe_get(i)
     if c == b1 || c == b2 || c == b3 {
       return Some(i)
@@ -52,20 +47,16 @@ fn find_byte3_impl(
 
 ///|
 fn count_byte_impl(haystack : BytesView, needle : Byte) -> Int32 {
-  let len = haystack.length()
-  let mut count = 0
-  for i in 0..<len {
-    if haystack.unsafe_get(i) == needle {
-      count += 1
-    }
+  for i in 0..<haystack.length(); count = 0 {
+    continue if haystack.unsafe_get(i) == needle { count + 1 } else { count }
+  } nobreak {
+    count
   }
-  count
 }
 
 ///|
 fn find_non_ascii_impl(data : BytesView) -> Int32? {
-  let len = data.length()
-  for i in 0..<len {
+  for i in 0..<data.length() {
     if (data.unsafe_get(i).to_int() & 0x80) != 0 {
       return Some(i)
     }
@@ -81,8 +72,8 @@ pub struct SearchValues {
 }
 
 ///|
-/// Builds a `SearchValues` matcher for the bytes present in `needles`.
-pub fn SearchValues::from_bytes(needles : BytesView) -> SearchValues {
+/// Builds a `SearchValues` matcher containing every byte present in `needles`.
+pub fn SearchValues::SearchValues(needles : BytesView) -> SearchValues {
   let table = FixedArray::make(256, b'\x00')
   for b in needles {
     table[b.to_int()] = b'\x01'
@@ -91,14 +82,14 @@ pub fn SearchValues::from_bytes(needles : BytesView) -> SearchValues {
 }
 
 ///|
-/// Finds the first index in `haystack` matching any byte in this set.
+/// Finds the first index in `haystack` matching any byte in this set in `O(n)`
+/// time.
 pub fn SearchValues::index_of_any(
   self : SearchValues,
   haystack : BytesView,
 ) -> Int32? {
-  let len = haystack.length()
   let table = self.table
-  for i in 0..<len {
+  for i in 0..<haystack.length() {
     if table.unsafe_get(haystack.unsafe_get(i).to_int()) != b'\x00' {
       return Some(i)
     }
@@ -107,14 +98,14 @@ pub fn SearchValues::index_of_any(
 }
 
 ///|
-/// Finds the first index in `haystack` that does NOT belong to this set.
+/// Finds the first index in `haystack` that does not belong to this set in
+/// `O(n)` time.
 pub fn SearchValues::index_of_any_except(
   self : SearchValues,
   haystack : BytesView,
 ) -> Int32? {
-  let len = haystack.length()
   let table = self.table
-  for i in 0..<len {
+  for i in 0..<haystack.length() {
     if table.unsafe_get(haystack.unsafe_get(i).to_int()) == b'\x00' {
       return Some(i)
     }

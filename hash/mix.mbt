@@ -1,5 +1,8 @@
+// ── Constants ─────────────────────────────────────────────────────────
+
 ///|
-/// Default seed for non-cryptographic hashing functions in this package.
+/// Default seed shared by the one-shot and streaming non-cryptographic hash
+/// functions in this package.
 pub const DEFAULT_SEED : UInt64 = 0xBDD89AA982704029UL
 
 ///|
@@ -22,18 +25,42 @@ fn rotl64(x : UInt64, r : Int32) -> UInt64 {
   (x << r) | (x >> (64 - r))
 }
 
+// ── Mixing & Primitive Hashing ────────────────────────────────────────
+
 ///|
 /// Full-avalanche 64-bit bijective integer mixer (Stafford Mix13 / SplitMix64).
-/// Suitable for scrambling sequential integer keys and deriving SwissTable H1/H2.
+///
+/// Runs in `O(1)` time (two 64-bit multiplies and three shifts) and maps every
+/// distinct 64-bit input to a distinct 64-bit output. Suitable for scrambling
+/// sequential integer keys and deriving hash table tags.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   assert_not_eq(@hash.mix64(1UL), @hash.mix64(2UL))
+///   assert_eq(@hash.mix64(42UL), @hash.mix64(42UL))
+/// }
+/// ```
 pub fn mix64(x : UInt64) -> UInt64 {
-  let mut z = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9UL
-  z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL
+  let z = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9UL
+  let z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL
   z ^ (z >> 31)
 }
 
 ///|
-/// Computes the 128-bit product of `a` and `b` and XOR-folds the low and high
-/// 64-bit halves (`lo ^ hi`). Portable across all backends.
+/// Computes the exact 128-bit product of `a` and `b` and XOR-folds its low and
+/// high 64-bit halves (`lo ^ hi`).
+///
+/// Runs in `O(1)` time using portable 32-bit partial products so results match
+/// bit-for-bit across `wasm`, `wasm-gc`, `js`, and `native`.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   inspect(@hash.fold_mul(7UL, 13UL), content="91")
+///   inspect(@hash.fold_mul(1UL << 63, 2UL), content="1")
+/// }
+/// ```
 pub fn fold_mul(a : UInt64, b : UInt64) -> UInt64 {
   let mask32 = 0xFFFFFFFFUL
   let a_lo = a & mask32
@@ -51,19 +78,45 @@ pub fn fold_mul(a : UInt64, b : UInt64) -> UInt64 {
 }
 
 ///|
-/// Fast 64-bit non-cryptographic hash of a 32-bit signed integer.
+/// Deterministic `O(1)` 64-bit non-cryptographic hash of a 32-bit integer.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   assert_eq(@hash.hash_int(42), @hash.hash_int(42))
+///   assert_not_eq(@hash.hash_int(42, seed=1UL), @hash.hash_int(42, seed=2UL))
+/// }
+/// ```
 pub fn hash_int(x : Int32, seed~ : UInt64 = DEFAULT_SEED) -> UInt64 {
   mix64(x.reinterpret_as_uint().to_uint64() ^ seed ^ PRIME64_1)
 }
 
 ///|
-/// Fast 64-bit non-cryptographic hash of a 64-bit signed integer.
+/// Deterministic `O(1)` 64-bit non-cryptographic hash of a 64-bit signed
+/// integer.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   assert_eq(@hash.hash_int64(-1L), @hash.hash_int64(-1L))
+///   assert_not_eq(@hash.hash_int64(-1L), @hash.hash_int64(1L))
+/// }
+/// ```
 pub fn hash_int64(x : Int64, seed~ : UInt64 = DEFAULT_SEED) -> UInt64 {
   mix64(x.reinterpret_as_uint64() ^ seed ^ PRIME64_2)
 }
 
 ///|
-/// Fast 64-bit non-cryptographic hash of a 64-bit unsigned integer.
+/// Deterministic `O(1)` 64-bit non-cryptographic hash of a 64-bit unsigned
+/// integer.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   assert_eq(@hash.hash_uint64(99UL), @hash.hash_uint64(99UL))
+///   assert_not_eq(@hash.hash_uint64(99UL), @hash.hash_uint64(100UL))
+/// }
+/// ```
 pub fn hash_uint64(x : UInt64, seed~ : UInt64 = DEFAULT_SEED) -> UInt64 {
   mix64(x ^ seed ^ PRIME64_3)
 }
