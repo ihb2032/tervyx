@@ -1,0 +1,34 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ihb2032/tervyx/memscan"
+
+// Values
+pub fn count_byte(BytesView, Byte) -> Int32
+
+pub fn find_byte(BytesView, Byte) -> Int32?
+
+pub fn find_byte2(BytesView, Byte, Byte) -> Int32?
+
+pub fn find_byte3(BytesView, Byte, Byte, Byte) -> Int32?
+
+pub fn find_bytes(BytesView, BytesView) -> Int32?
+
+pub fn find_non_ascii(BytesView) -> Int32?
+
+pub fn is_valid_ascii(BytesView) -> Bool
+
+pub fn rfind_byte(BytesView, Byte) -> Int32?
+
+// Errors
+
+// Types and methods
+pub struct SearchValues {
+  // private fields
+}
+pub fn SearchValues::contains(Self, Byte) -> Bool
+pub fn SearchValues::from_bytes(BytesView) -> Self
+pub fn SearchValues::index_of_any(Self, BytesView) -> Int32?
+pub fn SearchValues::index_of_any_except(Self, BytesView) -> Int32?
+
+// Type aliases
+
+// Traits
