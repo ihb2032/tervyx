@@ -82,6 +82,19 @@ pub fn[K : Compare, V] SortedFlatMap::from_sorted_array(
   map
 }
 
+///|
+/// Creates a `SortedFlatMap` by collecting `(key, value)` pairs from `iter`.
+pub fn[K : Compare, V] SortedFlatMap::from_iter(
+  iter : Iter[(K, V)],
+) -> SortedFlatMap[K, V] {
+  let map : SortedFlatMap[K, V] = SortedFlatMap::empty()
+  for pair in iter {
+    let (k, v) = pair
+    ignore(map.set(k, v))
+  }
+  map
+}
+
 // ── Inspection & Binary Search ────────────────────────────────────────
 
 ///|
@@ -182,6 +195,25 @@ pub fn[K : Compare, V] SortedFlatMap::set(
 }
 
 ///|
+/// Returns the existing value for `key`, or computes and inserts `init()` if
+/// absent using a single binary search.
+pub fn[K : Compare, V] SortedFlatMap::get_or_init(
+  self : SortedFlatMap[K, V],
+  key : K,
+  init : () -> V raise?,
+) -> V raise? {
+  let idx = self.lower_bound(key)
+  if idx < self.keys_arr.length() && self.keys_arr[idx].compare(key) == 0 {
+    self.vals_arr[idx]
+  } else {
+    let val = init()
+    self.keys_arr.insert(idx, key)
+    self.vals_arr.insert(idx, val)
+    val
+  }
+}
+
+///|
 /// Atomically inspects, inserts, updates, or removes `key` using a single
 /// binary search (inspired by OCaml Jane Street `Core` `Map.change`).
 pub fn[K : Compare, V] SortedFlatMap::change(
@@ -250,6 +282,55 @@ pub fn[K, V] SortedFlatMap::max(self : SortedFlatMap[K, V]) -> (K, V)? {
 pub fn[K, V] SortedFlatMap::clear(self : SortedFlatMap[K, V]) -> Unit {
   self.keys_arr.clear()
   self.vals_arr.clear()
+}
+
+///|
+/// Retains only entries for which `pred(key, value)` returns `true` in `O(n)`
+/// time via single-pass in-place compaction.
+pub fn[K, V] SortedFlatMap::retain(
+  self : SortedFlatMap[K, V],
+  pred : (K, V) -> Bool raise?,
+) -> Unit raise? {
+  let mut write = 0
+  for read in 0..<self.keys_arr.length() {
+    let k = self.keys_arr[read]
+    let v = self.vals_arr[read]
+    if pred(k, v) {
+      if write != read {
+        self.keys_arr[write] = k
+        self.vals_arr[write] = v
+      }
+      write += 1
+    }
+  }
+  self.keys_arr.truncate(write)
+  self.vals_arr.truncate(write)
+}
+
+///|
+/// Removes every entry for which `pred(key, value)` returns `true` in `O(n)`
+/// time and appends removed `(key, value)` pairs in ascending order into `dst`.
+pub fn[K, V] SortedFlatMap::extract_if(
+  self : SortedFlatMap[K, V],
+  pred : (K, V) -> Bool raise?,
+  dst : Array[(K, V)],
+) -> Unit raise? {
+  let mut write = 0
+  for read in 0..<self.keys_arr.length() {
+    let k = self.keys_arr[read]
+    let v = self.vals_arr[read]
+    if pred(k, v) {
+      dst.push((k, v))
+    } else {
+      if write != read {
+        self.keys_arr[write] = k
+        self.vals_arr[write] = v
+      }
+      write += 1
+    }
+  }
+  self.keys_arr.truncate(write)
+  self.vals_arr.truncate(write)
 }
 
 // ── Iteration & Conversion ────────────────────────────────────────────

@@ -153,6 +153,24 @@ fn[K, V] BTreeMap::collapse_root_if_empty(
 }
 
 ///|
+/// Returns the existing value for `key`, or computes and inserts `init()` if
+/// absent (`O(log n)`).
+pub fn[K : Compare, V] BTreeMap::get_or_init(
+  self : BTreeMap[K, V],
+  key : K,
+  init : () -> V raise?,
+) -> V raise? {
+  match self.get(key) {
+    Some(v) => v
+    None => {
+      let val = init()
+      ignore(self.set(key, val))
+      val
+    }
+  }
+}
+
+///|
 /// Atomically inspects, inserts, updates, or deletes `key` in a single `O(log n)`
 /// tree traversal (inspired by OCaml Jane Street `Core` `Map.change`).
 ///
