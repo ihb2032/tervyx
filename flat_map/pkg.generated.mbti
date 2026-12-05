@@ -70,6 +70,37 @@ pub impl[K] Default for FlatHashSet[K]
 pub impl[K : Hash + Eq] Eq for FlatHashSet[K]
 pub impl[K : @debug.Debug] @debug.Debug for FlatHashSet[K]
 
+pub struct IntMap[V] {
+  // private fields
+}
+#alias(from_array)
+pub fn[V] IntMap::IntMap(ArrayView[(Int32, V)], capacity? : Int32) -> Self[V]
+pub fn[V] IntMap::append_to(Self[V], Array[(Int32, V)]) -> Unit
+pub fn[V] IntMap::capacity(Self[V]) -> Int32
+pub fn[V] IntMap::change(Self[V], Int32, (V?) -> V? raise?) -> Unit raise?
+pub fn[V] IntMap::clear(Self[V]) -> Unit
+pub fn[V] IntMap::contains(Self[V], Int32) -> Bool
+pub fn[V] IntMap::extract_if(Self[V], (Int32, V) -> Bool raise?, Array[(Int32, V)]) -> Unit raise?
+pub fn[V] IntMap::from_iter(Iter[(Int32, V)]) -> Self[V]
+pub fn[V] IntMap::get(Self[V], Int32) -> V?
+pub fn[V] IntMap::get_or_init(Self[V], Int32, () -> V raise?) -> V raise?
+pub fn[V] IntMap::is_empty(Self[V]) -> Bool
+pub fn[V] IntMap::iter(Self[V]) -> Iter[(Int32, V)]
+pub fn[V] IntMap::iter2(Self[V]) -> Iter2[Int32, V]
+pub fn[V] IntMap::keys(Self[V]) -> Iter[Int32]
+pub fn[V] IntMap::length(Self[V]) -> Int32
+pub fn[V] IntMap::remove(Self[V], Int32) -> V?
+pub fn[V] IntMap::reserve(Self[V], Int32) -> Unit
+pub fn[V] IntMap::retain(Self[V], (Int32, V) -> Bool raise?) -> Unit raise?
+pub fn[V] IntMap::set(Self[V], Int32, V) -> V?
+pub fn[V] IntMap::shrink_to_fit(Self[V]) -> Unit
+pub fn[V] IntMap::to_array(Self[V]) -> Array[(Int32, V)]
+pub fn[V] IntMap::update(Self[V], Int32, (V?) -> V raise?) -> Unit raise?
+pub fn[V] IntMap::values(Self[V]) -> Iter[V]
+pub impl[V] Default for IntMap[V]
+pub impl[V : Eq] Eq for IntMap[V]
+pub impl[V : @debug.Debug] @debug.Debug for IntMap[V]
+
 pub struct SortedFlatMap[K, V] {
   // private fields
 }
