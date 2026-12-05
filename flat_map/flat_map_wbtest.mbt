@@ -95,16 +95,18 @@ test "wb: SwissTable invariants under 100% hash collision and tombstone churn" {
   assert_eq(tomb.capacity(), 32)
   assert_true(tomb.growth_left > 0)
   assert_swiss_invariants(tomb)
-  // Saturate tombstones again and call reserve() with required <= max_load but > len + growth_left.
-  let tomb2 : FlatHashMap[Int32, Int32] = FlatHashMap::new(capacity=28)
+  // Saturate tombstones deterministically (independent of random Hasher seed)
+  // and call reserve() with required <= max_load but > len + growth_left.
+  let tomb2 : FlatHashMap[CollideKey, Int32] = FlatHashMap::new(capacity=28)
   for i in 0..<28 {
-    ignore(tomb2.set(i, i))
+    ignore(tomb2.set(CollideKey::{ id: i, }, i))
   }
-  for i in 0..<22 {
-    ignore(tomb2.remove(i))
+  for i in 0..<20 {
+    ignore(tomb2.remove(CollideKey::{ id: i, }))
   }
-  assert_true(tomb2.growth_left < 22)
-  tomb2.reserve(20)
+  assert_eq(tomb2.growth_left, 0)
+  tomb2.reserve(10)
   assert_eq(tomb2.capacity(), 32)
+  assert_true(tomb2.growth_left > 0)
   assert_swiss_invariants(tomb2)
 }
