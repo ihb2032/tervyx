@@ -1,8 +1,20 @@
+// ── Types & Construction ──────────────────────────────────────────────
+
 ///|
 /// Unboxed generational handle for `SlotMap`, `DenseSlotMap`, and `SecondaryMap`.
 ///
-/// The `version` counter is always odd for live keys and `0` for `Key::null()`,
-/// preventing ABA bugs when a freed slot index is reused.
+/// Live keys always carry an odd, non-zero `version`; `Key::null()` has
+/// `version == 0`. Every slot removal advances the slot's version past the old
+/// generation, preventing ABA aliasing when a freed slot index is reused.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let k = @slot_map.Key::null()
+///   assert_true(k.is_null())
+///   assert_eq(k.version(), 0U)
+/// }
+/// ```
 #derive(Eq, Compare, Hash, Debug)
 #valtype
 pub struct Key {
@@ -15,6 +27,8 @@ pub struct Key {
 pub fn Key::null() -> Key {
   Key::{ idx: 0U, ver: 0U, }
 }
+
+// ── Inspection ────────────────────────────────────────────────────────
 
 ///|
 /// Returns `true` if this key is the null sentinel (`version == 0`).
@@ -32,4 +46,11 @@ pub fn Key::index(self : Key) -> Int32 {
 /// Returns the generational version tag of this key.
 pub fn Key::version(self : Key) -> UInt32 {
   self.ver
+}
+
+// ── Trait Implementations ─────────────────────────────────────────────
+
+///|
+pub impl Default for Key with fn default() {
+  Key::null()
 }

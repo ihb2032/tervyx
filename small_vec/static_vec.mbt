@@ -1,7 +1,20 @@
+// ── Types & Construction ──────────────────────────────────────────────
+
 ///|
 /// A fixed-capacity vector that never reallocates after construction.
 ///
 /// Inspired by `boost::container::static_vector` and Rust `arrayvec::ArrayVec`.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let v : @small_vec.StaticVec[Int32] = @small_vec.StaticVec(2)
+///   assert_true(v.try_push(10))
+///   assert_true(v.try_push(20))
+///   assert_false(v.try_push(30))
+///   debug_inspect(v, content="<StaticVec: [10, 20]>")
+/// }
+/// ```
 pub struct StaticVec[T] {
   priv buf : FixedArray[T?]
   priv mut len : Int32
@@ -9,14 +22,16 @@ pub struct StaticVec[T] {
 
 ///|
 /// Creates an empty `StaticVec` with fixed upper bound `capacity` (negative
-/// values are clamped to 0).
-pub fn[T] StaticVec::new(capacity : Int32) -> StaticVec[T] {
+/// values are clamped to `0`).
+pub fn[T] StaticVec::StaticVec(capacity : Int32) -> StaticVec[T] {
   let cap = if capacity < 0 { 0 } else { capacity }
   StaticVec::{ buf: FixedArray::make(cap, None), len: 0, }
 }
 
+// ── Inspection ────────────────────────────────────────────────────────
+
 ///|
-/// Returns the current number of elements.
+/// Returns the current number of elements in `O(1)` time.
 pub fn[T] StaticVec::length(self : StaticVec[T]) -> Int32 {
   self.len
 }
@@ -45,24 +60,22 @@ pub fn[T] StaticVec::is_full(self : StaticVec[T]) -> Bool {
   self.len == self.buf.length()
 }
 
+// ── Access & Mutation ─────────────────────────────────────────────────
+
 ///|
-/// Appends `value` if space remains. Returns `false` without modifying the
-/// vector when full.
+/// Appends `value` in `O(1)` time if space remains. Returns `false` without
+/// modifying the vector when full.
 pub fn[T] StaticVec::try_push(self : StaticVec[T], value : T) -> Bool {
-  if self.len >= self.buf.length() {
-    return false
-  }
+  guard self.len < self.buf.length() else { false }
   self.buf[self.len] = Some(value)
   self.len += 1
   true
 }
 
 ///|
-/// Removes and returns the last element, or `None` if empty.
+/// Removes and returns the last element in `O(1)` time, or `None` if empty.
 pub fn[T] StaticVec::pop(self : StaticVec[T]) -> T? {
-  if self.len == 0 {
-    return None
-  }
+  guard self.len > 0 else { None }
   self.len -= 1
   let out = self.buf[self.len]
   self.buf[self.len] = None
@@ -70,31 +83,26 @@ pub fn[T] StaticVec::pop(self : StaticVec[T]) -> T? {
 }
 
 ///|
-/// Returns the element at `index`, or `None` if out of bounds.
+/// Returns the element at `index` in `O(1)` time, or `None` if out of bounds.
 pub fn[T] StaticVec::get(self : StaticVec[T], index : Int32) -> T? {
-  if index < 0 || index >= self.len {
-    return None
-  }
+  guard index >= 0 && index < self.len else { None }
   self.buf[index]
 }
 
 ///|
-/// Replaces the element at `index` with `value`. Returns `false` if out of bounds.
+/// Replaces the element at `index` with `value` in `O(1)` time.
+/// Returns `false` if out of bounds.
 pub fn[T] StaticVec::set(self : StaticVec[T], index : Int32, value : T) -> Bool {
-  if index < 0 || index >= self.len {
-    return false
-  }
+  guard index >= 0 && index < self.len else { false }
   self.buf[index] = Some(value)
   true
 }
 
 ///|
-/// Removes and returns the element at `index` in O(1) by swapping the last
-/// element into its slot.
+/// Removes and returns the element at `index` in `O(1)` time by swapping the
+/// last element into its slot. Returns `None` if out of bounds.
 pub fn[T] StaticVec::swap_remove(self : StaticVec[T], index : Int32) -> T? {
-  if index < 0 || index >= self.len {
-    return None
-  }
+  guard index >= 0 && index < self.len else { None }
   let last = self.len - 1
   let removed = self.buf[index]
   if index != last {
@@ -114,6 +122,8 @@ pub fn[T] StaticVec::clear(self : StaticVec[T]) -> Unit {
   self.len = 0
 }
 
+// ── Conversion & Iteration ────────────────────────────────────────────
+
 ///|
 /// Copies all elements into a fresh `Array[T]`.
 pub fn[T] StaticVec::to_array(self : StaticVec[T]) -> Array[T] {
@@ -127,16 +137,32 @@ pub fn[T] StaticVec::to_array(self : StaticVec[T]) -> Array[T] {
 }
 
 ///|
-/// Iterates over all elements in order.
+/// Returns an iterator yielding all elements in index order.
 pub fn[T] StaticVec::iter(self : StaticVec[T]) -> Iter[T] {
   let mut idx = 0
-  Iter(fn() {
-    if idx < self.len {
+  Iter(
+    fn() {
+      guard idx < self.len else { None }
       let res = self.buf[idx]
       idx += 1
       res
-    } else {
-      None
-    }
-  })
+    },
+    size_hint=self.len,
+  )
+}
+
+// ── Trait Implementations ─────────────────────────────────────────────
+
+///|
+pub impl[T : Eq] Eq for StaticVec[T] with fn equal(self, other) {
+  guard self.len == other.len else { false }
+  for i in 0..<self.len {
+    guard self.buf[i] == other.buf[i] else { return false }
+  }
+  true
+}
+
+///|
+pub impl[T : @debug.Debug] @debug.Debug for StaticVec[T] with fn to_repr(self) {
+  @debug.Repr::opaque_("StaticVec", Repr(self.to_array()))
 }

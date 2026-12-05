@@ -1,8 +1,22 @@
+// ── Types & Construction ──────────────────────────────────────────────
+
 ///|
 /// A growable vector storing up to 4 elements inline without allocating a
 /// backing heap array, spilling seamlessly to an `Array[T]` when length > 4.
 ///
 /// Inspired by `llvm::SmallVector<T, 4>`, `folly::small_vector`, and Rust `smallvec`.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let v = @small_vec.SmallVec4([1, 2, 3])
+///   assert_false(v.is_spilled())
+///   v.push(4)
+///   v.push(5)
+///   assert_true(v.is_spilled())
+///   debug_inspect(v, content="<SmallVec4: [1, 2, 3, 4, 5]>")
+/// }
+/// ```
 pub struct SmallVec4[T] {
   priv mut len : Int32
   priv mut e0 : T?
@@ -13,20 +27,33 @@ pub struct SmallVec4[T] {
 }
 
 ///|
-/// Creates an empty `SmallVec4` stored inline with zero heap buffer allocation.
-pub fn[T] SmallVec4::new() -> SmallVec4[T] {
-  SmallVec4::{ len: 0, e0: None, e1: None, e2: None, e3: None, heap: None, }
-}
-
-///|
-/// Creates a `SmallVec4` by copying all elements from `values`.
-/// Never retains a reference to the caller's array.
-pub fn[T] SmallVec4::from_array(values : Array[T]) -> SmallVec4[T] {
-  let copied = values.copy()
-  let n = copied.length()
+/// Creates a `SmallVec4` populated with the elements of `values`.
+///
+/// Stays completely inline (zero heap array allocation) when
+/// `values.length() <= 4`; otherwise copies into a dedicated backing array.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let empty : @small_vec.SmallVec4[Int32] = @small_vec.SmallVec4([])
+///   assert_true(empty.is_empty())
+///   let small = @small_vec.SmallVec4([10, 20])
+///   assert_eq(small.length(), 2)
+/// }
+/// ```
+#alias(from_array)
+pub fn[T] SmallVec4::SmallVec4(values : ArrayView[T]) -> SmallVec4[T] {
+  let n = values.length()
   if n <= 4 {
-    let v = SmallVec4::new()
-    for x in copied {
+    let v : SmallVec4[T] = SmallVec4::{
+      len: 0,
+      e0: None,
+      e1: None,
+      e2: None,
+      e3: None,
+      heap: None,
+    }
+    for x in values {
       v.push(x)
     }
     v
@@ -37,23 +64,25 @@ pub fn[T] SmallVec4::from_array(values : Array[T]) -> SmallVec4[T] {
       e1: None,
       e2: None,
       e3: None,
-      heap: Some(copied),
+      heap: Some(values.to_owned()),
     }
   }
 }
 
 ///|
-/// Creates a `SmallVec4` by collecting elements from `iter`.
+/// Creates a `SmallVec4` by collecting elements from `iter` in `O(n)` time.
 pub fn[T] SmallVec4::from_iter(iter : Iter[T]) -> SmallVec4[T] {
-  let v = SmallVec4::new()
+  let v : SmallVec4[T] = SmallVec4([])
   for x in iter {
     v.push(x)
   }
   v
 }
 
+// ── Inspection ────────────────────────────────────────────────────────
+
 ///|
-/// Returns the number of elements stored in this vector.
+/// Returns the number of elements stored in this vector in `O(1)` time.
 pub fn[T] SmallVec4::length(self : SmallVec4[T]) -> Int32 {
   self.len
 }
@@ -69,6 +98,8 @@ pub fn[T] SmallVec4::is_empty(self : SmallVec4[T]) -> Bool {
 pub fn[T] SmallVec4::is_spilled(self : SmallVec4[T]) -> Bool {
   self.heap is Some(_)
 }
+
+// ── Internal Inline Helpers ───────────────────────────────────────────
 
 ///|
 fn[T] SmallVec4::get_inline(self : SmallVec4[T], index : Int32) -> T? {
@@ -95,35 +126,33 @@ fn[T] SmallVec4::set_inline(
 }
 
 ///|
-fn[T] SmallVec4::spill(self : SmallVec4[T], extra : T) -> Unit {
-  let arr : Array[T] = Array(capacity=8)
-  if self.e0 is Some(v) {
-    arr.push(v)
-  }
-  if self.e1 is Some(v) {
-    arr.push(v)
-  }
-  if self.e2 is Some(v) {
-    arr.push(v)
-  }
-  if self.e3 is Some(v) {
-    arr.push(v)
-  }
-  arr.push(extra)
+fn[T] SmallVec4::clear_inline_slots(self : SmallVec4[T]) -> Unit {
   self.e0 = None
   self.e1 = None
   self.e2 = None
   self.e3 = None
+}
+
+///|
+fn[T] SmallVec4::spill(self : SmallVec4[T], extra : T) -> Unit {
+  let arr : Array[T] = Array(capacity=8)
+  for i in 0..<4 {
+    if self.get_inline(i) is Some(v) {
+      arr.push(v)
+    }
+  }
+  arr.push(extra)
+  self.clear_inline_slots()
   self.heap = Some(arr)
   self.len = arr.length()
 }
 
+// ── Access & Mutation ─────────────────────────────────────────────────
+
 ///|
-/// Returns the element at `index`, or `None` if `index` is out of bounds.
+/// Returns the element at `index`, or `None` if `index` is out of bounds (`O(1)`).
 pub fn[T] SmallVec4::get(self : SmallVec4[T], index : Int32) -> T? {
-  if index < 0 || index >= self.len {
-    return None
-  }
+  guard index >= 0 && index < self.len else { None }
   match self.heap {
     Some(arr) => Some(arr[index])
     None => self.get_inline(index)
@@ -131,11 +160,10 @@ pub fn[T] SmallVec4::get(self : SmallVec4[T], index : Int32) -> T? {
 }
 
 ///|
-/// Replaces the element at `index` with `value`. Returns `false` if out of bounds.
+/// Replaces the element at `index` with `value` in `O(1)` time.
+/// Returns `false` without mutating if `index` is out of bounds.
 pub fn[T] SmallVec4::set(self : SmallVec4[T], index : Int32, value : T) -> Bool {
-  if index < 0 || index >= self.len {
-    return false
-  }
+  guard index >= 0 && index < self.len else { false }
   match self.heap {
     Some(arr) => arr[index] = value
     None => self.set_inline(index, Some(value))
@@ -144,7 +172,8 @@ pub fn[T] SmallVec4::set(self : SmallVec4[T], index : Int32, value : T) -> Bool 
 }
 
 ///|
-/// Appends `value` to the end of the vector, spilling to heap storage if length exceeds 4.
+/// Appends `value` to the end of the vector in amortized `O(1)` time, spilling
+/// to heap storage if length exceeds 4.
 pub fn[T] SmallVec4::push(self : SmallVec4[T], value : T) -> Unit {
   match self.heap {
     Some(arr) => {
@@ -162,11 +191,9 @@ pub fn[T] SmallVec4::push(self : SmallVec4[T], value : T) -> Unit {
 }
 
 ///|
-/// Removes and returns the last element, or `None` if empty.
+/// Removes and returns the last element in `O(1)` time, or `None` if empty.
 pub fn[T] SmallVec4::pop(self : SmallVec4[T]) -> T? {
-  if self.len == 0 {
-    return None
-  }
+  guard self.len > 0 else { None }
   self.len -= 1
   match self.heap {
     Some(arr) => arr.pop()
@@ -179,19 +206,17 @@ pub fn[T] SmallVec4::pop(self : SmallVec4[T]) -> T? {
 }
 
 ///|
-/// Inserts `value` at `index` (`0 <= index <= length`), shifting later elements right.
-/// Returns `false` if `index` is out of bounds.
+/// Inserts `value` at `index` (`0 <= index <= length`) in `O(n)` time, shifting
+/// subsequent elements right. Returns `false` if `index` is out of bounds.
 pub fn[T] SmallVec4::insert(
   self : SmallVec4[T],
   index : Int32,
   value : T,
 ) -> Bool {
-  if index < 0 || index > self.len {
-    return false
-  }
-  if index == self.len {
+  guard index >= 0 && index <= self.len else { false }
+  guard index < self.len else {
     self.push(value)
-    return true
+    true
   }
   match self.heap {
     Some(arr) => {
@@ -200,10 +225,8 @@ pub fn[T] SmallVec4::insert(
     }
     None =>
       if self.len < 4 {
-        let mut i = self.len
-        while i > index {
-          self.set_inline(i, self.get_inline(i - 1))
-          i -= 1
+        for i in self.len>..index {
+          self.set_inline(i + 1, self.get_inline(i))
         }
         self.set_inline(index, Some(value))
         self.len += 1
@@ -217,10 +240,7 @@ pub fn[T] SmallVec4::insert(
             arr.push(v)
           }
         }
-        self.e0 = None
-        self.e1 = None
-        self.e2 = None
-        self.e3 = None
+        self.clear_inline_slots()
         self.heap = Some(arr)
         self.len = 5
       }
@@ -229,12 +249,10 @@ pub fn[T] SmallVec4::insert(
 }
 
 ///|
-/// Removes and returns the element at `index`, preserving relative order of
-/// remaining elements. Returns `None` if `index` is out of bounds.
+/// Removes and returns the element at `index` in `O(n)` time, preserving the
+/// relative order of remaining elements. Returns `None` if out of bounds.
 pub fn[T] SmallVec4::remove(self : SmallVec4[T], index : Int32) -> T? {
-  if index < 0 || index >= self.len {
-    return None
-  }
+  guard index >= 0 && index < self.len else { None }
   match self.heap {
     Some(arr) => {
       self.len -= 1
@@ -254,16 +272,12 @@ pub fn[T] SmallVec4::remove(self : SmallVec4[T], index : Int32) -> T? {
 }
 
 ///|
-/// Removes and returns the element at `index` in O(1) by swapping the last
-/// element into its slot. Returns `None` if `index` is out of bounds.
+/// Removes and returns the element at `index` in `O(1)` time by swapping the
+/// last element into its slot. Returns `None` if `index` is out of bounds.
 pub fn[T] SmallVec4::swap_remove(self : SmallVec4[T], index : Int32) -> T? {
-  if index < 0 || index >= self.len {
-    return None
-  }
+  guard index >= 0 && index < self.len else { None }
   let last = self.len - 1
-  if index == last {
-    return self.pop()
-  }
+  guard index != last else { self.pop() }
   match self.heap {
     Some(arr) => {
       let removed = arr[index]
@@ -287,21 +301,16 @@ pub fn[T] SmallVec4::swap_remove(self : SmallVec4[T], index : Int32) -> T? {
 /// Removes all elements, resetting storage back to empty inline mode.
 pub fn[T] SmallVec4::clear(self : SmallVec4[T]) -> Unit {
   self.len = 0
-  self.e0 = None
-  self.e1 = None
-  self.e2 = None
-  self.e3 = None
+  self.clear_inline_slots()
   self.heap = None
 }
 
 ///|
 /// Shortens the vector to `new_len` elements (no-op if `new_len >= length`).
-/// Negative `new_len` truncates to 0.
+/// Negative `new_len` truncates to `0`.
 pub fn[T] SmallVec4::truncate(self : SmallVec4[T], new_len : Int32) -> Unit {
   let target = if new_len < 0 { 0 } else { new_len }
-  if target >= self.len {
-    return
-  }
+  guard target < self.len else { () }
   match self.heap {
     Some(arr) => arr.truncate(target)
     None =>
@@ -323,6 +332,8 @@ pub fn[T] SmallVec4::shrink_to_inline(self : SmallVec4[T]) -> Unit {
   }
 }
 
+// ── Conversion & Iteration ────────────────────────────────────────────
+
 ///|
 /// Returns a newly allocated `Array[T]` containing a copy of all elements.
 pub fn[T] SmallVec4::to_array(self : SmallVec4[T]) -> Array[T] {
@@ -341,22 +352,22 @@ pub fn[T] SmallVec4::to_array(self : SmallVec4[T]) -> Array[T] {
 }
 
 ///|
-/// Iterates over all elements in order.
+/// Returns an iterator yielding all elements in index order.
 pub fn[T] SmallVec4::iter(self : SmallVec4[T]) -> Iter[T] {
   let mut idx = 0
-  Iter(fn() {
-    if idx < self.len {
+  Iter(
+    fn() {
+      guard idx < self.len else { None }
       let res = self.get(idx)
       idx += 1
       res
-    } else {
-      None
-    }
-  })
+    },
+    size_hint=self.len,
+  )
 }
 
 ///|
-/// Applies `f` to every element in order.
+/// Applies `f` to every element in index order.
 pub fn[T] SmallVec4::each(
   self : SmallVec4[T],
   f : (T) -> Unit raise?,
@@ -372,15 +383,23 @@ pub fn[T] SmallVec4::each(
   }
 }
 
+// ── Trait Implementations ─────────────────────────────────────────────
+
+///|
+pub impl[T] Default for SmallVec4[T] with fn default() {
+  SmallVec4([])
+}
+
 ///|
 pub impl[T : Eq] Eq for SmallVec4[T] with fn equal(self, other) {
-  if self.len != other.len {
-    return false
-  }
+  guard self.len == other.len else { false }
   for i in 0..<self.len {
-    if self.get(i) != other.get(i) {
-      return false
-    }
+    guard self.get(i) == other.get(i) else { return false }
   }
   true
+}
+
+///|
+pub impl[T : @debug.Debug] @debug.Debug for SmallVec4[T] with fn to_repr(self) {
+  @debug.Repr::opaque_("SmallVec4", Repr(self.to_array()))
 }
