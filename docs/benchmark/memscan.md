@@ -31,4 +31,4 @@ moon bench -p ihb2032/tervyx/memscan --target all --release
 
 - On **`wasm`**, zero-copy 16-byte `V128` SIMD delivers **9.2×–10.3×** speedup (>21 GB/s for `find_byte` and `is_valid_ascii`, >10 GB/s for `SearchValues`).
 - On **`wasm-gc`**, `V128` SIMD delivers **1.46×–2.25×** speedup over tight scalar loops.
-- On **`js`**, target-specific compilation (`memscan_js.mbt`) avoids emulated `V128` overhead completely (which was 36×–495× slower), using tight scalar loops and a 256-byte direct table lookup that beats 4-branch delimiter scanning by **1.47×**.
+- On **`js`**, target-specific compilation (`memscan/memscan_js.mbt`) avoids emulated `V128` overhead completely (which was 36×–495× slower), using tight scalar loops and a 256-byte direct table lookup that beats 4-branch delimiter scanning by **1.47×**.
