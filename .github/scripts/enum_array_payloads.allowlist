@@ -1,0 +1,3 @@
+# Allowlisted `pub(all)` enum / suberror variants whose payload carries a
+# mutable container, one per line: `EnumName::Variant  # reason`.
+# See AGENTS.md ("Enum surface") and check_enum_surface.sh.
