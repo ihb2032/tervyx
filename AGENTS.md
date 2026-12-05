@@ -55,10 +55,11 @@ You can browse and install extra skills here:
   `assert_true(pattern is Pattern(...))` for deterministic algorithms and
   data-structure contracts; use `debug_inspect` with `derive(Debug)` for
   structured snapshots rather than `Show`.
-- Run `moon bench` to execute benchmarks and confirm they stay runnable without
-  runtime errors. Every performance-oriented sub-package should ship benchmarks
-  comparing against `moonbitlang/core` or baseline implementations where
-  meaningful.
+- Run `moon bench --target all --release` to execute benchmarks across `wasm`,
+  `wasm-gc`, `js`, and `native` and confirm they stay runnable without runtime
+  errors. Every public sub-package must ship `*_bench_test.mbt` comparing
+  against `moonbitlang/core` or scalar baselines and record cross-backend
+  results in `docs/benchmark/<pkg>.md`.
 
 ## One Fact, One Home
 
