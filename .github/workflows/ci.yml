@@ -133,6 +133,6 @@ jobs:
       # Benchmarks are not a performance gate — timings are machine-dependent,
       # so there is no pass/fail threshold. Executing them here keeps every
       # benchmark runnable and catches runtime regressions.
-      - name: Run benchmarks (execution check, not a perf gate)
+      - name: Run benchmarks (all backends, execution check, not a perf gate)
         if: runner.os == 'Linux'
-        run: moon bench
+        run: moon bench --target all --release
