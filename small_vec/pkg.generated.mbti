@@ -14,16 +14,17 @@ pub struct SmallBitSet {
   // private fields
 }
 pub fn SmallBitSet::SmallBitSet(capacity? : Int32) -> Self
+pub fn SmallBitSet::append_to(Self, Array[Int32]) -> Unit
 pub fn SmallBitSet::clear(Self) -> Unit
 pub fn SmallBitSet::contains(Self, Int32) -> Bool
-pub fn SmallBitSet::count_ones(Self) -> Int32
 pub fn SmallBitSet::difference_with(Self, Self) -> Unit
-pub fn SmallBitSet::first_one(Self) -> Int32?
 pub fn SmallBitSet::insert(Self, Int32) -> Bool
 pub fn SmallBitSet::intersect_with(Self, Self) -> Unit
 pub fn SmallBitSet::is_empty(Self) -> Bool
 pub fn SmallBitSet::is_inline(Self) -> Bool
-pub fn SmallBitSet::iter_ones(Self) -> Iter[Int32]
+pub fn SmallBitSet::iter(Self) -> Iter[Int32]
+pub fn SmallBitSet::length(Self) -> Int32
+pub fn SmallBitSet::min(Self) -> Int32?
 pub fn SmallBitSet::next_one(Self, Int32) -> Int32?
 pub fn SmallBitSet::remove(Self, Int32) -> Bool
 pub fn SmallBitSet::to_array(Self) -> Array[Int32]
@@ -38,18 +39,21 @@ pub struct SmallVec4[T] {
 }
 #alias(from_array)
 pub fn[T] SmallVec4::SmallVec4(ArrayView[T]) -> Self[T]
+pub fn[T] SmallVec4::append_to(Self[T], Array[T]) -> Unit
 pub fn[T] SmallVec4::clear(Self[T]) -> Unit
+pub fn[T] SmallVec4::drain_into(Self[T], Array[T]) -> Unit
 pub fn[T] SmallVec4::each(Self[T], (T) -> Unit raise?) -> Unit raise?
 pub fn[T] SmallVec4::from_iter(Iter[T]) -> Self[T]
 pub fn[T] SmallVec4::get(Self[T], Int32) -> T?
 pub fn[T] SmallVec4::insert(Self[T], Int32, T) -> Bool
 pub fn[T] SmallVec4::is_empty(Self[T]) -> Bool
-pub fn[T] SmallVec4::is_spilled(Self[T]) -> Bool
+pub fn[T] SmallVec4::is_inline(Self[T]) -> Bool
 pub fn[T] SmallVec4::iter(Self[T]) -> Iter[T]
 pub fn[T] SmallVec4::length(Self[T]) -> Int32
 pub fn[T] SmallVec4::pop(Self[T]) -> T?
 pub fn[T] SmallVec4::push(Self[T], T) -> Unit
 pub fn[T] SmallVec4::remove(Self[T], Int32) -> T?
+pub fn[T] SmallVec4::retain(Self[T], (T) -> Bool raise?) -> Unit raise?
 pub fn[T] SmallVec4::set(Self[T], Int32, T) -> Bool
 pub fn[T] SmallVec4::shrink_to_inline(Self[T]) -> Unit
 pub fn[T] SmallVec4::swap_remove(Self[T], Int32) -> T?
@@ -64,18 +68,21 @@ pub struct SmallVec8[T] {
 }
 #alias(from_array)
 pub fn[T] SmallVec8::SmallVec8(ArrayView[T]) -> Self[T]
+pub fn[T] SmallVec8::append_to(Self[T], Array[T]) -> Unit
 pub fn[T] SmallVec8::clear(Self[T]) -> Unit
+pub fn[T] SmallVec8::drain_into(Self[T], Array[T]) -> Unit
 pub fn[T] SmallVec8::each(Self[T], (T) -> Unit raise?) -> Unit raise?
 pub fn[T] SmallVec8::from_iter(Iter[T]) -> Self[T]
 pub fn[T] SmallVec8::get(Self[T], Int32) -> T?
 pub fn[T] SmallVec8::insert(Self[T], Int32, T) -> Bool
 pub fn[T] SmallVec8::is_empty(Self[T]) -> Bool
-pub fn[T] SmallVec8::is_spilled(Self[T]) -> Bool
+pub fn[T] SmallVec8::is_inline(Self[T]) -> Bool
 pub fn[T] SmallVec8::iter(Self[T]) -> Iter[T]
 pub fn[T] SmallVec8::length(Self[T]) -> Int32
 pub fn[T] SmallVec8::pop(Self[T]) -> T?
 pub fn[T] SmallVec8::push(Self[T], T) -> Unit
 pub fn[T] SmallVec8::remove(Self[T], Int32) -> T?
+pub fn[T] SmallVec8::retain(Self[T], (T) -> Bool raise?) -> Unit raise?
 pub fn[T] SmallVec8::set(Self[T], Int32, T) -> Bool
 pub fn[T] SmallVec8::shrink_to_inline(Self[T]) -> Unit
 pub fn[T] SmallVec8::swap_remove(Self[T], Int32) -> T?
@@ -89,8 +96,11 @@ pub struct StaticVec[T] {
   // private fields
 }
 pub fn[T] StaticVec::StaticVec(Int32) -> Self[T]
+pub fn[T] StaticVec::append_to(Self[T], Array[T]) -> Unit
 pub fn[T] StaticVec::capacity(Self[T]) -> Int32
 pub fn[T] StaticVec::clear(Self[T]) -> Unit
+pub fn[T] StaticVec::drain_into(Self[T], Array[T]) -> Unit
+pub fn[T] StaticVec::each(Self[T], (T) -> Unit raise?) -> Unit raise?
 pub fn[T] StaticVec::get(Self[T], Int32) -> T?
 pub fn[T] StaticVec::is_empty(Self[T]) -> Bool
 pub fn[T] StaticVec::is_full(Self[T]) -> Bool
@@ -98,6 +108,7 @@ pub fn[T] StaticVec::iter(Self[T]) -> Iter[T]
 pub fn[T] StaticVec::length(Self[T]) -> Int32
 pub fn[T] StaticVec::pop(Self[T]) -> T?
 pub fn[T] StaticVec::remaining_capacity(Self[T]) -> Int32
+pub fn[T] StaticVec::retain(Self[T], (T) -> Bool raise?) -> Unit raise?
 pub fn[T] StaticVec::set(Self[T], Int32, T) -> Bool
 pub fn[T] StaticVec::swap_remove(Self[T], Int32) -> T?
 pub fn[T] StaticVec::to_array(Self[T]) -> Array[T]

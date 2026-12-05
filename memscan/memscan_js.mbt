@@ -55,6 +55,19 @@ fn count_byte_impl(haystack : BytesView, needle : Byte) -> Int32 {
 }
 
 ///|
+fn find_all_byte_into_impl(
+  haystack : BytesView,
+  needle : Byte,
+  dst : Array[Int32],
+) -> Unit {
+  for i in 0..<haystack.length() {
+    if haystack.unsafe_get(i) == needle {
+      dst.push(i)
+    }
+  }
+}
+
+///|
 fn find_non_ascii_impl(data : BytesView) -> Int32? {
   for i in 0..<data.length() {
     if (data.unsafe_get(i).to_int() & 0x80) != 0 {
@@ -84,7 +97,7 @@ pub fn SearchValues::SearchValues(needles : BytesView) -> SearchValues {
 ///|
 /// Finds the first index in `haystack` matching any byte in this set in `O(n)`
 /// time.
-pub fn SearchValues::index_of_any(
+pub fn SearchValues::find_any(
   self : SearchValues,
   haystack : BytesView,
 ) -> Int32? {
@@ -100,7 +113,7 @@ pub fn SearchValues::index_of_any(
 ///|
 /// Finds the first index in `haystack` that does not belong to this set in
 /// `O(n)` time.
-pub fn SearchValues::index_of_any_except(
+pub fn SearchValues::find_any_except(
   self : SearchValues,
   haystack : BytesView,
 ) -> Int32? {

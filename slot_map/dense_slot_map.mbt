@@ -85,7 +85,7 @@ pub fn[T] DenseSlotMap::insert(self : DenseSlotMap[T], value : T) -> Key {
 
 ///|
 /// Returns `true` if `key` refers to a live entry (`O(1)`).
-pub fn[T] DenseSlotMap::contains_key(self : DenseSlotMap[T], key : Key) -> Bool {
+pub fn[T] DenseSlotMap::contains(self : DenseSlotMap[T], key : Key) -> Bool {
   let idx = key.idx.reinterpret_as_int()
   guard key.ver != 0U && idx >= 0 && idx < self.slots.length() else { false }
   self.slots[idx].ver == key.ver
@@ -125,6 +125,23 @@ pub fn[T] DenseSlotMap::set(
 }
 
 ///|
+/// Transforms the value for a live `key` in place in a single `O(1)` lookup.
+/// Returns `false` without calling `f` if `key` is absent or stale.
+pub fn[T] DenseSlotMap::update(
+  self : DenseSlotMap[T],
+  key : Key,
+  f : (T) -> T raise?,
+) -> Bool raise? {
+  let idx = key.idx.reinterpret_as_int()
+  guard key.ver != 0U && idx >= 0 && idx < self.slots.length() else { false }
+  let slot = self.slots[idx]
+  guard slot.ver == key.ver else { false }
+  let pos = slot.pos_or_next
+  self.vals_arr[pos] = f(self.vals_arr[pos])
+  true
+}
+
+///|
 /// Removes and returns the value for `key` in `O(1)` time via dense swap-remove,
 /// keeping remaining values tightly packed. Returns `None` if absent or stale.
 pub fn[T] DenseSlotMap::remove(self : DenseSlotMap[T], key : Key) -> T? {
@@ -161,6 +178,70 @@ pub fn[T] DenseSlotMap::clear(self : DenseSlotMap[T]) -> Unit {
   }
   self.keys_arr.clear()
   self.vals_arr.clear()
+}
+
+///|
+/// Retains only live entries for which `pred(key, value)` returns `true`.
+pub fn[T] DenseSlotMap::retain(
+  self : DenseSlotMap[T],
+  pred : (Key, T) -> Bool raise?,
+) -> Unit raise? {
+  let mut i = 0
+  while i < self.vals_arr.length() {
+    let key = self.keys_arr[i]
+    let val = self.vals_arr[i]
+    if pred(key, val) {
+      i += 1
+    } else {
+      ignore(self.remove(key))
+    }
+  }
+}
+
+///|
+/// Removes every live entry for which `pred(key, value)` returns `true` and
+/// appends removed `(key, value)` pairs into `dst`.
+pub fn[T] DenseSlotMap::extract_if(
+  self : DenseSlotMap[T],
+  pred : (Key, T) -> Bool raise?,
+  dst : Array[(Key, T)],
+) -> Unit raise? {
+  let mut i = 0
+  while i < self.vals_arr.length() {
+    let key = self.keys_arr[i]
+    let val = self.vals_arr[i]
+    if pred(key, val) {
+      dst.push((key, val))
+      ignore(self.remove(key))
+    } else {
+      i += 1
+    }
+  }
+}
+
+///|
+/// Moves all live `(key, value)` pairs into `dst` and invalidates all
+/// outstanding keys (Go-style caller-buffer reuse).
+pub fn[T] DenseSlotMap::drain_into(
+  self : DenseSlotMap[T],
+  dst : Array[(Key, T)],
+) -> Unit {
+  for i in 0..<self.vals_arr.length() {
+    dst.push((self.keys_arr[i], self.vals_arr[i]))
+  }
+  self.clear()
+}
+
+///|
+/// Appends all live `(key, value)` pairs in contiguous order into `dst`
+/// (Go-style caller-buffer reuse).
+pub fn[T] DenseSlotMap::append_to(
+  self : DenseSlotMap[T],
+  dst : Array[(Key, T)],
+) -> Unit {
+  for i in 0..<self.vals_arr.length() {
+    dst.push((self.keys_arr[i], self.vals_arr[i]))
+  }
 }
 
 // ── Iteration ─────────────────────────────────────────────────────────

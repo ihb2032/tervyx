@@ -16,14 +16,14 @@ test "SmallVec4 ownership boundary, inline/spill transitions, traits, and iterat
   let src : FixedArray[Int32] = [1, 2, 3]
   let sv_inline = @small_vec.SmallVec4(src)
   src[0] = 999
-  assert_false(sv_inline.is_spilled())
+  assert_true(sv_inline.is_inline())
   assert_eq(sv_inline.to_array(), [1, 2, 3])
   debug_inspect(sv_inline, content="<SmallVec4: [1, 2, 3]>")
 
   let src_big : FixedArray[Int32] = [10, 20, 30, 40, 50]
   let sv_big = @small_vec.SmallVec4::from_array(src_big)
   src_big[0] = -1
-  assert_true(sv_big.is_spilled())
+  assert_false(sv_big.is_inline())
   assert_eq(sv_big.get(2), Some(30))
   assert_eq(sv_big.to_array(), [10, 20, 30, 40, 50])
 
@@ -60,13 +60,31 @@ test "SmallVec4 ownership boundary, inline/spill transitions, traits, and iterat
   // Insert causing inline -> heap spill at len == 4.
   let sv4 = @small_vec.SmallVec4([1, 2, 3, 4])
   assert_true(sv4.insert(2, 99))
-  assert_true(sv4.is_spilled())
+  assert_false(sv4.is_inline())
   assert_eq(sv4.to_array(), [1, 2, 99, 3, 4])
+  // Go append_to, retain (heap & inline), and drain_into (heap & inline).
+  let dst4 : Array[Int32] = []
+  sv4.append_to(dst4)
+  assert_eq(dst4, [1, 2, 99, 3, 4])
+  sv4.retain(x => x != 2)
+  assert_eq(sv4.to_array(), [1, 99, 3, 4])
   // Shrink back to inline once len <= 4.
-  assert_eq(sv4.pop(), Some(4))
   sv4.shrink_to_inline()
-  assert_false(sv4.is_spilled())
-  assert_eq(sv4.to_array(), [1, 2, 99, 3])
+  assert_true(sv4.is_inline())
+  sv4.retain(x => x != 99)
+  assert_eq(sv4.to_array(), [1, 3, 4])
+  let dst4_in : Array[Int32] = []
+  sv4.append_to(dst4_in)
+  assert_eq(dst4_in, [1, 3, 4])
+  sv4.drain_into(dst4_in)
+  assert_true(sv4.is_empty())
+  assert_eq(dst4_in, [1, 3, 4, 1, 3, 4])
+  let sv4_heap = @small_vec.SmallVec4([1, 2, 3, 4, 5])
+  let dst4_heap : Array[Int32] = []
+  sv4_heap.drain_into(dst4_heap)
+  assert_true(sv4_heap.is_empty())
+  assert_true(sv4_heap.is_inline())
+  assert_eq(dst4_heap, [1, 2, 3, 4, 5])
 }
 
 ///|
@@ -140,14 +158,29 @@ test "SmallVec8 ownership boundary and differential test (4000 steps)" {
   let src : FixedArray[Int32] = [1, 2, 3, 4, 5, 6, 7, 8]
   let sv8 = @small_vec.SmallVec8(src)
   src[0] = -1
-  assert_false(sv8.is_spilled())
+  assert_true(sv8.is_inline())
   assert_eq(sv8.to_array(), [1, 2, 3, 4, 5, 6, 7, 8])
   assert_true(sv8.insert(3, 99))
-  assert_true(sv8.is_spilled())
+  assert_false(sv8.is_inline())
   assert_eq(sv8.to_array(), [1, 2, 3, 99, 4, 5, 6, 7, 8])
   let big = @small_vec.SmallVec8([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
-  assert_true(big.is_spilled())
+  assert_false(big.is_inline())
   assert_eq(big.get(9), Some(9))
+  let dst8 : Array[Int32] = []
+  big.append_to(dst8)
+  assert_eq(dst8.length(), 10)
+  big.retain(x => x % 2 == 0)
+  assert_eq(big.to_array(), [0, 2, 4, 6, 8])
+  let dst8_drain : Array[Int32] = []
+  big.drain_into(dst8_drain)
+  assert_eq(dst8_drain, [0, 2, 4, 6, 8])
+  assert_true(big.is_inline())
+  let sv8_in = @small_vec.SmallVec8([10, 20, 30])
+  sv8_in.retain(x => x != 20)
+  let dst8_in : Array[Int32] = []
+  sv8_in.append_to(dst8_in)
+  sv8_in.drain_into(dst8_in)
+  assert_eq(dst8_in, [10, 30, 10, 30])
   let mut total = 0
   sv8.each(x => total += x)
   assert_eq(total, 135)
@@ -253,11 +286,23 @@ test "StaticVec differential test, bounds, and traits" {
   assert_eq(v.get(2), Some(30))
   assert_true(v.set(1, 25))
   debug_inspect(v, content="<StaticVec: [10, 25, 30, 40]>")
+  let mut sv_sum = 0
+  v.each(x => sv_sum += x)
+  assert_eq(sv_sum, 105)
+  let sv_buf : Array[Int32] = []
+  v.append_to(sv_buf)
+  assert_eq(sv_buf, [10, 25, 30, 40])
   assert_eq(v.iter().collect(), [10, 25, 30, 40])
-  assert_eq(v.swap_remove(1), Some(25))
-  assert_eq(v.to_array(), [10, 40, 30])
-  assert_eq(v.swap_remove(2), Some(30))
-  assert_eq(v.pop(), Some(40))
+  v.retain(x => x != 25)
+  assert_eq(v.to_array(), [10, 30, 40])
+  assert_eq(v.swap_remove(0), Some(10))
+  assert_eq(v.to_array(), [40, 30])
+  assert_eq(v.pop(), Some(30))
+  let drained_sv : Array[Int32] = []
+  v.drain_into(drained_sv)
+  assert_eq(drained_sv, [40])
+  assert_eq(v.length(), 0)
+  ignore(v.try_push(7))
   v.clear()
   assert_eq(v.length(), 0)
   assert_eq(v.to_array(), [])
@@ -272,7 +317,7 @@ test "SmallBitSet edge cases, traits, and 4000-step differential test against Ma
   let bs = @small_vec.SmallBitSet(capacity=32)
   assert_true(bs.is_inline())
   assert_true(bs.is_empty())
-  assert_eq(bs.first_one(), None)
+  assert_eq(bs.min(), None)
   assert_eq(bs.next_one(100), None)
   assert_false(bs.insert(-1))
   assert_false(bs.remove(-1))
@@ -295,6 +340,9 @@ test "SmallBitSet edge cases, traits, and 4000-step differential test against Ma
   assert_true(jump.insert(300))
   assert_true(jump.insert(2000))
   assert_eq(jump.to_array(), [5, 300, 2000])
+  let jump_buf : Array[Int32] = []
+  jump.append_to(jump_buf)
+  assert_eq(jump_buf, [5, 300, 2000])
   assert_false(jump == bs)
 
   // Union / intersect / difference across inline & heap combinations.
@@ -309,6 +357,9 @@ test "SmallBitSet edge cases, traits, and 4000-step differential test against Ma
   u_in.union_with(u_heap_low)
   assert_true(u_in.is_inline())
   assert_eq(u_in.to_array(), [2, 7])
+  let in_buf : Array[Int32] = []
+  u_in.append_to(in_buf)
+  assert_eq(in_buf, [2, 7])
   u_heap_low.union_with(u_in)
   assert_eq(u_heap_low.to_array(), [2, 7])
   assert_true(u_in == u_heap_low)
@@ -388,11 +439,11 @@ test "SmallBitSet edge cases, traits, and 4000-step differential test against Ma
         ref_b.clear()
       }
     }
-    assert_eq(set_a.count_ones(), ref_a.length())
+    assert_eq(set_a.length(), ref_a.length())
     assert_eq(set_a.is_empty(), ref_a.is_empty())
     let expected = ref_a.keys().collect()
     expected.sort()
     assert_eq(set_a.to_array(), expected)
-    assert_eq(set_a.first_one(), expected.get(0))
+    assert_eq(set_a.min(), expected.get(0))
   }
 }

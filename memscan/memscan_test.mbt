@@ -105,6 +105,15 @@ test "memchr family differential across lengths and unaligned offsets" {
           @memscan.count_byte(view, needle),
           naive_count_byte(view, needle),
         )
+        let all_got : Array[Int32] = []
+        @memscan.find_all_byte_into(view, needle, all_got)
+        let all_exp : Array[Int32] = []
+        for idx in 0..<view.length() {
+          if view[idx] == needle {
+            all_exp.push(idx)
+          }
+        }
+        assert_eq(all_got, all_exp)
       }
       assert_eq(
         @memscan.find_byte2(view, b'\x10', b'\x20'),
@@ -161,14 +170,14 @@ test "SearchValues differential for exact ASCII and aliasing 8-bit sets" {
 
   // Empty set.
   let empty_sv = @memscan.SearchValues(b"")
-  assert_eq(empty_sv.index_of_any(b"0123456789abcdef0123"), None)
-  assert_eq(empty_sv.index_of_any_except(b"0123456789abcdef0123"), Some(0))
+  assert_eq(empty_sv.find_any(b"0123456789abcdef0123"), None)
+  assert_eq(empty_sv.find_any_except(b"0123456789abcdef0123"), Some(0))
 
-  // All-match set for index_of_any_except tail.
+  // All-match set for find_any_except tail.
   let ab_sv = @memscan.SearchValues(b"ab")
-  assert_eq(ab_sv.index_of_any_except(b"abababababababababab"), None)
-  assert_eq(ab_sv.index_of_any_except(b"abababababababababX"), Some(18))
-  assert_eq(ab_sv.index_of_any_except(b"abababXabababababab"), Some(6))
+  assert_eq(ab_sv.find_any_except(b"abababababababababab"), None)
+  assert_eq(ab_sv.find_any_except(b"abababababababababX"), Some(18))
+  assert_eq(ab_sv.find_any_except(b"abababXabababababab"), Some(6))
 
   let rng = Ref(0xABCDEF0123456789UL)
   for sv in [json_sv, alias_sv, ab_sv] {
@@ -198,8 +207,8 @@ test "SearchValues differential for exact ASCII and aliasing 8-bit sets" {
           exp_exc = Some(idx)
         }
       }
-      assert_eq(sv.index_of_any(bs), exp_any)
-      assert_eq(sv.index_of_any_except(bs), exp_exc)
+      assert_eq(sv.find_any(bs), exp_any)
+      assert_eq(sv.find_any_except(bs), exp_exc)
     }
   }
 }

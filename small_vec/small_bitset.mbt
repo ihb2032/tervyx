@@ -178,7 +178,7 @@ pub fn SmallBitSet::clear(self : SmallBitSet) -> Unit {
 
 ///|
 /// Returns the number of set bits in the set (`O(words)`).
-pub fn SmallBitSet::count_ones(self : SmallBitSet) -> Int32 {
+pub fn SmallBitSet::length(self : SmallBitSet) -> Int32 {
   match self.heap {
     None => self.inline_bits.popcnt()
     Some(arr) => {
@@ -241,7 +241,7 @@ pub fn SmallBitSet::next_one(self : SmallBitSet, from : Int32) -> Int32? {
 
 ///|
 /// Returns the smallest set bit, or `None` if empty.
-pub fn SmallBitSet::first_one(self : SmallBitSet) -> Int32? {
+pub fn SmallBitSet::min(self : SmallBitSet) -> Int32? {
   self.next_one(0)
 }
 
@@ -313,7 +313,7 @@ pub fn SmallBitSet::difference_with(
 
 ///|
 /// Iterates over all set bit indices in ascending order.
-pub fn SmallBitSet::iter_ones(self : SmallBitSet) -> Iter[Int32] {
+pub fn SmallBitSet::iter(self : SmallBitSet) -> Iter[Int32] {
   let mut cursor = 0
   Iter(
     fn() {
@@ -325,14 +325,38 @@ pub fn SmallBitSet::iter_ones(self : SmallBitSet) -> Iter[Int32] {
         None => None
       }
     },
-    size_hint=self.count_ones(),
+    size_hint=self.length(),
   )
+}
+
+///|
+/// Appends all set bit indices in ascending order into `dst` using word-level
+/// `ctz` bit-clearing (Go-style caller-buffer reuse, zero intermediate array).
+pub fn SmallBitSet::append_to(self : SmallBitSet, dst : Array[Int32]) -> Unit {
+  match self.heap {
+    None => {
+      let mut w = self.inline_bits
+      while w != 0UL {
+        dst.push(w.ctz())
+        w = w & (w - 1UL)
+      }
+    }
+    Some(arr) =>
+      for idx in 0..<arr.length() {
+        let mut w = arr[idx]
+        let base = idx << 6
+        while w != 0UL {
+          dst.push(base + w.ctz())
+          w = w & (w - 1UL)
+        }
+      }
+  }
 }
 
 ///|
 /// Collects all set bit indices in ascending order into an `Array[Int32]`.
 pub fn SmallBitSet::to_array(self : SmallBitSet) -> Array[Int32] {
-  self.iter_ones().collect()
+  self.iter().collect()
 }
 
 // ── Trait Implementations ─────────────────────────────────────────────

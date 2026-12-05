@@ -4,6 +4,8 @@ package "ihb2032/tervyx/memscan"
 // Values
 pub fn count_byte(BytesView, Byte) -> Int32
 
+pub fn find_all_byte_into(BytesView, Byte, Array[Int32]) -> Unit
+
 pub fn find_byte(BytesView, Byte) -> Int32?
 
 pub fn find_byte2(BytesView, Byte, Byte) -> Int32?
@@ -26,8 +28,8 @@ pub struct SearchValues {
 }
 pub fn SearchValues::SearchValues(BytesView) -> Self
 pub fn SearchValues::contains(Self, Byte) -> Bool
-pub fn SearchValues::index_of_any(Self, BytesView) -> Int32?
-pub fn SearchValues::index_of_any_except(Self, BytesView) -> Int32?
+pub fn SearchValues::find_any(Self, BytesView) -> Int32?
+pub fn SearchValues::find_any_except(Self, BytesView) -> Int32?
 
 // Type aliases
 
