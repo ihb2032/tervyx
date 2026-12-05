@@ -182,6 +182,40 @@ pub fn[K : Compare, V] SortedFlatMap::set(
 }
 
 ///|
+/// Atomically inspects, inserts, updates, or removes `key` using a single
+/// binary search (inspired by OCaml Jane Street `Core` `Map.change`).
+pub fn[K : Compare, V] SortedFlatMap::change(
+  self : SortedFlatMap[K, V],
+  key : K,
+  f : (V?) -> V? raise?,
+) -> Unit raise? {
+  let idx = self.lower_bound(key)
+  if idx < self.keys_arr.length() && self.keys_arr[idx].compare(key) == 0 {
+    match f(Some(self.vals_arr[idx])) {
+      Some(val) => self.vals_arr[idx] = val
+      None => {
+        ignore(self.keys_arr.remove(idx))
+        ignore(self.vals_arr.remove(idx))
+      }
+    }
+  } else if f(None) is Some(val) {
+    self.keys_arr.insert(idx, key)
+    self.vals_arr.insert(idx, val)
+  }
+}
+
+///|
+/// Inserts or updates `key` using a single binary search (inspired by OCaml
+/// Jane Street `Core` `Map.update`).
+pub fn[K : Compare, V] SortedFlatMap::update(
+  self : SortedFlatMap[K, V],
+  key : K,
+  f : (V?) -> V raise?,
+) -> Unit raise? {
+  self.change(key, prev => Some(f(prev)))
+}
+
+///|
 /// Removes `key` (`O(n)` shift) and returns its value, or `None` if absent.
 pub fn[K : Compare, V] SortedFlatMap::remove(
   self : SortedFlatMap[K, V],
@@ -277,6 +311,35 @@ pub fn[K, V] SortedFlatMap::keys(self : SortedFlatMap[K, V]) -> Iter[K] {
 /// Iterates over all values in ascending key order.
 pub fn[K, V] SortedFlatMap::values(self : SortedFlatMap[K, V]) -> Iter[V] {
   self.vals_arr.iter()
+}
+
+///|
+/// Appends all `(key, value)` pairs with `lo <= key <= hi` in ascending order
+/// directly into `dst` without iterator or intermediate array allocation
+/// (Go-style caller-buffer reuse).
+pub fn[K : Compare, V] SortedFlatMap::range_into(
+  self : SortedFlatMap[K, V],
+  lo : K,
+  hi : K,
+  dst : Array[(K, V)],
+) -> Unit {
+  let start = self.lower_bound(lo)
+  let end = self.upper_bound(hi)
+  for i in start..<end {
+    dst.push((self.keys_arr[i], self.vals_arr[i]))
+  }
+}
+
+///|
+/// Appends all `(key, value)` pairs in ascending key order into `dst`
+/// (Go-style caller-buffer reuse).
+pub fn[K, V] SortedFlatMap::append_to(
+  self : SortedFlatMap[K, V],
+  dst : Array[(K, V)],
+) -> Unit {
+  for i in 0..<self.keys_arr.length() {
+    dst.push((self.keys_arr[i], self.vals_arr[i]))
+  }
 }
 
 ///|

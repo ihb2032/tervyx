@@ -258,3 +258,60 @@ test "SortedFlatMap operations, ownership, traits, and 4000-step differential te
     }
   }
 }
+
+///|
+test "FlatHashMap/FlatHashSet/SortedFlatMap OCaml change/update, Go append_to/range_into, and Rust extract_if" {
+  // FlatHashMap: change (absent->None, absent->Some, present->Some, present->None), update, extract_if, append_to.
+  let fm : @flat_map.FlatHashMap[Int32, Int32] = @flat_map.FlatHashMap([])
+  fm.change(1, prev => {
+    assert_eq(prev, None)
+    None
+  })
+  assert_true(fm.is_empty())
+  for i in 0..<20 {
+    fm.update(i, prev => prev.unwrap_or(0) + i)
+  }
+  fm.update(5, prev => prev.unwrap_or(0) + 100)
+  assert_eq(fm.get(5), Some(105))
+  fm.change(5, _ => None)
+  assert_eq(fm.get(5), None)
+  // Trigger insert-on-deleted-slot vs empty-slot path via change.
+  fm.change(5, _ => Some(55))
+  assert_eq(fm.get(5), Some(55))
+
+  let extracted : Array[(Int32, Int32)] = []
+  fm.extract_if((k, _) => k % 2 == 0, extracted)
+  assert_eq(extracted.length(), 10)
+  assert_eq(fm.length(), 10)
+  let buf : Array[(Int32, Int32)] = []
+  fm.append_to(buf)
+  assert_eq(buf.length(), 10)
+
+  // FlatHashSet: extract_if + append_to.
+  let fs = @flat_map.FlatHashSet([1, 2, 3, 4, 5, 6])
+  let removed_set : Array[Int32] = []
+  fs.extract_if(k => k > 3, removed_set)
+  removed_set.sort()
+  assert_eq(removed_set, [4, 5, 6])
+  let rest_set : Array[Int32] = []
+  fs.append_to(rest_set)
+  rest_set.sort()
+  assert_eq(rest_set, [1, 2, 3])
+
+  // SortedFlatMap: change, update, range_into, append_to.
+  let sm : @flat_map.SortedFlatMap[Int32, Int32] = @flat_map.SortedFlatMap([])
+  sm.change(10, _ => None)
+  assert_true(sm.is_empty())
+  sm.update(2, prev => prev.unwrap_or(0) + 20)
+  sm.update(1, prev => prev.unwrap_or(0) + 10)
+  sm.update(3, prev => prev.unwrap_or(0) + 30)
+  sm.update(2, prev => prev.unwrap_or(0) + 2)
+  assert_eq(sm.get(2), Some(22))
+  sm.change(1, _ => None)
+  assert_eq(sm.to_array(), [(2, 22), (3, 30)])
+  let rbuf : Array[(Int32, Int32)] = []
+  sm.range_into(2, 3, rbuf)
+  assert_eq(rbuf, [(2, 22), (3, 30)])
+  sm.append_to(rbuf)
+  assert_eq(rbuf, [(2, 22), (3, 30), (2, 22), (3, 30)])
+}

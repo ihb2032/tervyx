@@ -116,6 +116,26 @@ pub fn[K] BTreeSet::clear(self : BTreeSet[K]) -> Unit {
 }
 
 ///|
+/// Removes every element for which `pred(key)` returns `true` and appends the
+/// removed elements in ascending order into `dst` (combining Rust `extract_if`
+/// with Go-style caller-buffer reuse).
+pub fn[K : Compare] BTreeSet::extract_if(
+  self : BTreeSet[K],
+  pred : (K) -> Bool raise?,
+  dst : Array[K],
+) -> Unit raise? {
+  let start = dst.length()
+  for k in self.iter() {
+    if pred(k) {
+      dst.push(k)
+    }
+  }
+  for i in start..<dst.length() {
+    ignore(self.remove(dst[i]))
+  }
+}
+
+///|
 /// Retains only elements satisfying `pred`.
 pub fn[K : Compare] BTreeSet::retain(
   self : BTreeSet[K],
@@ -203,6 +223,29 @@ pub fn[K : Compare] BTreeSet::is_disjoint(
 /// Iterates over all elements in ascending order.
 pub fn[K] BTreeSet::iter(self : BTreeSet[K]) -> Iter[K] {
   self.inner.keys()
+}
+
+///|
+/// Appends all elements `k` with `lo <= k <= hi` in ascending order into `dst`
+/// (Go-style caller-buffer reuse).
+pub fn[K : Compare] BTreeSet::range_into(
+  self : BTreeSet[K],
+  lo : K,
+  hi : K,
+  dst : Array[K],
+) -> Unit {
+  for k in self.range(lo, hi) {
+    dst.push(k)
+  }
+}
+
+///|
+/// Appends all elements in ascending order into `dst` (Go-style caller-buffer
+/// reuse).
+pub fn[K] BTreeSet::append_to(self : BTreeSet[K], dst : Array[K]) -> Unit {
+  for k in self.iter() {
+    dst.push(k)
+  }
 }
 
 ///|

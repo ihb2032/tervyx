@@ -115,6 +115,26 @@ pub fn[K : Hash] FlatHashSet::reserve(
 }
 
 ///|
+/// Removes every element for which `pred(key)` returns `true` and appends the
+/// removed elements into `dst` (combining Rust `extract_if` with Go-style
+/// caller-buffer reuse).
+pub fn[K] FlatHashSet::extract_if(
+  self : FlatHashSet[K],
+  pred : (K) -> Bool raise?,
+  dst : Array[K],
+) -> Unit raise? {
+  for i in 0..<self.inner.cap {
+    if (self.inner.ctrl.unsafe_get(i).to_int() & 0x80) == 0 &&
+      self.inner.keys_buf.unsafe_get(i) is Some(k) {
+      if pred(k) {
+        dst.push(k)
+        self.inner.erase_slot(i)
+      }
+    }
+  }
+}
+
+///|
 /// Retains only elements satisfying `pred`.
 pub fn[K] FlatHashSet::retain(
   self : FlatHashSet[K],
@@ -216,6 +236,15 @@ pub fn[K : Hash + Eq] FlatHashSet::is_disjoint(
 /// Iterates over all elements in bucket order.
 pub fn[K] FlatHashSet::iter(self : FlatHashSet[K]) -> Iter[K] {
   self.inner.keys()
+}
+
+///|
+/// Appends all elements into `dst` without allocating an intermediate array
+/// (Go-style caller-buffer reuse).
+pub fn[K] FlatHashSet::append_to(self : FlatHashSet[K], dst : Array[K]) -> Unit {
+  for k in self.iter() {
+    dst.push(k)
+  }
 }
 
 ///|

@@ -113,3 +113,36 @@ test "wb: B-Tree structural invariants across multi-level splits, borrows, and m
   }
   assert_btree_invariants(tree)
 }
+
+///|
+test "wb: B-Tree structural invariants under single-traversal change()" {
+  let tree : BTreeMap[Int32, Int32] = BTreeMap([])
+  for i in 0..<300 {
+    tree.change(i, _ => Some(i * 3))
+    if i % 15 == 0 {
+      assert_btree_invariants(tree)
+    }
+  }
+  assert_true(tree.height >= 3)
+  assert_btree_invariants(tree)
+  for i in 0..<300 {
+    tree.change(i, prev => prev.map(v => v + 1))
+  }
+  assert_btree_invariants(tree)
+  // Delete internal separator keys directly at the root via change().
+  if tree.root is Some(r) {
+    let root_keys = r.keys.copy()
+    for rk in root_keys {
+      tree.change(rk, _ => None)
+      assert_btree_invariants(tree)
+    }
+  }
+  for i in 0..<300 {
+    tree.change(i, _ => None)
+    if i % 15 == 0 {
+      assert_btree_invariants(tree)
+    }
+  }
+  assert_true(tree.is_empty())
+  assert_btree_invariants(tree)
+}

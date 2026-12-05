@@ -21,6 +21,14 @@ priv enum InsertRes[K, V] {
 }
 
 ///|
+priv enum ChangeRes[K, V] {
+  Unchanged
+  Inserted
+  Removed
+  Split(K, V, Node[K, V])
+}
+
+///|
 fn[K, V] Node::new_leaf() -> Node[K, V] {
   Node::{
     keys: Array(capacity=MAX_KEYS),
@@ -246,5 +254,68 @@ fn[K : Compare, V] Node::remove_rec(self : Node[K, V], key : K) -> V? {
       self.fix_underflow(idx)
     }
     res
+  }
+}
+
+///|
+fn[K : Compare, V] Node::change_rec(
+  self : Node[K, V],
+  key : K,
+  f : (V?) -> V? raise?,
+) -> ChangeRes[K, V] raise? {
+  let (found, idx) = self.search(key)
+  if found {
+    match f(Some(self.vals[idx])) {
+      Some(nv) => {
+        self.vals[idx] = nv
+        Unchanged
+      }
+      None =>
+        if self.is_leaf() {
+          ignore(self.keys.remove(idx))
+          ignore(self.vals.remove(idx))
+          Removed
+        } else {
+          let (sk, sv) = self.children[idx + 1].remove_min_rec()
+          self.keys[idx] = sk
+          self.vals[idx] = sv
+          self.fix_underflow(idx + 1)
+          Removed
+        }
+    }
+  } else if self.is_leaf() {
+    match f(None) {
+      None => Unchanged
+      Some(nv) => {
+        self.keys.insert(idx, key)
+        self.vals.insert(idx, nv)
+        if self.keys.length() > MAX_KEYS {
+          let (mk, mv, right) = self.split_overfull()
+          Split(mk, mv, right)
+        } else {
+          Inserted
+        }
+      }
+    }
+  } else {
+    match self.children[idx].change_rec(key, f) {
+      Unchanged => Unchanged
+      Inserted => Inserted
+      Removed => {
+        self.fix_underflow(idx)
+        Removed
+      }
+      Split(mk, mv, right) => {
+        self.keys.insert(idx, mk)
+        self.vals.insert(idx, mv)
+        self.children.insert(idx + 1, right)
+        if self.keys.length() > MAX_KEYS {
+          let (pmk, pmv, pright) = self.split_overfull()
+          Split(pmk, pmv, pright)
+        } else {
+          Inserted
+        }
+      }
+    }
   }
 }
