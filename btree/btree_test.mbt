@@ -176,3 +176,65 @@ test "BTreeSet operations, ownership, traits, and set algebra" {
   s2.clear()
   assert_true(s2.is_empty())
 }
+
+///|
+test "BTreeMap/BTreeSet OCaml change/update, Go append_to/range_into, and Rust extract_if" {
+  let m : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap([])
+  // Empty root: None -> no-op, Some -> create root.
+  m.change(1, _ => None)
+  assert_true(m.is_empty())
+  m.change(1, _ => Some(10))
+  assert_eq(m.get(1), Some(10))
+  // Single-node leaf: absent->None, present->Some, present->None.
+  m.change(2, _ => None)
+  m.update(1, prev => prev.unwrap_or(0) + 5)
+  assert_eq(m.get(1), Some(15))
+  m.change(1, _ => None)
+  assert_true(m.is_empty())
+
+  // Multi-level tree (>200 keys) exercising internal splits, updates, absent no-ops, and internal/leaf deletes via change.
+  let ref_map : @sorted_map.SortedMap[Int32, Int32] = @sorted_map.SortedMap([])
+  for i in 0..<260 {
+    m.update(i, prev => prev.unwrap_or(0) + i)
+    ref_map.set(i, i)
+  }
+  // Absent no-op on deep tree.
+  m.change(999, _ => None)
+  // Update internal + leaf keys in place.
+  for i in 0..<260 {
+    if i % 7 == 0 {
+      m.update(i, prev => prev.unwrap_or(0) + 1000)
+      ref_map.set(i, i + 1000)
+    }
+  }
+  // Delete internal + leaf keys via change(..., _ => None).
+  for i in 0..<200 {
+    m.change(i, _ => None)
+    ref_map.remove(i)
+  }
+  assert_eq(m.to_array(), ref_map.to_array())
+
+  // Go range_into / append_to + Rust extract_if.
+  let rbuf : Array[(Int32, Int32)] = []
+  m.range_into(210, 212, rbuf)
+  assert_eq(rbuf, [(210, 1210), (211, 211), (212, 212)])
+  let extracted : Array[(Int32, Int32)] = []
+  m.extract_if((k, _) => k >= 250, extracted)
+  assert_eq(extracted.length(), 10)
+  assert_eq(m.length(), 50)
+  let all_buf : Array[(Int32, Int32)] = []
+  m.append_to(all_buf)
+  assert_eq(all_buf.length(), 50)
+
+  // BTreeSet append_to, range_into, extract_if.
+  let s = @btree.BTreeSet([1, 2, 3, 4, 5, 6])
+  let s_range : Array[Int32] = []
+  s.range_into(2, 4, s_range)
+  assert_eq(s_range, [2, 3, 4])
+  let s_ext : Array[Int32] = []
+  s.extract_if(k => k % 2 == 0, s_ext)
+  assert_eq(s_ext, [2, 4, 6])
+  let s_rest : Array[Int32] = []
+  s.append_to(s_rest)
+  assert_eq(s_rest, [1, 3, 5])
+}

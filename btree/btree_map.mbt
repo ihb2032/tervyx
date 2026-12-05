@@ -153,6 +153,73 @@ fn[K, V] BTreeMap::collapse_root_if_empty(
 }
 
 ///|
+/// Atomically inspects, inserts, updates, or deletes `key` in a single `O(log n)`
+/// tree traversal (inspired by OCaml Jane Street `Core` `Map.change`).
+///
+/// Calls `f(current_value)` once:
+/// - `Some(v)` inserts or replaces the value in place.
+/// - `None` removes the key (rebalancing along the return path) or is a no-op
+///   when absent.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let m = @btree.BTreeMap([(1, 10), (2, 20)])
+///   m.change(2, prev => prev.map(v => v + 5))
+///   m.change(3, prev => Some(prev.unwrap_or(0) + 30))
+///   m.change(1, _ => None)
+///   debug_inspect(m, content="<BTreeMap: { 2: 25, 3: 30 }>")
+/// }
+/// ```
+pub fn[K : Compare, V] BTreeMap::change(
+  self : BTreeMap[K, V],
+  key : K,
+  f : (V?) -> V? raise?,
+) -> Unit raise? {
+  match self.root {
+    None =>
+      if f(None) is Some(val) {
+        let leaf = Node::new_leaf()
+        leaf.keys.push(key)
+        leaf.vals.push(val)
+        self.root = Some(leaf)
+        self.len = 1
+        self.height = 1
+      }
+    Some(root) =>
+      match root.change_rec(key, f) {
+        Unchanged => ()
+        Inserted => self.len += 1
+        Removed => {
+          self.len -= 1
+          self.collapse_root_if_empty(root)
+        }
+        Split(mk, mv, right) => {
+          let new_root = Node::new_internal()
+          new_root.keys.push(mk)
+          new_root.vals.push(mv)
+          new_root.children.push(root)
+          new_root.children.push(right)
+          self.root = Some(new_root)
+          self.len += 1
+          self.height += 1
+        }
+      }
+  }
+}
+
+///|
+/// Inserts or updates `key` in a single `O(log n)` tree traversal (inspired by
+/// OCaml Jane Street `Core` `Map.update`).
+pub fn[K : Compare, V] BTreeMap::update(
+  self : BTreeMap[K, V],
+  key : K,
+  f : (V?) -> V raise?,
+) -> Unit raise? {
+  self.change(key, prev => Some(f(prev)))
+}
+
+///|
 /// Removes `key` from the map in `O(log n)` time and returns its value, or
 /// `None` if absent.
 pub fn[K : Compare, V] BTreeMap::remove(self : BTreeMap[K, V], key : K) -> V? {
@@ -235,6 +302,26 @@ pub fn[K, V] BTreeMap::clear(self : BTreeMap[K, V]) -> Unit {
   self.root = None
   self.len = 0
   self.height = 0
+}
+
+///|
+/// Removes every entry for which `pred(key, value)` returns `true` and appends
+/// the removed `(key, value)` pairs in ascending order into `dst` (combining
+/// Rust `extract_if` with Go-style caller-buffer reuse).
+pub fn[K : Compare, V] BTreeMap::extract_if(
+  self : BTreeMap[K, V],
+  pred : (K, V) -> Bool raise?,
+  dst : Array[(K, V)],
+) -> Unit raise? {
+  let start = dst.length()
+  for k, v in self.iter2() {
+    if pred(k, v) {
+      dst.push((k, v))
+    }
+  }
+  for i in start..<dst.length() {
+    ignore(self.remove(dst[i].0))
+  }
 }
 
 ///|
@@ -361,6 +448,32 @@ pub fn[K, V] BTreeMap::keys(self : BTreeMap[K, V]) -> Iter[K] {
 /// Iterates over all values in ascending key order.
 pub fn[K, V] BTreeMap::values(self : BTreeMap[K, V]) -> Iter[V] {
   self.iter().map(pair => pair.1)
+}
+
+///|
+/// Appends all `(key, value)` pairs with `lo <= key <= hi` in ascending order
+/// into `dst` (Go-style caller-buffer reuse).
+pub fn[K : Compare, V] BTreeMap::range_into(
+  self : BTreeMap[K, V],
+  lo : K,
+  hi : K,
+  dst : Array[(K, V)],
+) -> Unit {
+  for k, v in self.range(lo, hi) {
+    dst.push((k, v))
+  }
+}
+
+///|
+/// Appends all `(key, value)` pairs in ascending key order into `dst`
+/// (Go-style caller-buffer reuse).
+pub fn[K, V] BTreeMap::append_to(
+  self : BTreeMap[K, V],
+  dst : Array[(K, V)],
+) -> Unit {
+  for k, v in self.iter2() {
+    dst.push((k, v))
+  }
 }
 
 ///|

@@ -414,6 +414,61 @@ pub fn[K : Hash + Eq, V] FlatHashMap::get_or_init(
 }
 
 ///|
+/// Atomically inspects, inserts, updates, or deletes `key` in a single hash
+/// probe (inspired by OCaml Jane Street `Core` `Map.change`).
+///
+/// Calls `f(current_value)` once:
+/// - `Some(v)` stores `v` (inserting if absent or updating in place if present).
+/// - `None` removes the entry if present, or performs a no-op if absent.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let counts = @flat_map.FlatHashMap([("a", 1)])
+///   counts.change("a", prev => Some(prev.unwrap_or(0) + 1))
+///   counts.change("b", prev => Some(prev.unwrap_or(0) + 1))
+///   counts.change("a", _ => None)
+///   debug_inspect(counts.get("a"), content="None")
+///   debug_inspect(counts.get("b"), content="Some(1)")
+/// }
+/// ```
+pub fn[K : Hash + Eq, V] FlatHashMap::change(
+  self : FlatHashMap[K, V],
+  key : K,
+  f : (V?) -> V? raise?,
+) -> Unit raise? {
+  let h = hash_key(key)
+  let existing = self.find_slot(key, h)
+  if existing >= 0 {
+    match f(self.vals_buf.unsafe_get(existing)) {
+      Some(val) => self.vals_buf.unsafe_set(existing, Some(val))
+      None => self.erase_slot(existing)
+    }
+  } else if f(None) is Some(val) {
+    self.ensure_space_for_insert()
+    let idx = self.find_insert_slot(h)
+    if self.ctrl.unsafe_get(idx) == CTRL_EMPTY {
+      self.growth_left -= 1
+    }
+    self.set_ctrl(idx, h2_tag(h))
+    self.keys_buf.unsafe_set(idx, Some(key))
+    self.vals_buf.unsafe_set(idx, Some(val))
+    self.len += 1
+  }
+}
+
+///|
+/// Inserts or updates `key` in a single hash probe using `f(current_value)`
+/// (inspired by OCaml Jane Street `Core` `Map.update`).
+pub fn[K : Hash + Eq, V] FlatHashMap::update(
+  self : FlatHashMap[K, V],
+  key : K,
+  f : (V?) -> V raise?,
+) -> Unit raise? {
+  self.change(key, prev => Some(f(prev)))
+}
+
+///|
 /// Removes `key` from the map in expected `O(1)` time and returns its value, or
 /// `None` if absent.
 pub fn[K : Hash + Eq, V] FlatHashMap::remove(
@@ -437,6 +492,27 @@ pub fn[K, V] FlatHashMap::clear(self : FlatHashMap[K, V]) -> Unit {
   self.vals_buf.fill(None)
   self.len = 0
   self.growth_left = max_load_for(self.cap)
+}
+
+///|
+/// Removes every entry for which `pred(key, value)` returns `true` and appends
+/// the removed `(key, value)` pairs to `dst` in a single table scan (combining
+/// Rust `extract_if` with Go-style caller-buffer reuse).
+pub fn[K, V] FlatHashMap::extract_if(
+  self : FlatHashMap[K, V],
+  pred : (K, V) -> Bool raise?,
+  dst : Array[(K, V)],
+) -> Unit raise? {
+  for i in 0..<self.cap {
+    if (self.ctrl.unsafe_get(i).to_int() & 0x80) == 0 &&
+      self.keys_buf.unsafe_get(i) is Some(k) &&
+      self.vals_buf.unsafe_get(i) is Some(v) {
+      if pred(k, v) {
+        dst.push((k, v))
+        self.erase_slot(i)
+      }
+    }
+  }
 }
 
 ///|
@@ -522,6 +598,18 @@ pub fn[K, V] FlatHashMap::values(self : FlatHashMap[K, V]) -> Iter[V] {
     },
     size_hint=self.len,
   )
+}
+
+///|
+/// Appends all `(key, value)` pairs into `dst` without allocating an
+/// intermediate array (Go-style caller-buffer reuse).
+pub fn[K, V] FlatHashMap::append_to(
+  self : FlatHashMap[K, V],
+  dst : Array[(K, V)],
+) -> Unit {
+  for k, v in self.iter2() {
+    dst.push((k, v))
+  }
 }
 
 ///|
