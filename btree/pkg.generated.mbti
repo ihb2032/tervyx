@@ -22,6 +22,7 @@ pub fn[K : Compare, V] BTreeMap::contains(Self[K, V], K) -> Bool
 pub fn[K : Compare, V] BTreeMap::extract_if(Self[K, V], (K, V) -> Bool raise?, Array[(K, V)]) -> Unit raise?
 pub fn[K : Compare, V] BTreeMap::from_iter(Iter[(K, V)]) -> Self[K, V]
 pub fn[K : Compare, V] BTreeMap::get(Self[K, V], K) -> V?
+pub fn[K : Compare, V] BTreeMap::get_or_init(Self[K, V], K, () -> V raise?) -> V raise?
 pub fn[K, V] BTreeMap::is_empty(Self[K, V]) -> Bool
 pub fn[K, V] BTreeMap::iter(Self[K, V]) -> Iter[(K, V)]
 pub fn[K, V] BTreeMap::iter2(Self[K, V]) -> Iter2[K, V]

@@ -29,8 +29,7 @@ test "FlatHashMap basic operations, ownership boundary, traits, and iterators" {
   assert_eq(m.get(1), Some("a"))
   assert_eq(m.get(99), None)
   assert_true(m.contains(2))
-  assert_false(m.insert_if_absent(2, "z"))
-  assert_true(m.insert_if_absent(4, "d"))
+  assert_eq(m.set(4, "d"), None)
   assert_eq(m.get_or_init(4, () => "unused"), "d")
   assert_eq(m.get_or_init(5, () => "e"), "e")
   assert_eq(m.set(5, "E"), Some("e"))
@@ -80,7 +79,13 @@ test "FlatHashMap 15000-step randomized differential test against Map" {
         if !existed {
           ref_map[key] = step
         }
-        assert_eq(fm.insert_if_absent(key, step), !existed)
+        fm.change(key, prev => {
+          match prev {
+            Some(_) => prev
+            None => Some(step)
+          }
+        })
+        assert_eq(fm.get(key), ref_map.get(key))
       }
       5 => {
         let exp = match ref_map.get(key) {
@@ -298,20 +303,28 @@ test "FlatHashMap/FlatHashSet/SortedFlatMap OCaml change/update, Go append_to/ra
   rest_set.sort()
   assert_eq(rest_set, [1, 2, 3])
 
-  // SortedFlatMap: change, update, range_into, append_to.
-  let sm : @flat_map.SortedFlatMap[Int32, Int32] = @flat_map.SortedFlatMap([])
+  // SortedFlatMap: from_iter, get_or_init, change, update, retain, extract_if, range_into, append_to.
+  let sm : @flat_map.SortedFlatMap[Int32, Int32] = @flat_map.SortedFlatMap::from_iter(
+    [(4, 40), (5, 50)].iter(),
+  )
+  assert_eq(sm.get_or_init(4, () => 999), 40)
+  assert_eq(sm.get_or_init(6, () => 60), 60)
   sm.change(10, _ => None)
-  assert_true(sm.is_empty())
   sm.update(2, prev => prev.unwrap_or(0) + 20)
   sm.update(1, prev => prev.unwrap_or(0) + 10)
   sm.update(3, prev => prev.unwrap_or(0) + 30)
   sm.update(2, prev => prev.unwrap_or(0) + 2)
   assert_eq(sm.get(2), Some(22))
   sm.change(1, _ => None)
-  assert_eq(sm.to_array(), [(2, 22), (3, 30)])
+  sm.retain((k, _) => k != 3 && k <= 5)
+  assert_eq(sm.to_array(), [(2, 22), (4, 40), (5, 50)])
+  let sm_ext : Array[(Int32, Int32)] = []
+  sm.extract_if((k, _) => k == 4, sm_ext)
+  assert_eq(sm_ext, [(4, 40)])
+  assert_eq(sm.to_array(), [(2, 22), (5, 50)])
   let rbuf : Array[(Int32, Int32)] = []
-  sm.range_into(2, 3, rbuf)
-  assert_eq(rbuf, [(2, 22), (3, 30)])
+  sm.range_into(2, 5, rbuf)
+  assert_eq(rbuf, [(2, 22), (5, 50)])
   sm.append_to(rbuf)
-  assert_eq(rbuf, [(2, 22), (3, 30), (2, 22), (3, 30)])
+  assert_eq(rbuf, [(2, 22), (5, 50), (2, 22), (5, 50)])
 }

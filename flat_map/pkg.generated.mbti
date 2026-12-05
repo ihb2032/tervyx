@@ -24,7 +24,6 @@ pub fn[K, V] FlatHashMap::extract_if(Self[K, V], (K, V) -> Bool raise?, Array[(K
 pub fn[K : Hash + Eq, V] FlatHashMap::from_iter(Iter[(K, V)]) -> Self[K, V]
 pub fn[K : Hash + Eq, V] FlatHashMap::get(Self[K, V], K) -> V?
 pub fn[K : Hash + Eq, V] FlatHashMap::get_or_init(Self[K, V], K, () -> V raise?) -> V raise?
-pub fn[K : Hash + Eq, V] FlatHashMap::insert_if_absent(Self[K, V], K, V) -> Bool
 pub fn[K, V] FlatHashMap::is_empty(Self[K, V]) -> Bool
 pub fn[K, V] FlatHashMap::iter(Self[K, V]) -> Iter[(K, V)]
 pub fn[K, V] FlatHashMap::iter2(Self[K, V]) -> Iter2[K, V]
@@ -110,8 +109,11 @@ pub fn[K, V] SortedFlatMap::append_to(Self[K, V], Array[(K, V)]) -> Unit
 pub fn[K : Compare, V] SortedFlatMap::change(Self[K, V], K, (V?) -> V? raise?) -> Unit raise?
 pub fn[K, V] SortedFlatMap::clear(Self[K, V]) -> Unit
 pub fn[K : Compare, V] SortedFlatMap::contains(Self[K, V], K) -> Bool
+pub fn[K, V] SortedFlatMap::extract_if(Self[K, V], (K, V) -> Bool raise?, Array[(K, V)]) -> Unit raise?
+pub fn[K : Compare, V] SortedFlatMap::from_iter(Iter[(K, V)]) -> Self[K, V]
 pub fn[K : Compare, V] SortedFlatMap::from_sorted_array(ArrayView[(K, V)]) -> Self[K, V]
 pub fn[K : Compare, V] SortedFlatMap::get(Self[K, V], K) -> V?
+pub fn[K : Compare, V] SortedFlatMap::get_or_init(Self[K, V], K, () -> V raise?) -> V raise?
 pub fn[K, V] SortedFlatMap::is_empty(Self[K, V]) -> Bool
 pub fn[K, V] SortedFlatMap::iter(Self[K, V]) -> Iter[(K, V)]
 pub fn[K, V] SortedFlatMap::iter2(Self[K, V]) -> Iter2[K, V]
@@ -123,6 +125,7 @@ pub fn[K, V] SortedFlatMap::min(Self[K, V]) -> (K, V)?
 pub fn[K : Compare, V] SortedFlatMap::range(Self[K, V], K, K) -> Iter2[K, V]
 pub fn[K : Compare, V] SortedFlatMap::range_into(Self[K, V], K, K, Array[(K, V)]) -> Unit
 pub fn[K : Compare, V] SortedFlatMap::remove(Self[K, V], K) -> V?
+pub fn[K, V] SortedFlatMap::retain(Self[K, V], (K, V) -> Bool raise?) -> Unit raise?
 pub fn[K : Compare, V] SortedFlatMap::set(Self[K, V], K, V) -> V?
 pub fn[K, V] SortedFlatMap::to_array(Self[K, V]) -> Array[(K, V)]
 pub fn[K : Compare, V] SortedFlatMap::update(Self[K, V], K, (V?) -> V raise?) -> Unit raise?
