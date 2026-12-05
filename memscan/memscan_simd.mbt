@@ -136,6 +136,35 @@ fn count_byte_impl(haystack : BytesView, needle : Byte) -> Int32 {
 }
 
 ///|
+fn find_all_byte_into_impl(
+  haystack : BytesView,
+  needle : Byte,
+  dst : Array[Int32],
+) -> Unit {
+  let len = haystack.length()
+  let mut i = 0
+  if len >= 16 {
+    let target = @simd_probe.splat_byte(needle)
+    while i + 16 <= len {
+      let mut mask = @simd_probe.match_eq_mask(
+        @simd_probe.load_bytes_view16(haystack, i),
+        target,
+      )
+      while mask != 0U {
+        dst.push(i + mask.ctz())
+        mask = mask & (mask - 1U)
+      }
+      i += 16
+    }
+  }
+  for j in i..<len {
+    if haystack.unsafe_get(j) == needle {
+      dst.push(j)
+    }
+  }
+}
+
+///|
 fn find_non_ascii_impl(data : BytesView) -> Int32? {
   let len = data.length()
   let mut i = 0
@@ -165,8 +194,8 @@ fn find_non_ascii_impl(data : BytesView) -> Int32? {
 /// ```mbt check
 /// test {
 ///   let delims = @memscan.SearchValues(b"\"\\\r\n")
-///   debug_inspect(delims.index_of_any(b"plain text\nnext"), content="Some(10)")
-///   debug_inspect(delims.index_of_any_except(b"\r\n\"ok"), content="Some(3)")
+///   debug_inspect(delims.find_any(b"plain text\nnext"), content="Some(10)")
+///   debug_inspect(delims.find_any_except(b"\r\n\"ok"), content="Some(3)")
 /// }
 /// ```
 pub struct SearchValues {
@@ -213,7 +242,7 @@ pub fn SearchValues::SearchValues(needles : BytesView) -> SearchValues {
 ///|
 /// Finds the first index in `haystack` matching any byte in this set in `O(n)`
 /// time.
-pub fn SearchValues::index_of_any(
+pub fn SearchValues::find_any(
   self : SearchValues,
   haystack : BytesView,
 ) -> Int32? {
@@ -263,7 +292,7 @@ pub fn SearchValues::index_of_any(
 ///|
 /// Finds the first index in `haystack` that does not belong to this set in
 /// `O(n)` time.
-pub fn SearchValues::index_of_any_except(
+pub fn SearchValues::find_any_except(
   self : SearchValues,
   haystack : BytesView,
 ) -> Int32? {

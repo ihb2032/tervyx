@@ -83,6 +83,30 @@ pub fn count_byte(haystack : BytesView, needle : Byte) -> Int32 {
   count_byte_impl(haystack, needle)
 }
 
+///|
+/// Finds every index of `needle` in `haystack` in ascending order and appends
+/// them directly into `dst` (Go-style caller-buffer reuse, zero intermediate
+/// array allocation).
+///
+/// Uses 16-byte `V128` SIMD bitmask extraction on `wasm` / `wasm-gc` / `native`
+/// and a tight scalar loop on `js`.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let out : Array[Int32] = []
+///   @memscan.find_all_byte_into(b"a,b,c,d", b',', out)
+///   assert_eq(out, [1, 3, 5])
+/// }
+/// ```
+pub fn find_all_byte_into(
+  haystack : BytesView,
+  needle : Byte,
+  dst : Array[Int32],
+) -> Unit {
+  find_all_byte_into_impl(haystack, needle, dst)
+}
+
 // ── ASCII Validation ──────────────────────────────────────────────────
 
 ///|

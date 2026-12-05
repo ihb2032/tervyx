@@ -122,7 +122,53 @@ pub fn[T] StaticVec::clear(self : StaticVec[T]) -> Unit {
   self.len = 0
 }
 
+///|
+/// Retains only elements for which `pred(elem)` returns `true`, preserving
+/// relative order in `O(n)` time.
+pub fn[T] StaticVec::retain(
+  self : StaticVec[T],
+  pred : (T) -> Bool raise?,
+) -> Unit raise? {
+  let mut write = 0
+  for read in 0..<self.len {
+    if self.buf[read] is Some(v) && pred(v) {
+      if write != read {
+        self.buf[write] = Some(v)
+      }
+      write += 1
+    }
+  }
+  for i in write..<self.len {
+    self.buf[i] = None
+  }
+  self.len = write
+}
+
 // ── Conversion & Iteration ────────────────────────────────────────────
+
+///|
+/// Appends all elements in order into `dst` without allocating an intermediate
+/// array (Go-style caller-buffer reuse).
+pub fn[T] StaticVec::append_to(self : StaticVec[T], dst : Array[T]) -> Unit {
+  for i in 0..<self.len {
+    if self.buf[i] is Some(v) {
+      dst.push(v)
+    }
+  }
+}
+
+///|
+/// Moves all elements in order into `dst` and clears this vector while keeping
+/// its fixed backing array intact (Go-style caller-buffer reuse).
+pub fn[T] StaticVec::drain_into(self : StaticVec[T], dst : Array[T]) -> Unit {
+  for i in 0..<self.len {
+    if self.buf[i] is Some(v) {
+      dst.push(v)
+      self.buf[i] = None
+    }
+  }
+  self.len = 0
+}
 
 ///|
 /// Copies all elements into a fresh `Array[T]`.
@@ -149,6 +195,19 @@ pub fn[T] StaticVec::iter(self : StaticVec[T]) -> Iter[T] {
     },
     size_hint=self.len,
   )
+}
+
+///|
+/// Applies `f` to every element in index order.
+pub fn[T] StaticVec::each(
+  self : StaticVec[T],
+  f : (T) -> Unit raise?,
+) -> Unit raise? {
+  for i in 0..<self.len {
+    if self.buf[i] is Some(v) {
+      f(v)
+    }
+  }
 }
 
 // ── Trait Implementations ─────────────────────────────────────────────

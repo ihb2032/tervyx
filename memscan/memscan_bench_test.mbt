@@ -64,7 +64,7 @@ test "bench_is_valid_ascii_4096_scalar" (b : @bench.T) {
 test "bench_search_values_4096_simd" (b : @bench.T) {
   let buf = make_scan_buf(4096)
   let sv = @memscan.SearchValues(b"\"\\\r\n")
-  b.bench(fn() { b.keep(sv.index_of_any(buf)) })
+  b.bench(fn() { b.keep(sv.find_any(buf)) })
 }
 
 ///|

@@ -51,7 +51,7 @@ test "bench_small_bitset_inline_ops" (b : @bench.T) {
     for i in 0..<16 {
       ignore(s.insert(i * 3))
     }
-    b.keep(s.count_ones())
+    b.keep(s.length())
   })
 }
 

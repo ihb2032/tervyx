@@ -10,10 +10,10 @@
 /// ```mbt check
 /// test {
 ///   let v = @small_vec.SmallVec4([1, 2, 3])
-///   assert_false(v.is_spilled())
+///   assert_true(v.is_inline())
 ///   v.push(4)
 ///   v.push(5)
-///   assert_true(v.is_spilled())
+///   assert_false(v.is_inline())
 ///   debug_inspect(v, content="<SmallVec4: [1, 2, 3, 4, 5]>")
 /// }
 /// ```
@@ -94,9 +94,9 @@ pub fn[T] SmallVec4::is_empty(self : SmallVec4[T]) -> Bool {
 }
 
 ///|
-/// Returns `true` if storage has spilled from inline slots to a heap `Array`.
-pub fn[T] SmallVec4::is_spilled(self : SmallVec4[T]) -> Bool {
-  self.heap is Some(_)
+/// Returns `true` if storage is currently inline (not spilled to a heap `Array`).
+pub fn[T] SmallVec4::is_inline(self : SmallVec4[T]) -> Bool {
+  self.heap is None
 }
 
 // ── Internal Inline Helpers ───────────────────────────────────────────
@@ -322,6 +322,46 @@ pub fn[T] SmallVec4::truncate(self : SmallVec4[T], new_len : Int32) -> Unit {
 }
 
 ///|
+/// Retains only elements for which `pred(elem)` returns `true`, preserving
+/// relative order in `O(n)` time.
+pub fn[T] SmallVec4::retain(
+  self : SmallVec4[T],
+  pred : (T) -> Bool raise?,
+) -> Unit raise? {
+  match self.heap {
+    Some(arr) => {
+      let mut write = 0
+      for read in 0..<self.len {
+        let v = arr[read]
+        if pred(v) {
+          if write != read {
+            arr[write] = v
+          }
+          write += 1
+        }
+      }
+      arr.truncate(write)
+      self.len = write
+    }
+    None => {
+      let mut write = 0
+      for read in 0..<self.len {
+        if self.get_inline(read) is Some(v) && pred(v) {
+          if write != read {
+            self.set_inline(write, Some(v))
+          }
+          write += 1
+        }
+      }
+      for i in write..<self.len {
+        self.set_inline(i, None)
+      }
+      self.len = write
+    }
+  }
+}
+
+///|
 /// Moves spilled heap elements back into inline slots if `length <= 4`.
 pub fn[T] SmallVec4::shrink_to_inline(self : SmallVec4[T]) -> Unit {
   if self.len <= 4 && self.heap is Some(arr) {
@@ -333,6 +373,43 @@ pub fn[T] SmallVec4::shrink_to_inline(self : SmallVec4[T]) -> Unit {
 }
 
 // ── Conversion & Iteration ────────────────────────────────────────────
+
+///|
+/// Appends all elements in order into `dst` without allocating an intermediate
+/// array (Go-style caller-buffer reuse).
+pub fn[T] SmallVec4::append_to(self : SmallVec4[T], dst : Array[T]) -> Unit {
+  match self.heap {
+    Some(arr) =>
+      for x in arr {
+        dst.push(x)
+      }
+    None =>
+      for i in 0..<self.len {
+        if self.get_inline(i) is Some(v) {
+          dst.push(v)
+        }
+      }
+  }
+}
+
+///|
+/// Moves all elements in order into `dst` and resets this vector to empty
+/// inline mode (Go-style caller-buffer reuse).
+pub fn[T] SmallVec4::drain_into(self : SmallVec4[T], dst : Array[T]) -> Unit {
+  match self.heap {
+    Some(arr) =>
+      for x in arr {
+        dst.push(x)
+      }
+    None =>
+      for i in 0..<self.len {
+        if self.get_inline(i) is Some(v) {
+          dst.push(v)
+        }
+      }
+  }
+  self.clear()
+}
 
 ///|
 /// Returns a newly allocated `Array[T]` containing a copy of all elements.

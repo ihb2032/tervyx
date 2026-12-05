@@ -104,7 +104,7 @@ pub fn[T] SlotMap::insert_with_key(
 
 ///|
 /// Returns `true` if `key` currently refers to a live entry (`O(1)`).
-pub fn[T] SlotMap::contains_key(self : SlotMap[T], key : Key) -> Bool {
+pub fn[T] SlotMap::contains(self : SlotMap[T], key : Key) -> Bool {
   let idx = key.idx.reinterpret_as_int()
   guard key.ver != 0U && idx >= 0 && idx < self.slots.length() else { false }
   self.slots[idx].ver == key.ver
@@ -137,6 +137,22 @@ pub fn[T] SlotMap::set(self : SlotMap[T], key : Key, value : T) -> Bool {
   } else {
     false
   }
+}
+
+///|
+/// Transforms the value for a live `key` in place in a single `O(1)` lookup.
+/// Returns `false` without calling `f` if `key` is absent or stale.
+pub fn[T] SlotMap::update(
+  self : SlotMap[T],
+  key : Key,
+  f : (T) -> T raise?,
+) -> Bool raise? {
+  let idx = key.idx.reinterpret_as_int()
+  guard key.ver != 0U && idx >= 0 && idx < self.slots.length() else { false }
+  let slot = self.slots[idx]
+  guard slot.ver == key.ver && slot.value is Some(v) else { false }
+  slot.value = Some(f(v))
+  true
 }
 
 ///|
@@ -195,14 +211,39 @@ pub fn[T] SlotMap::retain(
 }
 
 ///|
-/// Removes all live entries and returns them as an `Array[(Key, T)]`.
-pub fn[T] SlotMap::drain(self : SlotMap[T]) -> Array[(Key, T)] {
-  let out : Array[(Key, T)] = Array(capacity=self.len)
+/// Removes every live entry for which `pred(key, value)` returns `true` and
+/// appends removed `(key, value)` pairs into `dst` (Rust `extract_if` + Go
+/// caller-buffer reuse).
+pub fn[T] SlotMap::extract_if(
+  self : SlotMap[T],
+  pred : (Key, T) -> Bool raise?,
+  dst : Array[(Key, T)],
+) -> Unit raise? {
   for i in 0..<self.slots.length() {
     let slot = self.slots[i]
     if (slot.ver & 1U) == 1U && slot.value is Some(v) {
       let key = Key::{ idx: i.reinterpret_as_uint(), ver: slot.ver, }
-      out.push((key, v))
+      if pred(key, v) {
+        dst.push((key, v))
+        slot.value = None
+        slot.ver = slot.ver + 1U
+        slot.next_free = self.free_head
+        self.free_head = i
+        self.len -= 1
+      }
+    }
+  }
+}
+
+///|
+/// Removes all live entries, invalidating their keys, and appends every
+/// `(key, value)` pair into `dst` (Go-style caller-buffer reuse).
+pub fn[T] SlotMap::drain_into(self : SlotMap[T], dst : Array[(Key, T)]) -> Unit {
+  for i in 0..<self.slots.length() {
+    let slot = self.slots[i]
+    if (slot.ver & 1U) == 1U && slot.value is Some(v) {
+      let key = Key::{ idx: i.reinterpret_as_uint(), ver: slot.ver, }
+      dst.push((key, v))
       slot.value = None
       slot.ver = slot.ver + 1U
       slot.next_free = self.free_head
@@ -210,7 +251,15 @@ pub fn[T] SlotMap::drain(self : SlotMap[T]) -> Array[(Key, T)] {
     }
   }
   self.len = 0
-  out
+}
+
+///|
+/// Appends all live `(key, value)` pairs into `dst` without allocating an
+/// intermediate array (Go-style caller-buffer reuse).
+pub fn[T] SlotMap::append_to(self : SlotMap[T], dst : Array[(Key, T)]) -> Unit {
+  for k, v in self.iter2() {
+    dst.push((k, v))
+  }
 }
 
 // ── Iteration ─────────────────────────────────────────────────────────

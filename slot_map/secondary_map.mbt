@@ -19,7 +19,7 @@ priv struct SecSlot[T] {
 ///   let entities : @slot_map.SlotMap[String] = @slot_map.SlotMap()
 ///   let health : @slot_map.SecondaryMap[Int32] = @slot_map.SecondaryMap()
 ///   let hero = entities.insert("hero")
-///   ignore(health.insert(hero, 100))
+///   ignore(health.set(hero, 100))
 ///   debug_inspect(health.get(hero), content="Some(100)")
 /// }
 /// ```
@@ -57,11 +57,7 @@ pub fn[T] SecondaryMap::is_empty(self : SecondaryMap[T]) -> Bool {
 ///
 /// Ignores null keys (returning `None`). If `key` was already present at the
 /// exact same version, replaces and returns the previous value.
-pub fn[T] SecondaryMap::insert(
-  self : SecondaryMap[T],
-  key : Key,
-  value : T,
-) -> T? {
+pub fn[T] SecondaryMap::set(self : SecondaryMap[T], key : Key, value : T) -> T? {
   guard key.ver != 0U else { None }
   let idx = key.idx.reinterpret_as_int()
   while self.slots.length() <= idx {
@@ -83,8 +79,24 @@ pub fn[T] SecondaryMap::insert(
 }
 
 ///|
+/// Transforms the stored value for `key` in place in a single `O(1)` lookup.
+/// Returns `false` without calling `f` if `key` is absent or version-mismatched.
+pub fn[T] SecondaryMap::update(
+  self : SecondaryMap[T],
+  key : Key,
+  f : (T) -> T raise?,
+) -> Bool raise? {
+  let idx = key.idx.reinterpret_as_int()
+  guard key.ver != 0U && idx >= 0 && idx < self.slots.length() else { false }
+  let slot = self.slots[idx]
+  guard slot.ver == key.ver && slot.value is Some(v) else { false }
+  slot.value = Some(f(v))
+  true
+}
+
+///|
 /// Returns `true` if `key` is present with matching version (`O(1)`).
-pub fn[T] SecondaryMap::contains_key(self : SecondaryMap[T], key : Key) -> Bool {
+pub fn[T] SecondaryMap::contains(self : SecondaryMap[T], key : Key) -> Bool {
   let idx = key.idx.reinterpret_as_int()
   guard key.ver != 0U && idx >= 0 && idx < self.slots.length() else { false }
   self.slots[idx].ver == key.ver
@@ -129,7 +141,90 @@ pub fn[T] SecondaryMap::clear(self : SecondaryMap[T]) -> Unit {
   self.len = 0
 }
 
+///|
+/// Retains only entries for which `pred(key, value)` returns `true`.
+pub fn[T] SecondaryMap::retain(
+  self : SecondaryMap[T],
+  pred : (Key, T) -> Bool raise?,
+) -> Unit raise? {
+  for i in 0..<self.slots.length() {
+    let slot = self.slots[i]
+    if slot.ver != 0U && slot.value is Some(v) {
+      let key = Key::{ idx: i.reinterpret_as_uint(), ver: slot.ver, }
+      if !pred(key, v) {
+        slot.ver = 0U
+        slot.value = None
+        self.len -= 1
+      }
+    }
+  }
+}
+
+///|
+/// Removes every entry for which `pred(key, value)` returns `true` and appends
+/// removed `(key, value)` pairs into `dst`.
+pub fn[T] SecondaryMap::extract_if(
+  self : SecondaryMap[T],
+  pred : (Key, T) -> Bool raise?,
+  dst : Array[(Key, T)],
+) -> Unit raise? {
+  for i in 0..<self.slots.length() {
+    let slot = self.slots[i]
+    if slot.ver != 0U && slot.value is Some(v) {
+      let key = Key::{ idx: i.reinterpret_as_uint(), ver: slot.ver, }
+      if pred(key, v) {
+        dst.push((key, v))
+        slot.ver = 0U
+        slot.value = None
+        self.len -= 1
+      }
+    }
+  }
+}
+
+///|
+/// Moves all stored `(key, value)` pairs into `dst` and clears this map
+/// (Go-style caller-buffer reuse).
+pub fn[T] SecondaryMap::drain_into(
+  self : SecondaryMap[T],
+  dst : Array[(Key, T)],
+) -> Unit {
+  for i in 0..<self.slots.length() {
+    let slot = self.slots[i]
+    if slot.ver != 0U && slot.value is Some(v) {
+      dst.push((Key::{ idx: i.reinterpret_as_uint(), ver: slot.ver, }, v))
+      slot.ver = 0U
+      slot.value = None
+    }
+  }
+  self.len = 0
+}
+
+///|
+/// Appends all stored `(key, value)` pairs into `dst` without allocating an
+/// intermediate array (Go-style caller-buffer reuse).
+pub fn[T] SecondaryMap::append_to(
+  self : SecondaryMap[T],
+  dst : Array[(Key, T)],
+) -> Unit {
+  for k, v in self.iter2() {
+    dst.push((k, v))
+  }
+}
+
 // ── Iteration ─────────────────────────────────────────────────────────
+
+///|
+/// Iterates over all stored keys in slot order.
+pub fn[T] SecondaryMap::keys(self : SecondaryMap[T]) -> Iter[Key] {
+  self.iter().map(pair => pair.0)
+}
+
+///|
+/// Iterates over all stored values in slot order.
+pub fn[T] SecondaryMap::values(self : SecondaryMap[T]) -> Iter[T] {
+  self.iter().map(pair => pair.1)
+}
 
 ///|
 /// Iterates over all stored `(Key, T)` pairs in slot order.
