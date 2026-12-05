@@ -1,0 +1,380 @@
+///|
+fn next_rng(state : Ref[UInt64]) -> UInt64 {
+  state.val = state.val + 0x9E3779B97F4A7C15UL
+  let mut z = state.val
+  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL
+  z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL
+  z ^ (z >> 31)
+}
+
+///|
+test "SmallVec4 ownership boundary, inline/spill transitions, and iterators" {
+  let src = [1, 2, 3]
+  let sv_inline = @small_vec.SmallVec4::from_array(src)
+  src[0] = 999
+  assert_false(sv_inline.is_spilled())
+  assert_eq(sv_inline.to_array(), [1, 2, 3])
+
+  let src_big = [10, 20, 30, 40, 50]
+  let sv_big = @small_vec.SmallVec4::from_array(src_big)
+  src_big[0] = -1
+  assert_true(sv_big.is_spilled())
+  assert_eq(sv_big.get(2), Some(30))
+  assert_eq(sv_big.to_array(), [10, 20, 30, 40, 50])
+
+  let from_it = @small_vec.SmallVec4::from_iter([7, 8, 9].iter())
+  assert_eq(from_it.iter().collect(), [7, 8, 9])
+
+  // Exercise each() in both inline and spilled states + Eq mismatch paths.
+  let mut sum = 0
+  sv_inline.each(fn(x) { sum += x })
+  assert_eq(sum, 6)
+  sv_big.each(fn(x) { sum += x })
+  assert_eq(sum, 156)
+  assert_false(sv_inline == sv_big)
+  assert_false(sv_inline == @small_vec.SmallVec4::from_array([1, 2, 4]))
+  assert_true(sv_inline == @small_vec.SmallVec4::from_array([1, 2, 3]))
+
+  // Negative / oversized truncate and out-of-bounds guards.
+  assert_eq(sv_inline.get(-1), None)
+  assert_eq(sv_inline.get(3), None)
+  assert_false(sv_inline.set(-1, 0))
+  assert_false(sv_inline.set(3, 0))
+  assert_false(sv_inline.insert(-1, 0))
+  assert_false(sv_inline.insert(4, 0))
+  assert_eq(sv_inline.remove(-1), None)
+  assert_eq(sv_inline.remove(3), None)
+  assert_eq(sv_inline.swap_remove(-1), None)
+  assert_eq(sv_inline.swap_remove(3), None)
+  sv_inline.truncate(10)
+  assert_eq(sv_inline.length(), 3)
+  sv_inline.truncate(-5)
+  assert_true(sv_inline.is_empty())
+  assert_eq(sv_inline.pop(), None)
+
+  // Insert causing inline -> heap spill at len == 4.
+  let sv4 = @small_vec.SmallVec4::from_array([1, 2, 3, 4])
+  assert_true(sv4.insert(2, 99))
+  assert_true(sv4.is_spilled())
+  assert_eq(sv4.to_array(), [1, 2, 99, 3, 4])
+  // Shrink back to inline once len <= 4.
+  assert_eq(sv4.pop(), Some(4))
+  sv4.shrink_to_inline()
+  assert_false(sv4.is_spilled())
+  assert_eq(sv4.to_array(), [1, 2, 99, 3])
+}
+
+///|
+test "SmallVec4 differential test against Array (4000 steps)" {
+  let rng = Ref(0x1020304050607080UL)
+  let sv : @small_vec.SmallVec4[Int32] = @small_vec.SmallVec4::new()
+  let ref_arr : Array[Int32] = []
+  for step in 0..<4000 {
+    let op = (next_rng(rng) % 10UL).to_int()
+    match op {
+      0 | 1 | 2 => {
+        let val = step
+        sv.push(val)
+        ref_arr.push(val)
+      }
+      3 => assert_eq(sv.pop(), ref_arr.pop())
+      4 =>
+        if ref_arr.length() > 0 {
+          let idx = (next_rng(rng) % ref_arr.length().to_uint64()).to_int()
+          let val = step * 3
+          assert_true(sv.set(idx, val))
+          ref_arr[idx] = val
+        }
+      5 => {
+        let idx = (next_rng(rng) % (ref_arr.length() + 1).to_uint64()).to_int()
+        assert_true(sv.insert(idx, step))
+        ref_arr.insert(idx, step)
+      }
+      6 =>
+        if ref_arr.length() > 0 {
+          let idx = (next_rng(rng) % ref_arr.length().to_uint64()).to_int()
+          assert_eq(sv.remove(idx), Some(ref_arr.remove(idx)))
+        }
+      7 =>
+        if ref_arr.length() > 0 {
+          let idx = (next_rng(rng) % ref_arr.length().to_uint64()).to_int()
+          let exp = ref_arr[idx]
+          let last = ref_arr.length() - 1
+          if idx != last {
+            ref_arr[idx] = ref_arr[last]
+          }
+          ignore(ref_arr.pop())
+          assert_eq(sv.swap_remove(idx), Some(exp))
+        }
+      8 => {
+        let target = (next_rng(rng) % 7UL).to_int()
+        sv.truncate(target)
+        if target < ref_arr.length() {
+          ref_arr.truncate(target)
+        }
+        sv.shrink_to_inline()
+      }
+      _ =>
+        if ref_arr.length() > 10 {
+          sv.clear()
+          ref_arr.clear()
+        }
+    }
+    assert_eq(sv.length(), ref_arr.length())
+    assert_eq(sv.is_empty(), ref_arr.is_empty())
+    assert_eq(sv.to_array(), ref_arr)
+  }
+}
+
+///|
+test "SmallVec8 ownership boundary and differential test (4000 steps)" {
+  let src = [1, 2, 3, 4, 5, 6, 7, 8]
+  let sv8 = @small_vec.SmallVec8::from_array(src)
+  src[0] = -1
+  assert_false(sv8.is_spilled())
+  assert_eq(sv8.to_array(), [1, 2, 3, 4, 5, 6, 7, 8])
+  assert_true(sv8.insert(3, 99))
+  assert_true(sv8.is_spilled())
+  assert_eq(sv8.to_array(), [1, 2, 3, 99, 4, 5, 6, 7, 8])
+  let big = @small_vec.SmallVec8::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+  assert_true(big.is_spilled())
+  assert_eq(big.get(9), Some(9))
+  let mut total = 0
+  sv8.each(fn(x) { total += x })
+  assert_eq(total, 135)
+  let inline_sv = @small_vec.SmallVec8::from_iter([1, 2, 3].iter())
+  inline_sv.each(fn(x) { total += x })
+  assert_eq(total, 141)
+  assert_eq(inline_sv.iter().collect(), [1, 2, 3])
+  assert_false(inline_sv == sv8)
+  assert_false(inline_sv == @small_vec.SmallVec8::from_array([1, 2, 9]))
+  assert_true(inline_sv == @small_vec.SmallVec8::from_array([1, 2, 3]))
+  assert_eq(inline_sv.get(-1), None)
+  assert_false(inline_sv.set(5, 0))
+  assert_false(inline_sv.insert(-1, 0))
+  assert_eq(inline_sv.remove(5), None)
+  assert_eq(inline_sv.swap_remove(5), None)
+  inline_sv.truncate(-2)
+  assert_eq(inline_sv.pop(), None)
+
+  let rng = Ref(0xA1B2C3D4E5F60718UL)
+  let sv : @small_vec.SmallVec8[Int32] = @small_vec.SmallVec8::new()
+  let ref_arr : Array[Int32] = []
+  for step in 0..<4000 {
+    let op = (next_rng(rng) % 10UL).to_int()
+    match op {
+      0 | 1 | 2 => {
+        sv.push(step)
+        ref_arr.push(step)
+      }
+      3 => assert_eq(sv.pop(), ref_arr.pop())
+      4 =>
+        if ref_arr.length() > 0 {
+          let idx = (next_rng(rng) % ref_arr.length().to_uint64()).to_int()
+          assert_true(sv.set(idx, step))
+          ref_arr[idx] = step
+        }
+      5 => {
+        let idx = (next_rng(rng) % (ref_arr.length() + 1).to_uint64()).to_int()
+        assert_true(sv.insert(idx, step))
+        ref_arr.insert(idx, step)
+      }
+      6 =>
+        if ref_arr.length() > 0 {
+          let idx = (next_rng(rng) % ref_arr.length().to_uint64()).to_int()
+          assert_eq(sv.remove(idx), Some(ref_arr.remove(idx)))
+        }
+      7 =>
+        if ref_arr.length() > 0 {
+          let idx = (next_rng(rng) % ref_arr.length().to_uint64()).to_int()
+          let exp = ref_arr[idx]
+          let last = ref_arr.length() - 1
+          if idx != last {
+            ref_arr[idx] = ref_arr[last]
+          }
+          ignore(ref_arr.pop())
+          assert_eq(sv.swap_remove(idx), Some(exp))
+        }
+      8 => {
+        let target = (next_rng(rng) % 11UL).to_int()
+        sv.truncate(target)
+        if target < ref_arr.length() {
+          ref_arr.truncate(target)
+        }
+        sv.shrink_to_inline()
+      }
+      _ =>
+        if ref_arr.length() > 14 {
+          sv.clear()
+          ref_arr.clear()
+        }
+    }
+    assert_eq(sv.length(), ref_arr.length())
+    assert_eq(sv.is_empty(), ref_arr.is_empty())
+    assert_eq(sv.to_array(), ref_arr)
+  }
+}
+
+///|
+test "StaticVec differential test and bounds" {
+  let empty = @small_vec.StaticVec::new(-3)
+  assert_eq(empty.capacity(), 0)
+  assert_true(empty.is_full())
+  assert_false(empty.try_push(1))
+
+  let v : @small_vec.StaticVec[Int32] = @small_vec.StaticVec::new(4)
+  assert_true(v.is_empty())
+  assert_eq(v.remaining_capacity(), 4)
+  assert_eq(v.pop(), None)
+  assert_eq(v.get(0), None)
+  assert_false(v.set(0, 1))
+  assert_eq(v.swap_remove(0), None)
+  assert_true(v.try_push(10))
+  assert_true(v.try_push(20))
+  assert_true(v.try_push(30))
+  assert_true(v.try_push(40))
+  assert_false(v.try_push(50))
+  assert_true(v.is_full())
+  assert_eq(v.remaining_capacity(), 0)
+  assert_eq(v.get(2), Some(30))
+  assert_true(v.set(1, 25))
+  assert_eq(v.iter().collect(), [10, 25, 30, 40])
+  assert_eq(v.swap_remove(1), Some(25))
+  assert_eq(v.to_array(), [10, 40, 30])
+  assert_eq(v.swap_remove(2), Some(30))
+  assert_eq(v.pop(), Some(40))
+  v.clear()
+  assert_eq(v.length(), 0)
+  assert_eq(v.to_array(), [])
+}
+
+///|
+test "SmallBitSet edge cases and 4000-step differential test against Map" {
+  let bs = @small_vec.SmallBitSet::with_capacity(32)
+  assert_true(bs.is_inline())
+  assert_true(bs.is_empty())
+  assert_eq(bs.first_one(), None)
+  assert_eq(bs.next_one(100), None)
+  assert_false(bs.insert(-1))
+  assert_false(bs.remove(-1))
+  assert_false(bs.remove(100))
+  assert_false(bs.contains(-1))
+  assert_false(bs.toggle(-1))
+
+  let big = @small_vec.SmallBitSet::with_capacity(200)
+  assert_false(big.is_inline())
+  assert_true(big.is_empty())
+  assert_eq(big.next_one(500), None)
+  assert_false(big.remove(500))
+  assert_true(big.insert(150))
+  assert_eq(big.next_one(-5), Some(150))
+  assert_eq(big.next_one(151), None)
+
+  // Ensure word growth doubling loop when jumping far ahead.
+  let jump = @small_vec.SmallBitSet::new()
+  assert_true(jump.insert(5))
+  assert_true(jump.insert(300))
+  assert_true(jump.insert(2000))
+  assert_eq(jump.to_array(), [5, 300, 2000])
+  assert_false(jump == bs)
+
+  // Union / intersect / difference across inline & heap combinations.
+  let u_in = @small_vec.SmallBitSet::new()
+  ignore(u_in.insert(2))
+  let u_heap_empty = @small_vec.SmallBitSet::with_capacity(128)
+  u_in.union_with(u_heap_empty)
+  assert_true(u_in.is_inline())
+  assert_eq(u_in.to_array(), [2])
+  let u_heap_low = @small_vec.SmallBitSet::with_capacity(128)
+  ignore(u_heap_low.insert(7))
+  u_in.union_with(u_heap_low)
+  assert_true(u_in.is_inline())
+  assert_eq(u_in.to_array(), [2, 7])
+  u_heap_low.union_with(u_in)
+  assert_eq(u_heap_low.to_array(), [2, 7])
+  assert_true(u_in == u_heap_low)
+  ignore(u_heap_low.insert(100))
+  assert_false(u_in == u_heap_low)
+  u_in.union_with(u_heap_low)
+  assert_eq(u_in.to_array(), [2, 7, 100])
+  let small_other = @small_vec.SmallBitSet::new()
+  ignore(small_other.insert(7))
+  u_in.intersect_with(small_other)
+  assert_eq(u_in.to_array(), [7])
+  u_in.difference_with(small_other)
+  assert_true(u_in.is_empty())
+
+  // Randomized differential test across bits 0..220.
+  let rng = Ref(0x5566778899AABBCCUL)
+  let set_a = @small_vec.SmallBitSet::new()
+  let ref_a : Map[Int32, Unit] = Map([])
+  let set_b = @small_vec.SmallBitSet::new()
+  let ref_b : Map[Int32, Unit] = Map([])
+  for _ in 0..<4000 {
+    let op = (next_rng(rng) % 9UL).to_int()
+    let bit = (next_rng(rng) % 220UL).to_int()
+    match op {
+      0 | 1 => {
+        let existed = ref_a.contains(bit)
+        assert_eq(set_a.insert(bit), !existed)
+        ref_a[bit] = ()
+      }
+      2 => {
+        let existed = ref_a.contains(bit)
+        assert_eq(set_a.remove(bit), existed)
+        ref_a.remove(bit)
+      }
+      3 => {
+        let existed = ref_a.contains(bit)
+        assert_eq(set_a.toggle(bit), !existed)
+        if existed {
+          ref_a.remove(bit)
+        } else {
+          ref_a[bit] = ()
+        }
+      }
+      4 => {
+        assert_eq(set_a.contains(bit), ref_a.contains(bit))
+        // Keep set_b populated with varied inline/heap bits.
+        ignore(set_b.insert(bit))
+        ref_b[bit] = ()
+      }
+      5 => {
+        set_a.union_with(set_b)
+        for k, _ in ref_b {
+          ref_a[k] = ()
+        }
+      }
+      6 => {
+        set_a.intersect_with(set_b)
+        let kept : Array[Int32] = []
+        for k, _ in ref_a {
+          if !ref_b.contains(k) {
+            kept.push(k)
+          }
+        }
+        for k in kept {
+          ref_a.remove(k)
+        }
+      }
+      7 => {
+        set_a.difference_with(set_b)
+        for k, _ in ref_b {
+          ref_a.remove(k)
+        }
+      }
+      _ => {
+        set_a.clear()
+        ref_a.clear()
+        set_b.clear()
+        ref_b.clear()
+      }
+    }
+    assert_eq(set_a.count_ones(), ref_a.length())
+    assert_eq(set_a.is_empty(), ref_a.is_empty())
+    let expected = ref_a.keys().collect()
+    expected.sort()
+    assert_eq(set_a.to_array(), expected)
+    assert_eq(set_a.first_one(), expected.get(0))
+  }
+}

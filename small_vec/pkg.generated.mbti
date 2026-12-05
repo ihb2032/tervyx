@@ -1,0 +1,99 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ihb2032/tervyx/small_vec"
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct SmallBitSet {
+  // private fields
+}
+pub fn SmallBitSet::clear(Self) -> Unit
+pub fn SmallBitSet::contains(Self, Int32) -> Bool
+pub fn SmallBitSet::count_ones(Self) -> Int32
+pub fn SmallBitSet::difference_with(Self, Self) -> Unit
+pub fn SmallBitSet::first_one(Self) -> Int32?
+pub fn SmallBitSet::insert(Self, Int32) -> Bool
+pub fn SmallBitSet::intersect_with(Self, Self) -> Unit
+pub fn SmallBitSet::is_empty(Self) -> Bool
+pub fn SmallBitSet::is_inline(Self) -> Bool
+pub fn SmallBitSet::iter_ones(Self) -> Iter[Int32]
+pub fn SmallBitSet::new() -> Self
+pub fn SmallBitSet::next_one(Self, Int32) -> Int32?
+pub fn SmallBitSet::remove(Self, Int32) -> Bool
+pub fn SmallBitSet::to_array(Self) -> Array[Int32]
+pub fn SmallBitSet::toggle(Self, Int32) -> Bool
+pub fn SmallBitSet::union_with(Self, Self) -> Unit
+pub fn SmallBitSet::with_capacity(Int32) -> Self
+pub impl Eq for SmallBitSet
+
+pub struct SmallVec4[T] {
+  // private fields
+}
+pub fn[T] SmallVec4::clear(Self[T]) -> Unit
+pub fn[T] SmallVec4::each(Self[T], (T) -> Unit raise?) -> Unit raise?
+pub fn[T] SmallVec4::from_array(Array[T]) -> Self[T]
+pub fn[T] SmallVec4::from_iter(Iter[T]) -> Self[T]
+pub fn[T] SmallVec4::get(Self[T], Int32) -> T?
+pub fn[T] SmallVec4::insert(Self[T], Int32, T) -> Bool
+pub fn[T] SmallVec4::is_empty(Self[T]) -> Bool
+pub fn[T] SmallVec4::is_spilled(Self[T]) -> Bool
+pub fn[T] SmallVec4::iter(Self[T]) -> Iter[T]
+pub fn[T] SmallVec4::length(Self[T]) -> Int32
+pub fn[T] SmallVec4::new() -> Self[T]
+pub fn[T] SmallVec4::pop(Self[T]) -> T?
+pub fn[T] SmallVec4::push(Self[T], T) -> Unit
+pub fn[T] SmallVec4::remove(Self[T], Int32) -> T?
+pub fn[T] SmallVec4::set(Self[T], Int32, T) -> Bool
+pub fn[T] SmallVec4::shrink_to_inline(Self[T]) -> Unit
+pub fn[T] SmallVec4::swap_remove(Self[T], Int32) -> T?
+pub fn[T] SmallVec4::to_array(Self[T]) -> Array[T]
+pub fn[T] SmallVec4::truncate(Self[T], Int32) -> Unit
+pub impl[T : Eq] Eq for SmallVec4[T]
+
+pub struct SmallVec8[T] {
+  // private fields
+}
+pub fn[T] SmallVec8::clear(Self[T]) -> Unit
+pub fn[T] SmallVec8::each(Self[T], (T) -> Unit raise?) -> Unit raise?
+pub fn[T] SmallVec8::from_array(Array[T]) -> Self[T]
+pub fn[T] SmallVec8::from_iter(Iter[T]) -> Self[T]
+pub fn[T] SmallVec8::get(Self[T], Int32) -> T?
+pub fn[T] SmallVec8::insert(Self[T], Int32, T) -> Bool
+pub fn[T] SmallVec8::is_empty(Self[T]) -> Bool
+pub fn[T] SmallVec8::is_spilled(Self[T]) -> Bool
+pub fn[T] SmallVec8::iter(Self[T]) -> Iter[T]
+pub fn[T] SmallVec8::length(Self[T]) -> Int32
+pub fn[T] SmallVec8::new() -> Self[T]
+pub fn[T] SmallVec8::pop(Self[T]) -> T?
+pub fn[T] SmallVec8::push(Self[T], T) -> Unit
+pub fn[T] SmallVec8::remove(Self[T], Int32) -> T?
+pub fn[T] SmallVec8::set(Self[T], Int32, T) -> Bool
+pub fn[T] SmallVec8::shrink_to_inline(Self[T]) -> Unit
+pub fn[T] SmallVec8::swap_remove(Self[T], Int32) -> T?
+pub fn[T] SmallVec8::to_array(Self[T]) -> Array[T]
+pub fn[T] SmallVec8::truncate(Self[T], Int32) -> Unit
+pub impl[T : Eq] Eq for SmallVec8[T]
+
+pub struct StaticVec[T] {
+  // private fields
+}
+pub fn[T] StaticVec::capacity(Self[T]) -> Int32
+pub fn[T] StaticVec::clear(Self[T]) -> Unit
+pub fn[T] StaticVec::get(Self[T], Int32) -> T?
+pub fn[T] StaticVec::is_empty(Self[T]) -> Bool
+pub fn[T] StaticVec::is_full(Self[T]) -> Bool
+pub fn[T] StaticVec::iter(Self[T]) -> Iter[T]
+pub fn[T] StaticVec::length(Self[T]) -> Int32
+pub fn[T] StaticVec::new(Int32) -> Self[T]
+pub fn[T] StaticVec::pop(Self[T]) -> T?
+pub fn[T] StaticVec::remaining_capacity(Self[T]) -> Int32
+pub fn[T] StaticVec::set(Self[T], Int32, T) -> Bool
+pub fn[T] StaticVec::swap_remove(Self[T], Int32) -> T?
+pub fn[T] StaticVec::to_array(Self[T]) -> Array[T]
+pub fn[T] StaticVec::try_push(Self[T], T) -> Bool
+
+// Type aliases
+
+// Traits
