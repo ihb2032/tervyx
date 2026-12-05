@@ -366,9 +366,7 @@ pub fn[K : Hash + Eq, V] FlatHashMap::set(
 }
 
 ///|
-/// Inserts `(key, value)` only if `key` is not already present.
-/// Returns `true` if inserted, `false` if `key` already existed.
-pub fn[K : Hash + Eq, V] FlatHashMap::insert_if_absent(
+fn[K : Hash + Eq, V] FlatHashMap::insert_if_absent(
   self : FlatHashMap[K, V],
   key : K,
   value : V,

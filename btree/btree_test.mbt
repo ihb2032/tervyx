@@ -180,10 +180,11 @@ test "BTreeSet operations, ownership, traits, and set algebra" {
 ///|
 test "BTreeMap/BTreeSet OCaml change/update, Go append_to/range_into, and Rust extract_if" {
   let m : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap([])
-  // Empty root: None -> no-op, Some -> create root.
+  // Empty root: None -> no-op, Some -> create root, plus get_or_init hit/miss.
   m.change(1, _ => None)
   assert_true(m.is_empty())
-  m.change(1, _ => Some(10))
+  assert_eq(m.get_or_init(1, () => 10), 10)
+  assert_eq(m.get_or_init(1, () => 999), 10)
   assert_eq(m.get(1), Some(10))
   // Single-node leaf: absent->None, present->Some, present->None.
   m.change(2, _ => None)
