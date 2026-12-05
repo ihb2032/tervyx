@@ -1,8 +1,19 @@
+// ── Types & Construction ──────────────────────────────────────────────
+
 ///|
 /// Cache-friendly ordered map backed by a multi-way B-Tree (minimum degree 8,
-/// up to 15 keys per contiguous node).
+/// storing 7 to 15 keys per contiguous non-root node).
 ///
 /// Inspired by Google Abseil `btree_map` and Rust `std::collections::BTreeMap`.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let m = @btree.BTreeMap([(3, "c"), (1, "a"), (2, "b")])
+///   debug_inspect(m, content="<BTreeMap: { 1: \"a\", 2: \"b\", 3: \"c\" }>")
+///   debug_inspect(m.min(), content="Some((1, \"a\"))")
+/// }
+/// ```
 pub struct BTreeMap[K, V] {
   priv mut root : Node[K, V]?
   priv mut len : Int32
@@ -10,20 +21,19 @@ pub struct BTreeMap[K, V] {
 }
 
 ///|
-/// Creates an empty `BTreeMap`.
-pub fn[K, V] BTreeMap::new() -> BTreeMap[K, V] {
+fn[K, V] BTreeMap::empty() -> BTreeMap[K, V] {
   BTreeMap::{ root: None, len: 0, height: 0, }
 }
 
 ///|
-/// Creates a `BTreeMap` from an array of `(key, value)` pairs.
-/// Never retains a reference to the caller's array.
-pub fn[K : Compare, V] BTreeMap::from_array(
-  entries : Array[(K, V)],
+/// Creates a `BTreeMap` populated from `entries`. Duplicate keys keep the last
+/// value in input order.
+#alias(from_array)
+pub fn[K : Compare, V] BTreeMap::BTreeMap(
+  entries : ArrayView[(K, V)],
 ) -> BTreeMap[K, V] {
-  let copied = entries.copy()
-  let map = BTreeMap::new()
-  for pair in copied {
+  let map : BTreeMap[K, V] = BTreeMap::empty()
+  for pair in entries {
     let (k, v) = pair
     ignore(map.set(k, v))
   }
@@ -35,7 +45,7 @@ pub fn[K : Compare, V] BTreeMap::from_array(
 pub fn[K : Compare, V] BTreeMap::from_iter(
   iter : Iter[(K, V)],
 ) -> BTreeMap[K, V] {
-  let map = BTreeMap::new()
+  let map : BTreeMap[K, V] = BTreeMap::empty()
   for pair in iter {
     let (k, v) = pair
     ignore(map.set(k, v))
@@ -43,8 +53,10 @@ pub fn[K : Compare, V] BTreeMap::from_iter(
   map
 }
 
+// ── Inspection ────────────────────────────────────────────────────────
+
 ///|
-/// Returns the number of entries in this map.
+/// Returns the number of entries in this map in `O(1)` time.
 pub fn[K, V] BTreeMap::length(self : BTreeMap[K, V]) -> Int32 {
   self.len
 }
@@ -55,8 +67,10 @@ pub fn[K, V] BTreeMap::is_empty(self : BTreeMap[K, V]) -> Bool {
   self.len == 0
 }
 
+// ── Lookup & Mutation ─────────────────────────────────────────────────
+
 ///|
-/// Returns `true` if `key` exists in the map.
+/// Returns `true` if `key` exists in the map (`O(log n)`).
 pub fn[K : Compare, V] BTreeMap::contains(
   self : BTreeMap[K, V],
   key : K,
@@ -65,7 +79,8 @@ pub fn[K : Compare, V] BTreeMap::contains(
 }
 
 ///|
-/// Returns the value associated with `key`, or `None` if absent.
+/// Returns the value associated with `key` in `O(log n)` time, or `None` if
+/// absent.
 pub fn[K : Compare, V] BTreeMap::get(self : BTreeMap[K, V], key : K) -> V? {
   let mut cur = self.root
   while cur is Some(node) {
@@ -82,8 +97,8 @@ pub fn[K : Compare, V] BTreeMap::get(self : BTreeMap[K, V], key : K) -> V? {
 }
 
 ///|
-/// Inserts or updates `(key, value)`, returning the previous value if `key`
-/// already existed.
+/// Inserts or updates `(key, value)` in `O(log n)` time, returning the previous
+/// value if `key` already existed.
 pub fn[K : Compare, V] BTreeMap::set(
   self : BTreeMap[K, V],
   key : K,
@@ -138,7 +153,8 @@ fn[K, V] BTreeMap::collapse_root_if_empty(
 }
 
 ///|
-/// Removes `key` from the map and returns its value, or `None` if absent.
+/// Removes `key` from the map in `O(log n)` time and returns its value, or
+/// `None` if absent.
 pub fn[K : Compare, V] BTreeMap::remove(self : BTreeMap[K, V], key : K) -> V? {
   match self.root {
     None => None
@@ -155,7 +171,8 @@ pub fn[K : Compare, V] BTreeMap::remove(self : BTreeMap[K, V], key : K) -> V? {
 }
 
 ///|
-/// Returns the minimum `(key, value)` pair, or `None` if empty.
+/// Returns the minimum `(key, value)` pair in `O(log n)` time, or `None` if
+/// empty.
 pub fn[K, V] BTreeMap::min(self : BTreeMap[K, V]) -> (K, V)? {
   let mut cur = self.root
   while cur is Some(node) {
@@ -168,7 +185,8 @@ pub fn[K, V] BTreeMap::min(self : BTreeMap[K, V]) -> (K, V)? {
 }
 
 ///|
-/// Returns the maximum `(key, value)` pair, or `None` if empty.
+/// Returns the maximum `(key, value)` pair in `O(log n)` time, or `None` if
+/// empty.
 pub fn[K, V] BTreeMap::max(self : BTreeMap[K, V]) -> (K, V)? {
   let mut cur = self.root
   while cur is Some(node) {
@@ -182,7 +200,8 @@ pub fn[K, V] BTreeMap::max(self : BTreeMap[K, V]) -> (K, V)? {
 }
 
 ///|
-/// Removes and returns the minimum `(key, value)` pair, or `None` if empty.
+/// Removes and returns the minimum `(key, value)` pair in `O(log n)` time, or
+/// `None` if empty.
 pub fn[K, V] BTreeMap::pop_min(self : BTreeMap[K, V]) -> (K, V)? {
   match self.root {
     None => None
@@ -196,7 +215,8 @@ pub fn[K, V] BTreeMap::pop_min(self : BTreeMap[K, V]) -> (K, V)? {
 }
 
 ///|
-/// Removes and returns the maximum `(key, value)` pair, or `None` if empty.
+/// Removes and returns the maximum `(key, value)` pair in `O(log n)` time, or
+/// `None` if empty.
 pub fn[K, V] BTreeMap::pop_max(self : BTreeMap[K, V]) -> (K, V)? {
   match self.root {
     None => None
@@ -210,7 +230,7 @@ pub fn[K, V] BTreeMap::pop_max(self : BTreeMap[K, V]) -> (K, V)? {
 }
 
 ///|
-/// Removes all entries from the map.
+/// Removes all entries from the map in `O(1)` time.
 pub fn[K, V] BTreeMap::clear(self : BTreeMap[K, V]) -> Unit {
   self.root = None
   self.len = 0
@@ -234,31 +254,32 @@ pub fn[K : Compare, V] BTreeMap::retain(
   }
 }
 
+// ── Iteration & Conversion ────────────────────────────────────────────
+
 ///|
 fn[K, V] push_left_spine(
   stack : Array[(Node[K, V], Int32)],
   start : Node[K, V],
 ) -> Unit {
-  let mut cur = start
-  while true {
+  for cur = start {
     stack.push((cur, 0))
     if cur.is_leaf() {
       break
     }
-    cur = cur.children[0]
+    continue cur.children[0]
   }
 }
 
 ///|
 /// Lazily iterates over all `(key, value)` pairs in ascending key order using
-/// O(log N) cursor stack space.
-pub fn[K, V] BTreeMap::iter2(self : BTreeMap[K, V]) -> Iter2[K, V] {
+/// `O(log n)` cursor stack space.
+pub fn[K, V] BTreeMap::iter(self : BTreeMap[K, V]) -> Iter[(K, V)] {
   let stack : Array[(Node[K, V], Int32)] = Array(capacity=self.height)
   if self.root is Some(r) {
     push_left_spine(stack, r)
   }
-  Iter2(
-    Iter(fn() {
+  Iter(
+    fn() {
       while stack.pop() is Some((node, idx)) {
         if idx < node.keys.length() {
           let pair = (node.keys[idx], node.vals[idx])
@@ -272,13 +293,21 @@ pub fn[K, V] BTreeMap::iter2(self : BTreeMap[K, V]) -> Iter2[K, V] {
         }
       }
       None
-    }),
+    },
+    size_hint=self.len,
   )
 }
 
 ///|
+/// Lazily iterates over all `(key, value)` pairs as a two-element iterator in
+/// ascending key order.
+pub fn[K, V] BTreeMap::iter2(self : BTreeMap[K, V]) -> Iter2[K, V] {
+  Iter2(self.iter())
+}
+
+///|
 /// Lazily iterates over all `(key, value)` pairs with `lo <= key <= hi` in
-/// ascending order using O(log N) seek and cursor space.
+/// ascending order using `O(log n)` seek and cursor space.
 pub fn[K : Compare, V] BTreeMap::range(
   self : BTreeMap[K, V],
   lo : K,
@@ -325,13 +354,13 @@ pub fn[K : Compare, V] BTreeMap::range(
 ///|
 /// Iterates over all keys in ascending order.
 pub fn[K, V] BTreeMap::keys(self : BTreeMap[K, V]) -> Iter[K] {
-  self.iter2().iter().map(pair => pair.0)
+  self.iter().map(pair => pair.0)
 }
 
 ///|
 /// Iterates over all values in ascending key order.
 pub fn[K, V] BTreeMap::values(self : BTreeMap[K, V]) -> Iter[V] {
-  self.iter2().iter().map(pair => pair.1)
+  self.iter().map(pair => pair.1)
 }
 
 ///|
@@ -344,21 +373,35 @@ pub fn[K, V] BTreeMap::to_array(self : BTreeMap[K, V]) -> Array[(K, V)] {
   out
 }
 
+// ── Trait Implementations ─────────────────────────────────────────────
+
+///|
+pub impl[K, V] Default for BTreeMap[K, V] with fn default() {
+  BTreeMap::empty()
+}
+
 ///|
 pub impl[K : Eq, V : Eq] Eq for BTreeMap[K, V] with fn equal(self, other) {
-  if self.len != other.len {
-    return false
-  }
-  let it1 = self.iter2().iter()
-  let it2 = other.iter2().iter()
-  while true {
+  guard self.len == other.len else { false }
+  let it1 = self.iter()
+  let it2 = other.iter()
+  for ;; {
     match (it1.next(), it2.next()) {
       (Some((k1, v1)), Some((k2, v2))) =>
         if k1 != k2 || v1 != v2 {
-          return false
+          break false
         }
-      _ => return true
+      _ => break true
     }
   }
-  true
+}
+
+///|
+pub impl[K : @debug.Debug, V : @debug.Debug] @debug.Debug for BTreeMap[K, V] with fn to_repr(
+  self,
+) {
+  @debug.Repr::opaque_(
+    "BTreeMap",
+    @debug.Repr::map([ for k, v in self.iter2() => (Repr(k), Repr(v)) ]),
+  )
 }

@@ -1,21 +1,26 @@
+// ── Types & Construction ──────────────────────────────────────────────
+
 ///|
 /// Cache-friendly ordered set backed by `BTreeMap[K, Unit]`.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let s = @btree.BTreeSet([3, 1, 2, 1])
+///   debug_inspect(s, content="<BTreeSet: [1, 2, 3]>")
+///   debug_inspect(s.min(), content="Some(1)")
+/// }
+/// ```
 pub struct BTreeSet[K] {
   priv inner : BTreeMap[K, Unit]
 }
 
 ///|
-/// Creates an empty `BTreeSet`.
-pub fn[K] BTreeSet::new() -> BTreeSet[K] {
-  BTreeSet::{ inner: BTreeMap::new(), }
-}
-
-///|
-/// Creates a `BTreeSet` from an array of keys (never retains caller array).
-pub fn[K : Compare] BTreeSet::from_array(values : Array[K]) -> BTreeSet[K] {
-  let copied = values.copy()
-  let set = BTreeSet::new()
-  for x in copied {
+/// Creates a `BTreeSet` populated from `values`.
+#alias(from_array)
+pub fn[K : Compare] BTreeSet::BTreeSet(values : ArrayView[K]) -> BTreeSet[K] {
+  let set : BTreeSet[K] = BTreeSet::{ inner: BTreeMap::empty(), }
+  for x in values {
     ignore(set.insert(x))
   }
   set
@@ -24,15 +29,17 @@ pub fn[K : Compare] BTreeSet::from_array(values : Array[K]) -> BTreeSet[K] {
 ///|
 /// Creates a `BTreeSet` by collecting elements from `iter`.
 pub fn[K : Compare] BTreeSet::from_iter(iter : Iter[K]) -> BTreeSet[K] {
-  let set = BTreeSet::new()
+  let set : BTreeSet[K] = BTreeSet::{ inner: BTreeMap::empty(), }
   for x in iter {
     ignore(set.insert(x))
   }
   set
 }
 
+// ── Inspection ────────────────────────────────────────────────────────
+
 ///|
-/// Returns the number of elements in the set.
+/// Returns the number of elements in the set in `O(1)` time.
 pub fn[K] BTreeSet::length(self : BTreeSet[K]) -> Int32 {
   self.inner.length()
 }
@@ -43,62 +50,57 @@ pub fn[K] BTreeSet::is_empty(self : BTreeSet[K]) -> Bool {
   self.inner.is_empty()
 }
 
+// ── Lookup & Mutation ─────────────────────────────────────────────────
+
 ///|
-/// Returns `true` if `key` is present.
+/// Returns `true` if `key` is present (`O(log n)`).
 pub fn[K : Compare] BTreeSet::contains(self : BTreeSet[K], key : K) -> Bool {
   self.inner.contains(key)
 }
 
 ///|
-/// Inserts `key` into the set. Returns `true` if `key` was newly inserted.
+/// Inserts `key` into the set in `O(log n)` time. Returns `true` if `key` was
+/// newly inserted.
 pub fn[K : Compare] BTreeSet::insert(self : BTreeSet[K], key : K) -> Bool {
   self.inner.set(key, ()) is None
 }
 
 ///|
-/// Removes `key` from the set. Returns `true` if `key` was present.
+/// Removes `key` from the set in `O(log n)` time. Returns `true` if `key` was
+/// present.
 pub fn[K : Compare] BTreeSet::remove(self : BTreeSet[K], key : K) -> Bool {
   self.inner.remove(key) is Some(_)
 }
 
 ///|
-/// Returns the smallest element, or `None` if empty.
+/// Returns the smallest element in `O(log n)` time, or `None` if empty.
 pub fn[K] BTreeSet::min(self : BTreeSet[K]) -> K? {
-  match self.inner.min() {
-    Some((k, _)) => Some(k)
-    None => None
-  }
+  self.inner.min().map(pair => pair.0)
 }
 
 ///|
-/// Returns the largest element, or `None` if empty.
+/// Returns the largest element in `O(log n)` time, or `None` if empty.
 pub fn[K] BTreeSet::max(self : BTreeSet[K]) -> K? {
-  match self.inner.max() {
-    Some((k, _)) => Some(k)
-    None => None
-  }
+  self.inner.max().map(pair => pair.0)
 }
 
 ///|
-/// Removes and returns the smallest element, or `None` if empty.
+/// Removes and returns the smallest element in `O(log n)` time, or `None` if
+/// empty.
 pub fn[K] BTreeSet::pop_min(self : BTreeSet[K]) -> K? {
-  match self.inner.pop_min() {
-    Some((k, _)) => Some(k)
-    None => None
-  }
+  self.inner.pop_min().map(pair => pair.0)
 }
 
 ///|
-/// Removes and returns the largest element, or `None` if empty.
+/// Removes and returns the largest element in `O(log n)` time, or `None` if
+/// empty.
 pub fn[K] BTreeSet::pop_max(self : BTreeSet[K]) -> K? {
-  match self.inner.pop_max() {
-    Some((k, _)) => Some(k)
-    None => None
-  }
+  self.inner.pop_max().map(pair => pair.0)
 }
 
 ///|
-/// Lazily iterates over all elements `k` with `lo <= k <= hi` in ascending order.
+/// Lazily iterates over all elements `k` with `lo <= k <= hi` in ascending
+/// order.
 pub fn[K : Compare] BTreeSet::range(
   self : BTreeSet[K],
   lo : K,
@@ -108,7 +110,7 @@ pub fn[K : Compare] BTreeSet::range(
 }
 
 ///|
-/// Removes all elements from the set.
+/// Removes all elements from the set in `O(1)` time.
 pub fn[K] BTreeSet::clear(self : BTreeSet[K]) -> Unit {
   self.inner.clear()
 }
@@ -122,13 +124,15 @@ pub fn[K : Compare] BTreeSet::retain(
   self.inner.retain((k, _) => pred(k))
 }
 
+// ── Set Algebra ───────────────────────────────────────────────────────
+
 ///|
 /// Returns a new set containing elements from either `self` or `other`.
 pub fn[K : Compare] BTreeSet::union(
   self : BTreeSet[K],
   other : BTreeSet[K],
 ) -> BTreeSet[K] {
-  let out = BTreeSet::new()
+  let out : BTreeSet[K] = BTreeSet([])
   for k in self.iter() {
     ignore(out.insert(k))
   }
@@ -144,7 +148,7 @@ pub fn[K : Compare] BTreeSet::intersection(
   self : BTreeSet[K],
   other : BTreeSet[K],
 ) -> BTreeSet[K] {
-  let out = BTreeSet::new()
+  let out : BTreeSet[K] = BTreeSet([])
   for k in self.iter() {
     if other.contains(k) {
       ignore(out.insert(k))
@@ -159,7 +163,7 @@ pub fn[K : Compare] BTreeSet::difference(
   self : BTreeSet[K],
   other : BTreeSet[K],
 ) -> BTreeSet[K] {
-  let out = BTreeSet::new()
+  let out : BTreeSet[K] = BTreeSet([])
   for k in self.iter() {
     if !other.contains(k) {
       ignore(out.insert(k))
@@ -174,13 +178,9 @@ pub fn[K : Compare] BTreeSet::is_subset(
   self : BTreeSet[K],
   other : BTreeSet[K],
 ) -> Bool {
-  if self.length() > other.length() {
-    return false
-  }
+  guard self.length() <= other.length() else { false }
   for k in self.iter() {
-    if !other.contains(k) {
-      return false
-    }
+    guard other.contains(k) else { return false }
   }
   true
 }
@@ -192,12 +192,12 @@ pub fn[K : Compare] BTreeSet::is_disjoint(
   other : BTreeSet[K],
 ) -> Bool {
   for k in self.iter() {
-    if other.contains(k) {
-      return false
-    }
+    guard !other.contains(k) else { return false }
   }
   true
 }
+
+// ── Iteration & Conversion ────────────────────────────────────────────
 
 ///|
 /// Iterates over all elements in ascending order.
@@ -211,7 +211,19 @@ pub fn[K] BTreeSet::to_array(self : BTreeSet[K]) -> Array[K] {
   self.iter().collect()
 }
 
+// ── Trait Implementations ─────────────────────────────────────────────
+
+///|
+pub impl[K] Default for BTreeSet[K] with fn default() {
+  BTreeSet::{ inner: BTreeMap::empty(), }
+}
+
 ///|
 pub impl[K : Eq] Eq for BTreeSet[K] with fn equal(self, other) {
   self.inner == other.inner
+}
+
+///|
+pub impl[K : @debug.Debug] @debug.Debug for BTreeSet[K] with fn to_repr(self) {
+  @debug.Repr::opaque_("BTreeSet", Repr(self.to_array()))
 }

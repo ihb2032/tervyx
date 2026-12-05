@@ -50,7 +50,7 @@ impl Hash for CollideKey with fn hash_combine(_self, hasher) {
 
 ///|
 test "wb: SwissTable invariants under 100% hash collision and tombstone churn" {
-  let map : FlatHashMap[CollideKey, Int32] = FlatHashMap::new()
+  let map : FlatHashMap[CollideKey, Int32] = FlatHashMap([])
   assert_swiss_invariants(map)
   // Insert 40 colliding keys (forces multiple resizes across cap=16, 32, 64).
   for i in 0..<40 {
@@ -81,7 +81,7 @@ test "wb: SwissTable invariants under 100% hash collision and tombstone churn" {
   // Force genuine DELETED tombstones with CollideKey at cap=32 (28 contiguous
   // full slots, 4 EMPTY slots): deleting 0..20 writes CTRL_DELETED and keeps
   // growth_left == 0 with len == 8 < 14, so the next set triggers rehash(cap).
-  let tomb : FlatHashMap[CollideKey, Int32] = FlatHashMap::new(capacity=28)
+  let tomb : FlatHashMap[CollideKey, Int32] = FlatHashMap([], capacity=28)
   for i in 0..<28 {
     assert_eq(tomb.set(CollideKey::{ id: i, }, i), None)
   }
@@ -97,7 +97,7 @@ test "wb: SwissTable invariants under 100% hash collision and tombstone churn" {
   assert_swiss_invariants(tomb)
   // Saturate tombstones deterministically (independent of random Hasher seed)
   // and call reserve() with required <= max_load but > len + growth_left.
-  let tomb2 : FlatHashMap[CollideKey, Int32] = FlatHashMap::new(capacity=28)
+  let tomb2 : FlatHashMap[CollideKey, Int32] = FlatHashMap([], capacity=28)
   for i in 0..<28 {
     ignore(tomb2.set(CollideKey::{ id: i, }, i))
   }

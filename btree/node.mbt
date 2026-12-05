@@ -1,3 +1,5 @@
+// ── B-Tree Node Parameters & Layout ───────────────────────────────────
+
 ///|
 const MIN_KEYS : Int32 = 7
 
@@ -41,31 +43,32 @@ fn[K, V] Node::is_leaf(self : Node[K, V]) -> Bool {
   self.children.is_empty()
 }
 
+// ── Node Search, Split & Rebalance ────────────────────────────────────
+
 ///|
-/// Binary searches `self.keys` for `key`. Returns `(found, index)`:
-/// if `found`, `keys[index] == key`; otherwise `index` is the insertion/child slot.
+/// Binary searches `self.keys` for `key`.
+/// Returns `(true, index)` when `keys[index] == key`, or `(false, index)`
+/// where `index` is the insertion/child slot.
 fn[K : Compare, V] Node::search(self : Node[K, V], key : K) -> (Bool, Int32) {
-  let mut lo = 0
-  let mut hi = self.keys.length()
-  while lo < hi {
+  for lo = 0, hi = self.keys.length(); lo < hi; {
     let mid = lo + ((hi - lo) >> 1)
     let cmp = self.keys[mid].compare(key)
     if cmp < 0 {
-      lo = mid + 1
+      continue mid + 1, hi
     } else if cmp > 0 {
-      hi = mid
+      continue lo, mid
     } else {
-      return (true, mid)
+      break (true, mid)
     }
+  } nobreak {
+    (false, lo)
   }
-  (false, lo)
 }
 
 ///|
 /// Splits an overfull node (`keys.length() == MAX_KEYS + 1 == 16`) around
-/// median index `MIN_DEGREE` (`8` -> left has 7 keys `0..6`, median is `7`,
-/// right has 8 keys `8..15`? Wait: for 16 keys `0..15`, median at `7`:
-/// left keeps `0..6` (7 = MIN_KEYS), median = `7`, right gets `8..15` (8 keys)).
+/// median index `MIN_KEYS` (`7`): left retains `0..<7` (7 keys), median `7` is
+/// promoted, and the new right sibling receives `8..<16` (8 keys).
 fn[K, V] Node::split_overfull(self : Node[K, V]) -> (K, V, Node[K, V]) {
   let mid = MIN_KEYS
   let med_k = self.keys[mid]
@@ -134,12 +137,10 @@ fn[K : Compare, V] Node::insert_rec(
 
 ///|
 /// Rebalances `self.children[idx]` if it has fewer than `MIN_KEYS` keys by
-/// borrowing from a sibling or merging with a sibling.
+/// borrowing from an adjacent sibling or merging with a sibling.
 fn[K, V] Node::fix_underflow(self : Node[K, V], idx : Int32) -> Unit {
   let child = self.children[idx]
-  if child.keys.length() >= MIN_KEYS {
-    return
-  }
+  guard child.keys.length() < MIN_KEYS else { () }
   // 1) Try borrowing the last key from the left sibling.
   if idx > 0 && self.children[idx - 1].keys.length() > MIN_KEYS {
     let left = self.children[idx - 1]

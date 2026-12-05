@@ -1,7 +1,7 @@
 ///|
 test "bench_btree_insert_seq_1000" (b : @bench.T) {
   b.bench(fn() {
-    let m : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap::new()
+    let m : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap([])
     for i in 0..<1000 {
       ignore(m.set(i, i * 2))
     }
@@ -22,7 +22,7 @@ test "bench_core_sorted_map_insert_seq_1000" (b : @bench.T) {
 
 ///|
 test "bench_btree_lookup_1000" (b : @bench.T) {
-  let m : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap::new()
+  let m : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap([])
   for i in 0..<1000 {
     ignore(m.set(i, i * 2))
   }
@@ -56,7 +56,7 @@ test "bench_core_sorted_map_lookup_1000" (b : @bench.T) {
 
 ///|
 test "bench_btree_iter_1000" (b : @bench.T) {
-  let m : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap::new()
+  let m : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap([])
   for i in 0..<1000 {
     ignore(m.set(i, i * 2))
   }
@@ -86,7 +86,7 @@ test "bench_core_sorted_map_iter_1000" (b : @bench.T) {
 
 ///|
 test "bench_btree_range_200_of_1000" (b : @bench.T) {
-  let m : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap::new()
+  let m : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap([])
   for i in 0..<1000 {
     ignore(m.set(i, i * 2))
   }

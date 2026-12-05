@@ -8,8 +8,12 @@ fn next_rng(state : Ref[UInt64]) -> UInt64 {
 }
 
 ///|
-test "BTreeMap basic operations, ownership boundary, range, and equality" {
-  let empty : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap::new()
+test "BTreeMap basic operations, ownership boundary, traits, range, and equality" {
+  let def : @btree.BTreeMap[Int32, Int32] = Default::default()
+  assert_true(def.is_empty())
+  debug_inspect(def, content="<BTreeMap: {}>")
+
+  let empty : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap([])
   assert_true(empty.is_empty())
   assert_eq(empty.min(), None)
   assert_eq(empty.max(), None)
@@ -19,16 +23,27 @@ test "BTreeMap basic operations, ownership boundary, range, and equality" {
   assert_eq(empty.remove(1), None)
   assert_eq(empty.range(1, 5).iter().collect(), [])
 
-  let src = [(5, "e"), (1, "a"), (3, "c"), (2, "b"), (4, "d")]
-  let m = @btree.BTreeMap::from_array(src)
+  let src : FixedArray[(Int32, String)] = [
+    (5, "e"),
+    (1, "a"),
+    (3, "c"),
+    (2, "b"),
+    (4, "d"),
+  ]
+  let m = @btree.BTreeMap(src)
   src[0] = (999, "mutated")
   assert_eq(m.get(999), None)
   assert_eq(m.min(), Some((1, "a")))
   assert_eq(m.max(), Some((5, "e")))
   assert_eq(m.keys().collect(), [1, 2, 3, 4, 5])
   assert_eq(m.values().collect(), ["a", "b", "c", "d", "e"])
+  assert_eq(m.iter().count(), 5)
   assert_eq(m.range(2, 4).iter().collect(), [(2, "b"), (3, "c"), (4, "d")])
   assert_eq(m.range(4, 2).iter().collect(), [])
+  debug_inspect(
+    @btree.BTreeMap([(2, "b"), (1, "a")]),
+    content="<BTreeMap: { 1: \"a\", 2: \"b\" }>",
+  )
 
   let m2 = @btree.BTreeMap::from_iter(m.to_array().iter())
   assert_true(m == m2)
@@ -43,7 +58,7 @@ test "BTreeMap basic operations, ownership boundary, range, and equality" {
 ///|
 test "BTreeMap 15000-step randomized differential test against SortedMap" {
   let rng = Ref(0x3141592653589793UL)
-  let bt : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap::new()
+  let bt : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap([])
   let ref_map : @sorted_map.SortedMap[Int32, Int32] = @sorted_map.SortedMap([])
   for step in 0..<15000 {
     let op = (next_rng(rng) % 12UL).to_int()
@@ -93,7 +108,7 @@ test "BTreeMap 15000-step randomized differential test against SortedMap" {
       10 =>
         if step % 400 == 0 {
           let rem = (next_rng(rng) % 3UL).to_int()
-          bt.retain(fn(k, _) { k % 3 != rem })
+          bt.retain((k, _) => k % 3 != rem)
           let del : Array[Int32] = []
           for k, _ in ref_map {
             if k % 3 == rem {
@@ -119,18 +134,23 @@ test "BTreeMap 15000-step randomized differential test against SortedMap" {
 }
 
 ///|
-test "BTreeSet operations, ownership, and set algebra" {
-  let empty : @btree.BTreeSet[Int32] = @btree.BTreeSet::new()
+test "BTreeSet operations, ownership, traits, and set algebra" {
+  let def : @btree.BTreeSet[Int32] = Default::default()
+  assert_true(def.is_empty())
+  debug_inspect(def, content="<BTreeSet: []>")
+
+  let empty : @btree.BTreeSet[Int32] = @btree.BTreeSet([])
   assert_true(empty.is_empty())
   assert_eq(empty.min(), None)
   assert_eq(empty.max(), None)
   assert_eq(empty.pop_min(), None)
   assert_eq(empty.pop_max(), None)
 
-  let src = [4, 2, 1, 3, 2]
-  let s1 = @btree.BTreeSet::from_array(src)
+  let src : FixedArray[Int32] = [4, 2, 1, 3, 2]
+  let s1 = @btree.BTreeSet(src)
   src[0] = 999
   assert_eq(s1.to_array(), [1, 2, 3, 4])
+  debug_inspect(s1, content="<BTreeSet: [1, 2, 3, 4]>")
   assert_false(s1.insert(2))
   assert_true(s1.insert(5))
   assert_true(s1.remove(5))
@@ -150,9 +170,9 @@ test "BTreeSet operations, ownership, and set algebra" {
   assert_false(s1.union(s2).is_subset(s1))
   assert_false(s1.is_subset(s2))
   assert_false(s1.is_disjoint(s2))
-  assert_true(s1.is_disjoint(@btree.BTreeSet::from_array([9, 10])))
-  s2.retain(fn(x) { x >= 4 })
-  assert_true(s2 == @btree.BTreeSet::from_array([4, 5]))
+  assert_true(s1.is_disjoint(@btree.BTreeSet([9, 10])))
+  s2.retain(x => x >= 4)
+  assert_true(s2 == @btree.BTreeSet([4, 5]))
   s2.clear()
   assert_true(s2.is_empty())
 }

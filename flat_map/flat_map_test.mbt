@@ -8,8 +8,12 @@ fn next_rng(state : Ref[UInt64]) -> UInt64 {
 }
 
 ///|
-test "FlatHashMap basic operations, ownership boundary, and iterators" {
-  let empty : @flat_map.FlatHashMap[Int32, Int32] = @flat_map.FlatHashMap::new()
+test "FlatHashMap basic operations, ownership boundary, traits, and iterators" {
+  let def : @flat_map.FlatHashMap[Int32, Int32] = Default::default()
+  assert_true(def.is_empty())
+  debug_inspect(def, content="<FlatHashMap: {}>")
+
+  let empty : @flat_map.FlatHashMap[Int32, Int32] = @flat_map.FlatHashMap([])
   assert_true(empty.is_empty())
   assert_eq(empty.capacity(), 0)
   assert_false(empty.contains(1))
@@ -19,18 +23,21 @@ test "FlatHashMap basic operations, ownership boundary, and iterators" {
   empty.reserve(0)
   empty.shrink_to_fit()
 
-  let pairs = [(1, "a"), (2, "b"), (3, "c")]
-  let m = @flat_map.FlatHashMap::from_array(pairs)
+  let pairs : FixedArray[(Int32, String)] = [(1, "a"), (2, "b"), (3, "c")]
+  let m = @flat_map.FlatHashMap(pairs)
   pairs[0] = (99, "mutated")
   assert_eq(m.get(1), Some("a"))
   assert_eq(m.get(99), None)
   assert_true(m.contains(2))
   assert_false(m.insert_if_absent(2, "z"))
   assert_true(m.insert_if_absent(4, "d"))
-  assert_eq(m.get_or_init(4, fn() { "unused" }), "d")
-  assert_eq(m.get_or_init(5, fn() { "e" }), "e")
+  assert_eq(m.get_or_init(4, () => "unused"), "d")
+  assert_eq(m.get_or_init(5, () => "e"), "e")
   assert_eq(m.set(5, "E"), Some("e"))
   assert_eq(m.length(), 5)
+
+  let single = @flat_map.FlatHashMap([(7, "seven")])
+  debug_inspect(single, content="<FlatHashMap: { 7: \"seven\" }>")
 
   let from_it = @flat_map.FlatHashMap::from_iter(m.to_array().iter())
   assert_true(m == from_it)
@@ -39,9 +46,10 @@ test "FlatHashMap basic operations, ownership boundary, and iterators" {
   ignore(from_it.remove(5))
   assert_false(m == from_it)
 
+  assert_eq(m.iter().count(), 5)
   assert_eq(m.keys().count(), 5)
   assert_eq(m.values().count(), 5)
-  m.retain(fn(k, _) { k <= 2 })
+  m.retain((k, _) => k <= 2)
   assert_eq(m.length(), 2)
   m.reserve(100)
   assert_true(m.capacity() >= 128)
@@ -56,7 +64,7 @@ test "FlatHashMap basic operations, ownership boundary, and iterators" {
 ///|
 test "FlatHashMap 15000-step randomized differential test against Map" {
   let rng = Ref(0xCAFE0123456789ABUL)
-  let fm : @flat_map.FlatHashMap[Int32, Int32] = @flat_map.FlatHashMap::new()
+  let fm : @flat_map.FlatHashMap[Int32, Int32] = @flat_map.FlatHashMap([])
   let ref_map : Map[Int32, Int32] = Map([])
   for step in 0..<15000 {
     let op = (next_rng(rng) % 12UL).to_int()
@@ -82,7 +90,7 @@ test "FlatHashMap 15000-step randomized differential test against Map" {
             step + 1
           }
         }
-        assert_eq(fm.get_or_init(key, fn() { step + 1 }), exp)
+        assert_eq(fm.get_or_init(key, () => step + 1), exp)
       }
       6 | 7 | 8 => {
         let prev_ref = ref_map.get(key)
@@ -96,7 +104,7 @@ test "FlatHashMap 15000-step randomized differential test against Map" {
       10 =>
         if step % 300 == 0 {
           let mod_keep = (next_rng(rng) % 3UL).to_int()
-          fm.retain(fn(k, _) { k % 3 != mod_keep })
+          fm.retain((k, _) => k % 3 != mod_keep)
           let to_del : Array[Int32] = []
           for k, _ in ref_map {
             if k % 3 == mod_keep {
@@ -128,9 +136,13 @@ test "FlatHashMap 15000-step randomized differential test against Map" {
 }
 
 ///|
-test "FlatHashSet operations and differential test" {
-  let src = [1, 2, 3, 2]
-  let s1 = @flat_map.FlatHashSet::from_array(src)
+test "FlatHashSet operations, traits, and differential test" {
+  let def : @flat_map.FlatHashSet[Int32] = Default::default()
+  assert_true(def.is_empty())
+  debug_inspect(def, content="<FlatHashSet: []>")
+
+  let src : FixedArray[Int32] = [1, 2, 3, 2]
+  let s1 = @flat_map.FlatHashSet(src)
   src[0] = 99
   assert_eq(s1.length(), 3)
   assert_false(s1.contains(99))
@@ -141,6 +153,9 @@ test "FlatHashSet operations and differential test" {
   assert_false(s1.remove(4))
   s1.reserve(32)
   assert_true(s1.capacity() >= 32)
+
+  let single = @flat_map.FlatHashSet([42])
+  debug_inspect(single, content="<FlatHashSet: [42]>")
 
   let s2 = @flat_map.FlatHashSet::from_iter([2, 3, 4, 5].iter())
   let u = s1.union(s2)
@@ -153,18 +168,23 @@ test "FlatHashSet operations and differential test" {
   assert_false(s1.is_subset(s2))
   assert_false(s1.is_disjoint(s2))
   assert_false(s2.is_disjoint(s1))
-  let s3 = @flat_map.FlatHashSet::from_array([10, 20])
+  let s3 = @flat_map.FlatHashSet([10, 20])
   assert_true(s1.is_disjoint(s3))
   assert_true(s3.is_disjoint(s1))
-  s2.retain(fn(x) { x <= 3 })
-  assert_true(s2 == @flat_map.FlatHashSet::from_array([2, 3]))
+  s2.retain(x => x <= 3)
+  assert_true(s2 == @flat_map.FlatHashSet([2, 3]))
   s2.clear()
   assert_true(s2.is_empty())
 }
 
 ///|
-test "SortedFlatMap operations, ownership, and 4000-step differential test" {
-  let empty : @flat_map.SortedFlatMap[Int32, Int32] = @flat_map.SortedFlatMap::new(
+test "SortedFlatMap operations, ownership, traits, and 4000-step differential test" {
+  let def : @flat_map.SortedFlatMap[Int32, Int32] = Default::default()
+  assert_true(def.is_empty())
+  debug_inspect(def, content="<SortedFlatMap: {}>")
+
+  let empty : @flat_map.SortedFlatMap[Int32, Int32] = @flat_map.SortedFlatMap(
+    [],
     capacity=-1,
   )
   assert_true(empty.is_empty())
@@ -173,7 +193,13 @@ test "SortedFlatMap operations, ownership, and 4000-step differential test" {
   assert_eq(empty.get(1), None)
   assert_eq(empty.remove(1), None)
 
-  let sorted_src = [(1, 10), (2, 20), (2, 22), (5, 50), (3, 30)]
+  let sorted_src : FixedArray[(Int32, Int32)] = [
+    (1, 10),
+    (2, 20),
+    (2, 22),
+    (5, 50),
+    (3, 30),
+  ]
   let sm = @flat_map.SortedFlatMap::from_sorted_array(sorted_src)
   sorted_src[0] = (999, 999)
   assert_eq(sm.to_array(), [(1, 10), (2, 22), (3, 30), (5, 50)])
@@ -186,16 +212,18 @@ test "SortedFlatMap operations, ownership, and 4000-step differential test" {
     ranged.push((k, v))
   }
   assert_eq(ranged, [(2, 22), (3, 30)])
+  assert_eq(sm.range(5, 1).iter().collect(), [])
+  assert_eq(sm.iter().count(), 4)
   assert_eq(sm.keys().collect(), [1, 2, 3, 5])
   assert_eq(sm.values().collect(), [10, 22, 30, 50])
-  let sm2 = @flat_map.SortedFlatMap::from_array(sm.to_array())
+  let sm2 = @flat_map.SortedFlatMap(sm.to_array(), capacity=10)
   assert_true(sm == sm2)
   sm2.clear()
   assert_true(sm2.is_empty())
 
-  // Differential test against Map[Int, Int].
+  // Differential test against Map[Int32, Int32].
   let rng = Ref(0xFEDCBA9876543210UL)
-  let flat : @flat_map.SortedFlatMap[Int32, Int32] = @flat_map.SortedFlatMap::new()
+  let flat : @flat_map.SortedFlatMap[Int32, Int32] = @flat_map.SortedFlatMap([])
   let ref_map : Map[Int32, Int32] = Map([])
   for step in 0..<4000 {
     let op = (next_rng(rng) % 6UL).to_int()

@@ -1,7 +1,8 @@
 ///|
 test "bench_flat_hash_map_insert_1000" (b : @bench.T) {
   b.bench(fn() {
-    let m : @flat_map.FlatHashMap[Int32, Int32] = @flat_map.FlatHashMap::new(
+    let m : @flat_map.FlatHashMap[Int32, Int32] = @flat_map.FlatHashMap(
+      [],
       capacity=1000,
     )
     for i in 0..<1000 {
@@ -24,7 +25,8 @@ test "bench_core_hashmap_insert_1000" (b : @bench.T) {
 
 ///|
 test "bench_flat_hash_map_hit_1000" (b : @bench.T) {
-  let m : @flat_map.FlatHashMap[Int32, Int32] = @flat_map.FlatHashMap::new(
+  let m : @flat_map.FlatHashMap[Int32, Int32] = @flat_map.FlatHashMap(
+    [],
     capacity=1000,
   )
   for i in 0..<1000 {
@@ -60,7 +62,8 @@ test "bench_core_hashmap_hit_1000" (b : @bench.T) {
 
 ///|
 test "bench_flat_hash_map_miss_1000" (b : @bench.T) {
-  let m : @flat_map.FlatHashMap[Int32, Int32] = @flat_map.FlatHashMap::new(
+  let m : @flat_map.FlatHashMap[Int32, Int32] = @flat_map.FlatHashMap(
+    [],
     capacity=1000,
   )
   for i in 0..<1000 {

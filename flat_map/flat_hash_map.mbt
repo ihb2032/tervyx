@@ -1,3 +1,5 @@
+// ── SwissTable Constants & Hashing Helpers ────────────────────────────
+
 ///|
 const GROUP_WIDTH : Int32 = 16
 
@@ -15,15 +17,13 @@ fn max_load_for(cap : Int32) -> Int32 {
 
 ///|
 fn next_pow2_cap(min_entries : Int32) -> Int32 {
-  if min_entries <= 0 {
-    return 0
-  }
+  guard min_entries > 0 else { 0 }
   // Smallest power-of-two capacity >= 16 whose 7/8 load accommodates min_entries.
-  let mut cap = 16
-  while max_load_for(cap) < min_entries {
-    cap = cap << 1
+  for cap = 16; max_load_for(cap) < min_entries; {
+    continue cap << 1
+  } nobreak {
+    cap
   }
-  cap
 }
 
 ///|
@@ -46,6 +46,8 @@ fn h1_index(h : UInt32, mask : Int32) -> Int32 {
   (h >> 7).reinterpret_as_int() & mask
 }
 
+// ── Types & Construction ──────────────────────────────────────────────
+
 ///|
 /// High-performance open-addressed SwissTable hash map using 16-byte control
 /// metadata probing (`V128` SIMD on `wasm`/`native`, tight scalar on
@@ -53,6 +55,16 @@ fn h1_index(h : UInt32, mask : Int32) -> Int32 {
 ///
 /// Inspired by Google Abseil `flat_hash_map`, Meta Folly `F14`, and Rust
 /// `hashbrown::HashMap`.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let m = @flat_map.FlatHashMap([(1, "a"), (2, "b")])
+///   debug_inspect(m.get(1), content="Some(\"a\")")
+///   assert_eq(m.set(2, "B"), Some("b"))
+///   assert_eq(m.length(), 2)
+/// }
+/// ```
 pub struct FlatHashMap[K, V] {
   priv mut ctrl : FixedArray[Byte]
   priv mut keys_buf : FixedArray[K?]
@@ -63,9 +75,7 @@ pub struct FlatHashMap[K, V] {
 }
 
 ///|
-/// Creates an empty `FlatHashMap`, optionally pre-allocating capacity for at
-/// least `capacity` entries without reallocating.
-pub fn[K, V] FlatHashMap::new(capacity~ : Int32 = 0) -> FlatHashMap[K, V] {
+fn[K, V] FlatHashMap::empty(capacity~ : Int32 = 0) -> FlatHashMap[K, V] {
   let cap = next_pow2_cap(capacity)
   if cap == 0 {
     FlatHashMap::{
@@ -89,14 +99,22 @@ pub fn[K, V] FlatHashMap::new(capacity~ : Int32 = 0) -> FlatHashMap[K, V] {
 }
 
 ///|
-/// Creates a `FlatHashMap` from an array of `(key, value)` pairs.
-/// Never retains a reference to the caller's array.
-pub fn[K : Hash + Eq, V] FlatHashMap::from_array(
-  entries : Array[(K, V)],
+/// Creates a `FlatHashMap` populated from `entries`, optionally pre-allocating
+/// bucket capacity for at least `capacity` entries without reallocating.
+///
+/// Duplicate keys keep the last value in input order.
+#alias(from_array)
+pub fn[K : Hash + Eq, V] FlatHashMap::FlatHashMap(
+  entries : ArrayView[(K, V)],
+  capacity~ : Int32 = 0,
 ) -> FlatHashMap[K, V] {
-  let copied = entries.copy()
-  let map = FlatHashMap::new(capacity=copied.length())
-  for pair in copied {
+  let target = if entries.length() > capacity {
+    entries.length()
+  } else {
+    capacity
+  }
+  let map : FlatHashMap[K, V] = FlatHashMap::empty(capacity=target)
+  for pair in entries {
     let (k, v) = pair
     ignore(map.set(k, v))
   }
@@ -108,7 +126,7 @@ pub fn[K : Hash + Eq, V] FlatHashMap::from_array(
 pub fn[K : Hash + Eq, V] FlatHashMap::from_iter(
   iter : Iter[(K, V)],
 ) -> FlatHashMap[K, V] {
-  let map = FlatHashMap::new()
+  let map : FlatHashMap[K, V] = FlatHashMap::empty()
   for pair in iter {
     let (k, v) = pair
     ignore(map.set(k, v))
@@ -116,8 +134,10 @@ pub fn[K : Hash + Eq, V] FlatHashMap::from_iter(
   map
 }
 
+// ── Inspection & Capacity ─────────────────────────────────────────────
+
 ///|
-/// Returns the number of entries stored in this map.
+/// Returns the number of entries stored in this map in `O(1)` time.
 pub fn[K, V] FlatHashMap::length(self : FlatHashMap[K, V]) -> Int32 {
   self.len
 }
@@ -129,10 +149,12 @@ pub fn[K, V] FlatHashMap::is_empty(self : FlatHashMap[K, V]) -> Bool {
 }
 
 ///|
-/// Returns the number of allocated bucket slots (0 or a power of two >= 16).
+/// Returns the number of allocated bucket slots (`0` or a power of two `>= 16`).
 pub fn[K, V] FlatHashMap::capacity(self : FlatHashMap[K, V]) -> Int32 {
   self.cap
 }
+
+// ── Internal SwissTable Probing & Rehashing ───────────────────────────
 
 ///|
 fn[K, V] FlatHashMap::set_ctrl(
@@ -152,14 +174,10 @@ fn[K : Eq, V] FlatHashMap::find_slot(
   key : K,
   h : UInt32,
 ) -> Int32 {
-  if self.len == 0 {
-    return -1
-  }
+  guard self.len > 0 else { -1 }
   let mask = self.cap - 1
   let tag = h2_tag(h)
-  let mut pos = h1_index(h, mask)
-  let mut stride = 0
-  while true {
+  for pos = h1_index(h, mask), stride = 0 {
     let mut matches = probe_match_tag(self.ctrl, pos, tag)
     while matches != 0U {
       let lane = matches.ctz()
@@ -172,10 +190,9 @@ fn[K : Eq, V] FlatHashMap::find_slot(
     if probe_match_empty(self.ctrl, pos) != 0U {
       return -1
     }
-    stride += GROUP_WIDTH
-    pos = (pos + stride) & mask
+    let next_stride = stride + GROUP_WIDTH
+    continue (pos + next_stride) & mask, next_stride
   }
-  -1
 }
 
 ///|
@@ -184,17 +201,14 @@ fn[K, V] FlatHashMap::find_insert_slot(
   h : UInt32,
 ) -> Int32 {
   let mask = self.cap - 1
-  let mut pos = h1_index(h, mask)
-  let mut stride = 0
-  while true {
+  for pos = h1_index(h, mask), stride = 0 {
     let avail = probe_match_empty_or_deleted(self.ctrl, pos)
     if avail != 0U {
       return (pos + avail.ctz()) & mask
     }
-    stride += GROUP_WIDTH
-    pos = (pos + stride) & mask
+    let next_stride = stride + GROUP_WIDTH
+    continue (pos + next_stride) & mask, next_stride
   }
-  0
 }
 
 ///|
@@ -240,15 +254,34 @@ fn[K : Hash, V] FlatHashMap::ensure_space_for_insert(
 }
 
 ///|
+fn[K, V] FlatHashMap::erase_slot(self : FlatHashMap[K, V], idx : Int32) -> Unit {
+  let mask = self.cap - 1
+  let before = probe_match_empty(self.ctrl, (idx - GROUP_WIDTH) & mask)
+  let after = probe_match_empty(self.ctrl, idx)
+  // Abseil was_never_full optimization: write EMPTY directly if every 16-byte
+  // probe window covering `idx` already contains an EMPTY byte.
+  let can_set_empty = before != 0U &&
+    after != 0U &&
+    before.clz() - 16 + after.ctz() < GROUP_WIDTH
+  if can_set_empty {
+    self.set_ctrl(idx, CTRL_EMPTY)
+    self.growth_left += 1
+  } else {
+    self.set_ctrl(idx, CTRL_DELETED)
+  }
+  self.keys_buf.unsafe_set(idx, None)
+  self.vals_buf.unsafe_set(idx, None)
+  self.len -= 1
+}
+
+///|
 /// Ensures the table can hold at least `additional` more entries without
 /// reallocating.
 pub fn[K : Hash, V] FlatHashMap::reserve(
   self : FlatHashMap[K, V],
   additional : Int32,
 ) -> Unit {
-  if additional <= 0 {
-    return
-  }
+  guard additional > 0 else { () }
   let required = self.len + additional
   let target_cap = next_pow2_cap(required)
   if target_cap > self.cap {
@@ -260,17 +293,16 @@ pub fn[K : Hash, V] FlatHashMap::reserve(
 
 ///|
 /// Shrinks backing storage to the smallest power-of-two capacity that fits
-/// current entries (or 0 if empty).
+/// current entries (or `0` if empty).
 pub fn[K : Hash, V] FlatHashMap::shrink_to_fit(
   self : FlatHashMap[K, V],
 ) -> Unit {
-  if self.len == 0 {
+  guard self.len > 0 else {
     self.ctrl = FixedArray::make(0, CTRL_EMPTY)
     self.keys_buf = FixedArray::make(0, None)
     self.vals_buf = FixedArray::make(0, None)
     self.cap = 0
     self.growth_left = 0
-    return
   }
   let target_cap = next_pow2_cap(self.len)
   if target_cap < self.cap {
@@ -278,27 +310,26 @@ pub fn[K : Hash, V] FlatHashMap::shrink_to_fit(
   }
 }
 
+// ── Lookup & Mutation ─────────────────────────────────────────────────
+
 ///|
-/// Returns `true` if `key` exists in this map.
+/// Returns `true` if `key` exists in this map in expected `O(1)` time.
 pub fn[K : Hash + Eq, V] FlatHashMap::contains(
   self : FlatHashMap[K, V],
   key : K,
 ) -> Bool {
-  if self.len == 0 {
-    return false
-  }
+  guard self.len > 0 else { false }
   self.find_slot(key, hash_key(key)) >= 0
 }
 
 ///|
-/// Returns the value associated with `key`, or `None` if absent.
+/// Returns the value associated with `key` in expected `O(1)` time, or `None`
+/// if absent.
 pub fn[K : Hash + Eq, V] FlatHashMap::get(
   self : FlatHashMap[K, V],
   key : K,
 ) -> V? {
-  if self.len == 0 {
-    return None
-  }
+  guard self.len > 0 else { None }
   let idx = self.find_slot(key, hash_key(key))
   if idx >= 0 {
     self.vals_buf.unsafe_get(idx)
@@ -308,8 +339,8 @@ pub fn[K : Hash + Eq, V] FlatHashMap::get(
 }
 
 ///|
-/// Inserts or updates `key` with `value`, returning the previous value if
-/// `key` was already present.
+/// Inserts or updates `key` with `value` in amortized `O(1)` time, returning
+/// the previous value if `key` was already present.
 pub fn[K : Hash + Eq, V] FlatHashMap::set(
   self : FlatHashMap[K, V],
   key : K,
@@ -343,9 +374,7 @@ pub fn[K : Hash + Eq, V] FlatHashMap::insert_if_absent(
   value : V,
 ) -> Bool {
   let h = hash_key(key)
-  if self.find_slot(key, h) >= 0 {
-    return false
-  }
+  guard self.find_slot(key, h) < 0 else { false }
   self.ensure_space_for_insert()
   let idx = self.find_insert_slot(h)
   if self.ctrl.unsafe_get(idx) == CTRL_EMPTY {
@@ -359,7 +388,8 @@ pub fn[K : Hash + Eq, V] FlatHashMap::insert_if_absent(
 }
 
 ///|
-/// Returns the existing value for `key`, or computes and inserts `init()` if absent.
+/// Returns the existing value for `key`, or computes and inserts `init()` if
+/// absent.
 pub fn[K : Hash + Eq, V] FlatHashMap::get_or_init(
   self : FlatHashMap[K, V],
   key : K,
@@ -384,50 +414,24 @@ pub fn[K : Hash + Eq, V] FlatHashMap::get_or_init(
 }
 
 ///|
-fn[K, V] FlatHashMap::erase_slot(self : FlatHashMap[K, V], idx : Int32) -> Unit {
-  let mask = self.cap - 1
-  let before = probe_match_empty(self.ctrl, (idx - GROUP_WIDTH) & mask)
-  let after = probe_match_empty(self.ctrl, idx)
-  // Abseil was_never_full optimization: write EMPTY directly if every 16-byte
-  // probe window covering `idx` already contains an EMPTY byte.
-  let can_set_empty = before != 0U &&
-    after != 0U &&
-    before.clz() - 16 + after.ctz() < GROUP_WIDTH
-  if can_set_empty {
-    self.set_ctrl(idx, CTRL_EMPTY)
-    self.growth_left += 1
-  } else {
-    self.set_ctrl(idx, CTRL_DELETED)
-  }
-  self.keys_buf.unsafe_set(idx, None)
-  self.vals_buf.unsafe_set(idx, None)
-  self.len -= 1
-}
-
-///|
-/// Removes `key` from the map and returns its value, or `None` if absent.
+/// Removes `key` from the map in expected `O(1)` time and returns its value, or
+/// `None` if absent.
 pub fn[K : Hash + Eq, V] FlatHashMap::remove(
   self : FlatHashMap[K, V],
   key : K,
 ) -> V? {
-  if self.len == 0 {
-    return None
-  }
+  guard self.len > 0 else { None }
   let idx = self.find_slot(key, hash_key(key))
-  if idx < 0 {
-    return None
-  }
+  guard idx >= 0 else { None }
   let prev = self.vals_buf.unsafe_get(idx)
   self.erase_slot(idx)
   prev
 }
 
 ///|
-/// Removes all entries while retaining allocated capacity.
+/// Removes all entries in `O(capacity)` time while retaining allocated buckets.
 pub fn[K, V] FlatHashMap::clear(self : FlatHashMap[K, V]) -> Unit {
-  if self.cap == 0 {
-    return
-  }
+  guard self.cap > 0 else { () }
   self.ctrl.fill(CTRL_EMPTY)
   self.keys_buf.fill(None)
   self.vals_buf.fill(None)
@@ -452,12 +456,14 @@ pub fn[K, V] FlatHashMap::retain(
   }
 }
 
+// ── Iteration & Conversion ────────────────────────────────────────────
+
 ///|
 /// Iterates over all `(key, value)` pairs in bucket order.
-pub fn[K, V] FlatHashMap::iter2(self : FlatHashMap[K, V]) -> Iter2[K, V] {
+pub fn[K, V] FlatHashMap::iter(self : FlatHashMap[K, V]) -> Iter[(K, V)] {
   let mut i = 0
-  Iter2(
-    Iter(fn() {
+  Iter(
+    fn() {
       while i < self.cap {
         let cur = i
         i += 1
@@ -468,40 +474,54 @@ pub fn[K, V] FlatHashMap::iter2(self : FlatHashMap[K, V]) -> Iter2[K, V] {
         }
       }
       None
-    }),
+    },
+    size_hint=self.len,
   )
+}
+
+///|
+/// Iterates over all `(key, value)` pairs as a two-element iterator in bucket
+/// order.
+pub fn[K, V] FlatHashMap::iter2(self : FlatHashMap[K, V]) -> Iter2[K, V] {
+  Iter2(self.iter())
 }
 
 ///|
 /// Iterates over all keys in bucket order.
 pub fn[K, V] FlatHashMap::keys(self : FlatHashMap[K, V]) -> Iter[K] {
   let mut i = 0
-  Iter(fn() {
-    while i < self.cap {
-      let cur = i
-      i += 1
-      if (self.ctrl.unsafe_get(cur).to_int() & 0x80) == 0 {
-        return self.keys_buf.unsafe_get(cur)
+  Iter(
+    fn() {
+      while i < self.cap {
+        let cur = i
+        i += 1
+        if (self.ctrl.unsafe_get(cur).to_int() & 0x80) == 0 {
+          return self.keys_buf.unsafe_get(cur)
+        }
       }
-    }
-    None
-  })
+      None
+    },
+    size_hint=self.len,
+  )
 }
 
 ///|
 /// Iterates over all values in bucket order.
 pub fn[K, V] FlatHashMap::values(self : FlatHashMap[K, V]) -> Iter[V] {
   let mut i = 0
-  Iter(fn() {
-    while i < self.cap {
-      let cur = i
-      i += 1
-      if (self.ctrl.unsafe_get(cur).to_int() & 0x80) == 0 {
-        return self.vals_buf.unsafe_get(cur)
+  Iter(
+    fn() {
+      while i < self.cap {
+        let cur = i
+        i += 1
+        if (self.ctrl.unsafe_get(cur).to_int() & 0x80) == 0 {
+          return self.vals_buf.unsafe_get(cur)
+        }
       }
-    }
-    None
-  })
+      None
+    },
+    size_hint=self.len,
+  )
 }
 
 ///|
@@ -514,18 +534,31 @@ pub fn[K, V] FlatHashMap::to_array(self : FlatHashMap[K, V]) -> Array[(K, V)] {
   out
 }
 
+// ── Trait Implementations ─────────────────────────────────────────────
+
+///|
+pub impl[K, V] Default for FlatHashMap[K, V] with fn default() {
+  FlatHashMap::empty()
+}
+
 ///|
 pub impl[K : Hash + Eq, V : Eq] Eq for FlatHashMap[K, V] with fn equal(
   self,
   other,
 ) {
-  if self.len != other.len {
-    return false
-  }
+  guard self.len == other.len else { false }
   for k, v in self.iter2() {
-    if other.get(k) != Some(v) {
-      return false
-    }
+    guard other.get(k) == Some(v) else { return false }
   }
   true
+}
+
+///|
+pub impl[K : @debug.Debug, V : @debug.Debug] @debug.Debug for FlatHashMap[K, V] with fn to_repr(
+  self,
+) {
+  @debug.Repr::opaque_(
+    "FlatHashMap",
+    @debug.Repr::map([ for k, v in self.iter2() => (Repr(k), Repr(v)) ]),
+  )
 }
