@@ -1,0 +1,39 @@
+# The scheduled updates bot: probe the two pinned version surfaces this
+# repository carries and, for each pin the world has moved past, open a
+# focused PR from the github-actions identity.
+#
+# Cadence: Monday 03:00 UTC, and on demand via workflow_dispatch.
+
+name: updates
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  workflows: write
+
+concurrency:
+  group: updates
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install MoonBit (latest)
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Probe pins and open update PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh .github/scripts/open_update_prs.sh .

@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege: this workflow only checks out the repo and runs the
+# toolchain — it never writes back, cuts a release, or touches PRs/issues.
+# Pinning the GITHUB_TOKEN to read-only means a compromised step or a tampered
+# dependency cannot push commits or otherwise mutate repository state.
+permissions:
+  contents: read
+
+# Pin the MoonBit toolchain so CI matches the version this project is built
+# and gated against locally. The official install scripts
+# (cli.moonbitlang.com) read MOONBIT_INSTALL_VERSION and URL-encode the `+`
+# themselves. To adopt a newer toolchain, bump this to a version published under
+# https://cli.moonbitlang.com/binaries/<version>/ and re-run the full local
+# gate (moon check --deny-warn && moon fmt --check && moon info && moon test)
+# first.
+env:
+  MOONBIT_INSTALL_VERSION: "1.0.0-rc1+3c0520448"
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    # The whole gate in one job: install + check + fmt + info + the guard
+    # suite + tests on every backend + coverage + benchmarks.
+    timeout-minutes: 60
+    strategy:
+      # Don't cancel the other OSes when one fails — we want the full
+      # cross-platform picture on every run.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - name: Checkout
+        # Pinned to a full commit SHA rather than a movable tag.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install MoonBit (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Install MoonBit (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          irm https://cli.moonbitlang.com/install/powershell.ps1 | iex
+          "$env:USERPROFILE\.moon\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Show versions
+        run: moon version --all
+
+      - name: Update package index
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if moon update; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              delay=$((attempt * 15))
+              echo "moon update failed (attempt $attempt/3); retrying in ${delay}s" >&2
+              sleep "$delay"
+            fi
+          done
+          echo "moon update failed three times; treating it as an outage" >&2
+          exit 1
+
+      # ---------------------------------------------------------------------
+      # Hard-requirement gate:
+      #   (1/4) moon check --deny-warn
+      #   (2/4) moon fmt --check
+      #   (3/4) moon info (no tracked or untracked interface drift)
+      #   (4/4) moon test (+ all backends + 100% coverage + bench execution)
+      # ---------------------------------------------------------------------
+
+      - name: (1/4) moon check (deny warnings)
+        run: moon check --deny-warn
+
+      - name: (2/4) moon fmt (formatting check)
+        if: runner.os == 'Linux'
+        run: moon fmt --check
+
+      - name: (3/4) moon info (interface drift check)
+        if: runner.os == 'Linux'
+        run: |
+          moon info
+          git add -N .
+          git diff --exit-code
+
+      - name: Guard public Array copy boundaries
+        if: runner.os == 'Linux'
+        run: |
+          python -B .github/scripts/check_array_copy_boundaries_test.py
+          python -B .github/scripts/check_array_copy_boundaries.py
+
+      - name: Guard public enum surface and comment references
+        if: runner.os == 'Linux'
+        run: |
+          sh .github/scripts/check_enum_surface.sh
+          sh .github/scripts/check_comment_references.sh
+
+      # Advisory, never a failure: absolute claims in prose this branch adds.
+      - name: Review absolute wording in added prose
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=1 origin "$PR_BASE_SHA" || true
+          sh .github/scripts/review_absolute_wording.sh "$PR_BASE_SHA"
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+
+      - name: (4/4) moon test (default target)
+        run: moon test
+
+      - name: Run tests (all backends)
+        if: runner.os == 'Linux'
+        run: moon test --target all
+
+      - name: Coverage (line coverage must be complete)
+        if: runner.os == 'Linux'
+        run: |
+          moon coverage analyze | tee coverage-analyze.txt
+          grep -q "All source files are fully covered" coverage-analyze.txt
+
+      # Benchmarks are not a performance gate — timings are machine-dependent,
+      # so there is no pass/fail threshold. Executing them here keeps every
+      # benchmark runnable and catches runtime regressions.
+      - name: Run benchmarks (execution check, not a perf gate)
+        if: runner.os == 'Linux'
+        run: moon bench
