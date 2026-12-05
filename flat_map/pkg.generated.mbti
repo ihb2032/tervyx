@@ -1,6 +1,10 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "ihb2032/tervyx/flat_map"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
 
 // Errors
@@ -9,19 +13,20 @@ package "ihb2032/tervyx/flat_map"
 pub struct FlatHashMap[K, V] {
   // private fields
 }
+#alias(from_array)
+pub fn[K : Hash + Eq, V] FlatHashMap::FlatHashMap(ArrayView[(K, V)], capacity? : Int32) -> Self[K, V]
 pub fn[K, V] FlatHashMap::capacity(Self[K, V]) -> Int32
 pub fn[K, V] FlatHashMap::clear(Self[K, V]) -> Unit
 pub fn[K : Hash + Eq, V] FlatHashMap::contains(Self[K, V], K) -> Bool
-pub fn[K : Hash + Eq, V] FlatHashMap::from_array(Array[(K, V)]) -> Self[K, V]
 pub fn[K : Hash + Eq, V] FlatHashMap::from_iter(Iter[(K, V)]) -> Self[K, V]
 pub fn[K : Hash + Eq, V] FlatHashMap::get(Self[K, V], K) -> V?
 pub fn[K : Hash + Eq, V] FlatHashMap::get_or_init(Self[K, V], K, () -> V raise?) -> V raise?
 pub fn[K : Hash + Eq, V] FlatHashMap::insert_if_absent(Self[K, V], K, V) -> Bool
 pub fn[K, V] FlatHashMap::is_empty(Self[K, V]) -> Bool
+pub fn[K, V] FlatHashMap::iter(Self[K, V]) -> Iter[(K, V)]
 pub fn[K, V] FlatHashMap::iter2(Self[K, V]) -> Iter2[K, V]
 pub fn[K, V] FlatHashMap::keys(Self[K, V]) -> Iter[K]
 pub fn[K, V] FlatHashMap::length(Self[K, V]) -> Int32
-pub fn[K, V] FlatHashMap::new(capacity? : Int32) -> Self[K, V]
 pub fn[K : Hash + Eq, V] FlatHashMap::remove(Self[K, V], K) -> V?
 pub fn[K : Hash, V] FlatHashMap::reserve(Self[K, V], Int32) -> Unit
 pub fn[K, V] FlatHashMap::retain(Self[K, V], (K, V) -> Bool raise?) -> Unit raise?
@@ -29,16 +34,19 @@ pub fn[K : Hash + Eq, V] FlatHashMap::set(Self[K, V], K, V) -> V?
 pub fn[K : Hash, V] FlatHashMap::shrink_to_fit(Self[K, V]) -> Unit
 pub fn[K, V] FlatHashMap::to_array(Self[K, V]) -> Array[(K, V)]
 pub fn[K, V] FlatHashMap::values(Self[K, V]) -> Iter[V]
+pub impl[K, V] Default for FlatHashMap[K, V]
 pub impl[K : Hash + Eq, V : Eq] Eq for FlatHashMap[K, V]
+pub impl[K : @debug.Debug, V : @debug.Debug] @debug.Debug for FlatHashMap[K, V]
 
 pub struct FlatHashSet[K] {
   // private fields
 }
+#alias(from_array)
+pub fn[K : Hash + Eq] FlatHashSet::FlatHashSet(ArrayView[K], capacity? : Int32) -> Self[K]
 pub fn[K] FlatHashSet::capacity(Self[K]) -> Int32
 pub fn[K] FlatHashSet::clear(Self[K]) -> Unit
 pub fn[K : Hash + Eq] FlatHashSet::contains(Self[K], K) -> Bool
 pub fn[K : Hash + Eq] FlatHashSet::difference(Self[K], Self[K]) -> Self[K]
-pub fn[K : Hash + Eq] FlatHashSet::from_array(Array[K]) -> Self[K]
 pub fn[K : Hash + Eq] FlatHashSet::from_iter(Iter[K]) -> Self[K]
 pub fn[K : Hash + Eq] FlatHashSet::insert(Self[K], K) -> Bool
 pub fn[K : Hash + Eq] FlatHashSet::intersection(Self[K], Self[K]) -> Self[K]
@@ -47,37 +55,41 @@ pub fn[K] FlatHashSet::is_empty(Self[K]) -> Bool
 pub fn[K : Hash + Eq] FlatHashSet::is_subset(Self[K], Self[K]) -> Bool
 pub fn[K] FlatHashSet::iter(Self[K]) -> Iter[K]
 pub fn[K] FlatHashSet::length(Self[K]) -> Int32
-pub fn[K] FlatHashSet::new(capacity? : Int32) -> Self[K]
 pub fn[K : Hash + Eq] FlatHashSet::remove(Self[K], K) -> Bool
 pub fn[K : Hash] FlatHashSet::reserve(Self[K], Int32) -> Unit
 pub fn[K] FlatHashSet::retain(Self[K], (K) -> Bool raise?) -> Unit raise?
 pub fn[K] FlatHashSet::to_array(Self[K]) -> Array[K]
 pub fn[K : Hash + Eq] FlatHashSet::union(Self[K], Self[K]) -> Self[K]
+pub impl[K] Default for FlatHashSet[K]
 pub impl[K : Hash + Eq] Eq for FlatHashSet[K]
+pub impl[K : @debug.Debug] @debug.Debug for FlatHashSet[K]
 
 pub struct SortedFlatMap[K, V] {
   // private fields
 }
+#alias(from_array)
+pub fn[K : Compare, V] SortedFlatMap::SortedFlatMap(ArrayView[(K, V)], capacity? : Int32) -> Self[K, V]
 pub fn[K, V] SortedFlatMap::clear(Self[K, V]) -> Unit
 pub fn[K : Compare, V] SortedFlatMap::contains(Self[K, V], K) -> Bool
-pub fn[K : Compare, V] SortedFlatMap::from_array(Array[(K, V)]) -> Self[K, V]
-pub fn[K : Compare, V] SortedFlatMap::from_sorted_array(Array[(K, V)]) -> Self[K, V]
+pub fn[K : Compare, V] SortedFlatMap::from_sorted_array(ArrayView[(K, V)]) -> Self[K, V]
 pub fn[K : Compare, V] SortedFlatMap::get(Self[K, V], K) -> V?
 pub fn[K, V] SortedFlatMap::is_empty(Self[K, V]) -> Bool
+pub fn[K, V] SortedFlatMap::iter(Self[K, V]) -> Iter[(K, V)]
 pub fn[K, V] SortedFlatMap::iter2(Self[K, V]) -> Iter2[K, V]
 pub fn[K, V] SortedFlatMap::keys(Self[K, V]) -> Iter[K]
 pub fn[K, V] SortedFlatMap::length(Self[K, V]) -> Int32
 pub fn[K : Compare, V] SortedFlatMap::lower_bound(Self[K, V], K) -> Int32
 pub fn[K, V] SortedFlatMap::max(Self[K, V]) -> (K, V)?
 pub fn[K, V] SortedFlatMap::min(Self[K, V]) -> (K, V)?
-pub fn[K, V] SortedFlatMap::new(capacity? : Int32) -> Self[K, V]
 pub fn[K : Compare, V] SortedFlatMap::range(Self[K, V], K, K) -> Iter2[K, V]
 pub fn[K : Compare, V] SortedFlatMap::remove(Self[K, V], K) -> V?
 pub fn[K : Compare, V] SortedFlatMap::set(Self[K, V], K, V) -> V?
 pub fn[K, V] SortedFlatMap::to_array(Self[K, V]) -> Array[(K, V)]
 pub fn[K : Compare, V] SortedFlatMap::upper_bound(Self[K, V], K) -> Int32
 pub fn[K, V] SortedFlatMap::values(Self[K, V]) -> Iter[V]
+pub impl[K, V] Default for SortedFlatMap[K, V]
 pub impl[K : Eq, V : Eq] Eq for SortedFlatMap[K, V]
+pub impl[K : @debug.Debug, V : @debug.Debug] @debug.Debug for SortedFlatMap[K, V]
 
 // Type aliases
 

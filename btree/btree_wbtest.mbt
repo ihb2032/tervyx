@@ -64,7 +64,7 @@ fn[K : Compare, V] assert_btree_invariants(map : BTreeMap[K, V]) -> Unit raise {
 
 ///|
 test "wb: B-Tree structural invariants across multi-level splits, borrows, and merges" {
-  let tree : BTreeMap[Int32, Int32] = BTreeMap::new()
+  let tree : BTreeMap[Int32, Int32] = BTreeMap([])
   assert_btree_invariants(tree)
   // Ascending insert 350 keys -> builds height-3 tree (splits at leaves and internal nodes).
   for i in 0..<350 {
@@ -84,22 +84,18 @@ test "wb: B-Tree structural invariants across multi-level splits, borrows, and m
     }
   }
   // Delete from right edge -> exercises left-borrow & left-merge on internal + leaf nodes.
-  let mut k = 349
-  while k >= 180 {
+  for k in 350>..180 {
     assert_eq(tree.remove(k), Some(k * 2))
     if k % 5 == 0 {
       assert_btree_invariants(tree)
     }
-    k -= 1
   }
   assert_eq(tree.length(), 0)
   assert_btree_invariants(tree)
 
   // Descending insert 350 keys + interleaved pop_min / pop_max down to empty.
-  let mut j = 349
-  while j >= 0 {
+  for j in 350>..0 {
     assert_eq(tree.set(j, j), None)
-    j -= 1
   }
   assert_btree_invariants(tree)
   let mut lo = 0

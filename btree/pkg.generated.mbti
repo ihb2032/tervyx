@@ -1,6 +1,10 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "ihb2032/tervyx/btree"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
 
 // Errors
@@ -9,18 +13,19 @@ package "ihb2032/tervyx/btree"
 pub struct BTreeMap[K, V] {
   // private fields
 }
+#alias(from_array)
+pub fn[K : Compare, V] BTreeMap::BTreeMap(ArrayView[(K, V)]) -> Self[K, V]
 pub fn[K, V] BTreeMap::clear(Self[K, V]) -> Unit
 pub fn[K : Compare, V] BTreeMap::contains(Self[K, V], K) -> Bool
-pub fn[K : Compare, V] BTreeMap::from_array(Array[(K, V)]) -> Self[K, V]
 pub fn[K : Compare, V] BTreeMap::from_iter(Iter[(K, V)]) -> Self[K, V]
 pub fn[K : Compare, V] BTreeMap::get(Self[K, V], K) -> V?
 pub fn[K, V] BTreeMap::is_empty(Self[K, V]) -> Bool
+pub fn[K, V] BTreeMap::iter(Self[K, V]) -> Iter[(K, V)]
 pub fn[K, V] BTreeMap::iter2(Self[K, V]) -> Iter2[K, V]
 pub fn[K, V] BTreeMap::keys(Self[K, V]) -> Iter[K]
 pub fn[K, V] BTreeMap::length(Self[K, V]) -> Int32
 pub fn[K, V] BTreeMap::max(Self[K, V]) -> (K, V)?
 pub fn[K, V] BTreeMap::min(Self[K, V]) -> (K, V)?
-pub fn[K, V] BTreeMap::new() -> Self[K, V]
 pub fn[K, V] BTreeMap::pop_max(Self[K, V]) -> (K, V)?
 pub fn[K, V] BTreeMap::pop_min(Self[K, V]) -> (K, V)?
 pub fn[K : Compare, V] BTreeMap::range(Self[K, V], K, K) -> Iter2[K, V]
@@ -29,15 +34,18 @@ pub fn[K : Compare, V] BTreeMap::retain(Self[K, V], (K, V) -> Bool raise?) -> Un
 pub fn[K : Compare, V] BTreeMap::set(Self[K, V], K, V) -> V?
 pub fn[K, V] BTreeMap::to_array(Self[K, V]) -> Array[(K, V)]
 pub fn[K, V] BTreeMap::values(Self[K, V]) -> Iter[V]
+pub impl[K, V] Default for BTreeMap[K, V]
 pub impl[K : Eq, V : Eq] Eq for BTreeMap[K, V]
+pub impl[K : @debug.Debug, V : @debug.Debug] @debug.Debug for BTreeMap[K, V]
 
 pub struct BTreeSet[K] {
   // private fields
 }
+#alias(from_array)
+pub fn[K : Compare] BTreeSet::BTreeSet(ArrayView[K]) -> Self[K]
 pub fn[K] BTreeSet::clear(Self[K]) -> Unit
 pub fn[K : Compare] BTreeSet::contains(Self[K], K) -> Bool
 pub fn[K : Compare] BTreeSet::difference(Self[K], Self[K]) -> Self[K]
-pub fn[K : Compare] BTreeSet::from_array(Array[K]) -> Self[K]
 pub fn[K : Compare] BTreeSet::from_iter(Iter[K]) -> Self[K]
 pub fn[K : Compare] BTreeSet::insert(Self[K], K) -> Bool
 pub fn[K : Compare] BTreeSet::intersection(Self[K], Self[K]) -> Self[K]
@@ -48,7 +56,6 @@ pub fn[K] BTreeSet::iter(Self[K]) -> Iter[K]
 pub fn[K] BTreeSet::length(Self[K]) -> Int32
 pub fn[K] BTreeSet::max(Self[K]) -> K?
 pub fn[K] BTreeSet::min(Self[K]) -> K?
-pub fn[K] BTreeSet::new() -> Self[K]
 pub fn[K] BTreeSet::pop_max(Self[K]) -> K?
 pub fn[K] BTreeSet::pop_min(Self[K]) -> K?
 pub fn[K : Compare] BTreeSet::range(Self[K], K, K) -> Iter[K]
@@ -56,7 +63,9 @@ pub fn[K : Compare] BTreeSet::remove(Self[K], K) -> Bool
 pub fn[K : Compare] BTreeSet::retain(Self[K], (K) -> Bool raise?) -> Unit raise?
 pub fn[K] BTreeSet::to_array(Self[K]) -> Array[K]
 pub fn[K : Compare] BTreeSet::union(Self[K], Self[K]) -> Self[K]
+pub impl[K] Default for BTreeSet[K]
 pub impl[K : Eq] Eq for BTreeSet[K]
+pub impl[K : @debug.Debug] @debug.Debug for BTreeSet[K]
 
 // Type aliases
 

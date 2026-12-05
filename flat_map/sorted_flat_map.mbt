@@ -1,18 +1,28 @@
+// ── Types & Construction ──────────────────────────────────────────────
+
 ///|
 /// Sorted associative map backed by two parallel contiguous arrays (`keys` and
 /// `vals`), inspired by C++23 `std::flat_map` and `boost::container::flat_map`.
 ///
 /// Excels for read-heavy small-to-medium ordered maps where minimal memory
-/// footprint, binary-search lookup, and contiguous cache-line iteration beat
-/// pointer-based trees.
+/// footprint, `O(log n)` binary-search lookup, and contiguous cache-line
+/// iteration beat pointer-based trees.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let m = @flat_map.SortedFlatMap([(3, "c"), (1, "a"), (2, "b")])
+///   debug_inspect(m, content="<SortedFlatMap: { 1: \"a\", 2: \"b\", 3: \"c\" }>")
+///   debug_inspect(m.get(2), content="Some(\"b\")")
+/// }
+/// ```
 pub struct SortedFlatMap[K, V] {
   priv keys_arr : Array[K]
   priv vals_arr : Array[V]
 }
 
 ///|
-/// Creates an empty `SortedFlatMap` with optional initial `capacity`.
-pub fn[K, V] SortedFlatMap::new(capacity~ : Int32 = 0) -> SortedFlatMap[K, V] {
+fn[K, V] SortedFlatMap::empty(capacity~ : Int32 = 0) -> SortedFlatMap[K, V] {
   let cap = if capacity < 0 { 0 } else { capacity }
   SortedFlatMap::{
     keys_arr: Array(capacity=cap),
@@ -21,14 +31,20 @@ pub fn[K, V] SortedFlatMap::new(capacity~ : Int32 = 0) -> SortedFlatMap[K, V] {
 }
 
 ///|
-/// Builds a `SortedFlatMap` from an unsorted array of `(key, value)` pairs.
-/// Duplicate keys keep the last value in input order. Never retains caller array.
-pub fn[K : Compare, V] SortedFlatMap::from_array(
-  entries : Array[(K, V)],
+/// Builds a `SortedFlatMap` from `entries`, optionally pre-allocating space for
+/// at least `capacity` entries. Duplicate keys keep the last value in input order.
+#alias(from_array)
+pub fn[K : Compare, V] SortedFlatMap::SortedFlatMap(
+  entries : ArrayView[(K, V)],
+  capacity~ : Int32 = 0,
 ) -> SortedFlatMap[K, V] {
-  let copied = entries.copy()
-  let map = SortedFlatMap::new(capacity=copied.length())
-  for pair in copied {
+  let target = if entries.length() > capacity {
+    entries.length()
+  } else {
+    capacity
+  }
+  let map : SortedFlatMap[K, V] = SortedFlatMap::empty(capacity=target)
+  for pair in entries {
     let (k, v) = pair
     ignore(map.set(k, v))
   }
@@ -36,16 +52,16 @@ pub fn[K : Compare, V] SortedFlatMap::from_array(
 }
 
 ///|
-/// Builds a `SortedFlatMap` in O(N) from an array whose keys are already in
-/// non-decreasing order; falls back to sorting inserts if any pair is out of order.
-/// Duplicate keys keep the last value. Never retains caller array.
+/// Builds a `SortedFlatMap` in `O(n)` time from `entries` whose keys are
+/// already in non-decreasing order; falls back to sorted inserts if any pair is
+/// out of order. Duplicate keys keep the last value.
 pub fn[K : Compare, V] SortedFlatMap::from_sorted_array(
-  entries : Array[(K, V)],
+  entries : ArrayView[(K, V)],
 ) -> SortedFlatMap[K, V] {
-  let copied = entries.copy()
-  let n = copied.length()
-  let map = SortedFlatMap::new(capacity=n)
-  for pair in copied {
+  let map : SortedFlatMap[K, V] = SortedFlatMap::empty(
+    capacity=entries.length(),
+  )
+  for pair in entries {
     let (k, v) = pair
     let len = map.keys_arr.length()
     if len == 0 {
@@ -66,8 +82,10 @@ pub fn[K : Compare, V] SortedFlatMap::from_sorted_array(
   map
 }
 
+// ── Inspection & Binary Search ────────────────────────────────────────
+
 ///|
-/// Returns the number of entries in this map.
+/// Returns the number of entries in this map in `O(1)` time.
 pub fn[K, V] SortedFlatMap::length(self : SortedFlatMap[K, V]) -> Int32 {
   self.keys_arr.length()
 }
@@ -79,47 +97,47 @@ pub fn[K, V] SortedFlatMap::is_empty(self : SortedFlatMap[K, V]) -> Bool {
 }
 
 ///|
-/// Returns the first index `i` such that `keys[i] >= key`, or `length` if all
-/// keys are strictly less than `key`.
+/// Returns the first index `i` such that `keys[i] >= key` in `O(log n)` time,
+/// or `length` if all keys are strictly less than `key`.
 pub fn[K : Compare, V] SortedFlatMap::lower_bound(
   self : SortedFlatMap[K, V],
   key : K,
 ) -> Int32 {
-  let mut lo = 0
-  let mut hi = self.keys_arr.length()
-  while lo < hi {
+  for lo = 0, hi = self.keys_arr.length(); lo < hi; {
     let mid = lo + ((hi - lo) >> 1)
     if self.keys_arr[mid].compare(key) < 0 {
-      lo = mid + 1
+      continue mid + 1, hi
     } else {
-      hi = mid
+      continue lo, mid
     }
+  } nobreak {
+    lo
   }
-  lo
 }
 
 ///|
-/// Returns the first index `i` such that `keys[i] > key`, or `length` if no
-/// key is strictly greater than `key`.
+/// Returns the first index `i` such that `keys[i] > key` in `O(log n)` time,
+/// or `length` if no key is strictly greater than `key`.
 pub fn[K : Compare, V] SortedFlatMap::upper_bound(
   self : SortedFlatMap[K, V],
   key : K,
 ) -> Int32 {
-  let mut lo = 0
-  let mut hi = self.keys_arr.length()
-  while lo < hi {
+  for lo = 0, hi = self.keys_arr.length(); lo < hi; {
     let mid = lo + ((hi - lo) >> 1)
     if self.keys_arr[mid].compare(key) <= 0 {
-      lo = mid + 1
+      continue mid + 1, hi
     } else {
-      hi = mid
+      continue lo, mid
     }
+  } nobreak {
+    lo
   }
-  lo
 }
 
+// ── Lookup & Mutation ─────────────────────────────────────────────────
+
 ///|
-/// Returns `true` if `key` is present.
+/// Returns `true` if `key` is present (`O(log n)`).
 pub fn[K : Compare, V] SortedFlatMap::contains(
   self : SortedFlatMap[K, V],
   key : K,
@@ -129,7 +147,8 @@ pub fn[K : Compare, V] SortedFlatMap::contains(
 }
 
 ///|
-/// Returns the value associated with `key`, or `None` if absent.
+/// Returns the value associated with `key` in `O(log n)` time, or `None` if
+/// absent.
 pub fn[K : Compare, V] SortedFlatMap::get(
   self : SortedFlatMap[K, V],
   key : K,
@@ -143,8 +162,8 @@ pub fn[K : Compare, V] SortedFlatMap::get(
 }
 
 ///|
-/// Inserts or updates `(key, value)` in sorted order, returning the previous
-/// value if `key` already existed.
+/// Inserts or updates `(key, value)` in sorted order (`O(log n)` lookup, `O(n)`
+/// shift on new key), returning the previous value if `key` already existed.
 pub fn[K : Compare, V] SortedFlatMap::set(
   self : SortedFlatMap[K, V],
   key : K,
@@ -163,7 +182,7 @@ pub fn[K : Compare, V] SortedFlatMap::set(
 }
 
 ///|
-/// Removes `key` and returns its value, or `None` if absent.
+/// Removes `key` (`O(n)` shift) and returns its value, or `None` if absent.
 pub fn[K : Compare, V] SortedFlatMap::remove(
   self : SortedFlatMap[K, V],
   key : K,
@@ -178,47 +197,18 @@ pub fn[K : Compare, V] SortedFlatMap::remove(
 }
 
 ///|
-/// Returns the minimum `(key, value)` pair, or `None` if empty.
+/// Returns the minimum `(key, value)` pair in `O(1)` time, or `None` if empty.
 pub fn[K, V] SortedFlatMap::min(self : SortedFlatMap[K, V]) -> (K, V)? {
-  if self.keys_arr.is_empty() {
-    None
-  } else {
-    Some((self.keys_arr[0], self.vals_arr[0]))
-  }
+  guard !self.keys_arr.is_empty() else { None }
+  Some((self.keys_arr[0], self.vals_arr[0]))
 }
 
 ///|
-/// Returns the maximum `(key, value)` pair, or `None` if empty.
+/// Returns the maximum `(key, value)` pair in `O(1)` time, or `None` if empty.
 pub fn[K, V] SortedFlatMap::max(self : SortedFlatMap[K, V]) -> (K, V)? {
   let n = self.keys_arr.length()
-  if n == 0 {
-    None
-  } else {
-    Some((self.keys_arr[n - 1], self.vals_arr[n - 1]))
-  }
-}
-
-///|
-/// Iterates over all `(key, value)` pairs with `lo <= key <= hi` in ascending order.
-pub fn[K : Compare, V] SortedFlatMap::range(
-  self : SortedFlatMap[K, V],
-  lo : K,
-  hi : K,
-) -> Iter2[K, V] {
-  let start = self.lower_bound(lo)
-  let end = self.upper_bound(hi)
-  let mut idx = start
-  Iter2(
-    Iter(fn() {
-      if idx < end {
-        let cur = idx
-        idx += 1
-        Some((self.keys_arr[cur], self.vals_arr[cur]))
-      } else {
-        None
-      }
-    }),
-  )
+  guard n > 0 else { None }
+  Some((self.keys_arr[n - 1], self.vals_arr[n - 1]))
 }
 
 ///|
@@ -228,21 +218,53 @@ pub fn[K, V] SortedFlatMap::clear(self : SortedFlatMap[K, V]) -> Unit {
   self.vals_arr.clear()
 }
 
+// ── Iteration & Conversion ────────────────────────────────────────────
+
+///|
+/// Iterates over all `(key, value)` pairs with `lo <= key <= hi` in ascending
+/// order.
+pub fn[K : Compare, V] SortedFlatMap::range(
+  self : SortedFlatMap[K, V],
+  lo : K,
+  hi : K,
+) -> Iter2[K, V] {
+  let start = self.lower_bound(lo)
+  let end = self.upper_bound(hi)
+  let hint = if end > start { end - start } else { 0 }
+  let mut idx = start
+  Iter2(
+    Iter(
+      fn() {
+        guard idx < end else { None }
+        let cur = idx
+        idx += 1
+        Some((self.keys_arr[cur], self.vals_arr[cur]))
+      },
+      size_hint=hint,
+    ),
+  )
+}
+
 ///|
 /// Iterates over all `(key, value)` pairs in ascending key order.
-pub fn[K, V] SortedFlatMap::iter2(self : SortedFlatMap[K, V]) -> Iter2[K, V] {
+pub fn[K, V] SortedFlatMap::iter(self : SortedFlatMap[K, V]) -> Iter[(K, V)] {
   let mut i = 0
-  Iter2(
-    Iter(fn() {
-      if i < self.keys_arr.length() {
-        let cur = i
-        i += 1
-        Some((self.keys_arr[cur], self.vals_arr[cur]))
-      } else {
-        None
-      }
-    }),
+  Iter(
+    fn() {
+      guard i < self.keys_arr.length() else { None }
+      let cur = i
+      i += 1
+      Some((self.keys_arr[cur], self.vals_arr[cur]))
+    },
+    size_hint=self.keys_arr.length(),
   )
+}
+
+///|
+/// Iterates over all `(key, value)` pairs as a two-element iterator in ascending
+/// key order.
+pub fn[K, V] SortedFlatMap::iter2(self : SortedFlatMap[K, V]) -> Iter2[K, V] {
+  Iter2(self.iter())
 }
 
 ///|
@@ -269,7 +291,25 @@ pub fn[K, V] SortedFlatMap::to_array(
   out
 }
 
+// ── Trait Implementations ─────────────────────────────────────────────
+
+///|
+pub impl[K, V] Default for SortedFlatMap[K, V] with fn default() {
+  SortedFlatMap::empty()
+}
+
 ///|
 pub impl[K : Eq, V : Eq] Eq for SortedFlatMap[K, V] with fn equal(self, other) {
   self.keys_arr == other.keys_arr && self.vals_arr == other.vals_arr
+}
+
+///|
+pub impl[K : @debug.Debug, V : @debug.Debug] @debug.Debug for SortedFlatMap[
+  K,
+  V,
+] with fn to_repr(self) {
+  @debug.Repr::opaque_(
+    "SortedFlatMap",
+    @debug.Repr::map([ for k, v in self.iter2() => (Repr(k), Repr(v)) ]),
+  )
 }

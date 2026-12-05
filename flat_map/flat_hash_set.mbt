@@ -1,23 +1,38 @@
+// ── Types & Construction ──────────────────────────────────────────────
+
 ///|
 /// High-performance open-addressed SwissTable hash set backed by `FlatHashMap`.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let s = @flat_map.FlatHashSet([1, 2, 3, 2])
+///   assert_eq(s.length(), 3)
+///   assert_true(s.contains(2))
+///   assert_false(s.insert(2))
+/// }
+/// ```
 pub struct FlatHashSet[K] {
   priv inner : FlatHashMap[K, Unit]
 }
 
 ///|
-/// Creates an empty `FlatHashSet` with optional initial `capacity`.
-pub fn[K] FlatHashSet::new(capacity~ : Int32 = 0) -> FlatHashSet[K] {
-  FlatHashSet::{ inner: FlatHashMap::new(capacity~), }
-}
-
-///|
-/// Creates a `FlatHashSet` from an array of keys (never retains the caller's array).
-pub fn[K : Hash + Eq] FlatHashSet::from_array(
-  values : Array[K],
+/// Creates a `FlatHashSet` populated from `values`, optionally pre-allocating
+/// bucket capacity for at least `capacity` elements without reallocating.
+#alias(from_array)
+pub fn[K : Hash + Eq] FlatHashSet::FlatHashSet(
+  values : ArrayView[K],
+  capacity~ : Int32 = 0,
 ) -> FlatHashSet[K] {
-  let copied = values.copy()
-  let set = FlatHashSet::new(capacity=copied.length())
-  for x in copied {
+  let target = if values.length() > capacity {
+    values.length()
+  } else {
+    capacity
+  }
+  let set : FlatHashSet[K] = FlatHashSet::{
+    inner: FlatHashMap::empty(capacity=target),
+  }
+  for x in values {
     ignore(set.insert(x))
   }
   set
@@ -26,15 +41,17 @@ pub fn[K : Hash + Eq] FlatHashSet::from_array(
 ///|
 /// Creates a `FlatHashSet` by collecting elements from `iter`.
 pub fn[K : Hash + Eq] FlatHashSet::from_iter(iter : Iter[K]) -> FlatHashSet[K] {
-  let set = FlatHashSet::new()
+  let set : FlatHashSet[K] = FlatHashSet::{ inner: FlatHashMap::empty(), }
   for x in iter {
     ignore(set.insert(x))
   }
   set
 }
 
+// ── Inspection & Capacity ─────────────────────────────────────────────
+
 ///|
-/// Returns the number of elements in the set.
+/// Returns the number of elements in the set in `O(1)` time.
 pub fn[K] FlatHashSet::length(self : FlatHashSet[K]) -> Int32 {
   self.inner.length()
 }
@@ -51,8 +68,10 @@ pub fn[K] FlatHashSet::capacity(self : FlatHashSet[K]) -> Int32 {
   self.inner.capacity()
 }
 
+// ── Lookup & Mutation ─────────────────────────────────────────────────
+
 ///|
-/// Returns `true` if `key` is present in the set.
+/// Returns `true` if `key` is present in the set in expected `O(1)` time.
 pub fn[K : Hash + Eq] FlatHashSet::contains(
   self : FlatHashSet[K],
   key : K,
@@ -61,7 +80,8 @@ pub fn[K : Hash + Eq] FlatHashSet::contains(
 }
 
 ///|
-/// Inserts `key` into the set. Returns `true` if `key` was newly added.
+/// Inserts `key` into the set in amortized `O(1)` time. Returns `true` if `key`
+/// was newly added.
 pub fn[K : Hash + Eq] FlatHashSet::insert(
   self : FlatHashSet[K],
   key : K,
@@ -70,7 +90,8 @@ pub fn[K : Hash + Eq] FlatHashSet::insert(
 }
 
 ///|
-/// Removes `key` from the set. Returns `true` if `key` was present.
+/// Removes `key` from the set in expected `O(1)` time. Returns `true` if `key`
+/// was present.
 pub fn[K : Hash + Eq] FlatHashSet::remove(
   self : FlatHashSet[K],
   key : K,
@@ -102,13 +123,19 @@ pub fn[K] FlatHashSet::retain(
   self.inner.retain((k, _) => pred(k))
 }
 
+// ── Set Algebra ───────────────────────────────────────────────────────
+
 ///|
-/// Returns a new set containing all elements present in either `self` or `other`.
+/// Returns a new set containing all elements present in either `self` or
+/// `other`.
 pub fn[K : Hash + Eq] FlatHashSet::union(
   self : FlatHashSet[K],
   other : FlatHashSet[K],
 ) -> FlatHashSet[K] {
-  let out = FlatHashSet::new(capacity=self.length() + other.length())
+  let out : FlatHashSet[K] = FlatHashSet(
+    [],
+    capacity=self.length() + other.length(),
+  )
   for k in self.iter() {
     ignore(out.insert(k))
   }
@@ -129,7 +156,7 @@ pub fn[K : Hash + Eq] FlatHashSet::intersection(
   } else {
     (other, self)
   }
-  let out = FlatHashSet::new()
+  let out : FlatHashSet[K] = FlatHashSet([])
   for k in small.iter() {
     if large.contains(k) {
       ignore(out.insert(k))
@@ -144,7 +171,7 @@ pub fn[K : Hash + Eq] FlatHashSet::difference(
   self : FlatHashSet[K],
   other : FlatHashSet[K],
 ) -> FlatHashSet[K] {
-  let out = FlatHashSet::new()
+  let out : FlatHashSet[K] = FlatHashSet([])
   for k in self.iter() {
     if !other.contains(k) {
       ignore(out.insert(k))
@@ -159,13 +186,9 @@ pub fn[K : Hash + Eq] FlatHashSet::is_subset(
   self : FlatHashSet[K],
   other : FlatHashSet[K],
 ) -> Bool {
-  if self.length() > other.length() {
-    return false
-  }
+  guard self.length() <= other.length() else { false }
   for k in self.iter() {
-    if !other.contains(k) {
-      return false
-    }
+    guard other.contains(k) else { return false }
   }
   true
 }
@@ -182,12 +205,12 @@ pub fn[K : Hash + Eq] FlatHashSet::is_disjoint(
     (other, self)
   }
   for k in small.iter() {
-    if large.contains(k) {
-      return false
-    }
+    guard !large.contains(k) else { return false }
   }
   true
 }
+
+// ── Iteration & Conversion ────────────────────────────────────────────
 
 ///|
 /// Iterates over all elements in bucket order.
@@ -201,7 +224,19 @@ pub fn[K] FlatHashSet::to_array(self : FlatHashSet[K]) -> Array[K] {
   self.iter().collect()
 }
 
+// ── Trait Implementations ─────────────────────────────────────────────
+
+///|
+pub impl[K] Default for FlatHashSet[K] with fn default() {
+  FlatHashSet::{ inner: FlatHashMap::empty(), }
+}
+
 ///|
 pub impl[K : Hash + Eq] Eq for FlatHashSet[K] with fn equal(self, other) {
   self.inner == other.inner
+}
+
+///|
+pub impl[K : @debug.Debug] @debug.Debug for FlatHashSet[K] with fn to_repr(self) {
+  @debug.Repr::opaque_("FlatHashSet", Repr(self.to_array()))
 }
