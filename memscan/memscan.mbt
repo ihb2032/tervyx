@@ -164,12 +164,7 @@ fn bytes_match_inner(
   needle : BytesView,
   nlen : Int32,
 ) -> Bool {
-  for j in 1..<(nlen - 1) {
-    guard haystack.unsafe_get(pos + j) == needle.unsafe_get(j) else {
-      return false
-    }
-  }
-  true
+  @verified_core.bytes_match_range_verified(haystack, pos, needle, 1, nlen - 1)
 }
 
 ///|

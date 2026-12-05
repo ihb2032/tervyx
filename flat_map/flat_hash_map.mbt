@@ -12,18 +12,13 @@ const CTRL_DELETED : Byte = b'\xFE'
 ///|
 fn max_load_for(cap : Int32) -> Int32 {
   // 7/8 (87.5%) max load factor matching Abseil SwissTable / Rust hashbrown.
-  cap - (cap >> 3)
+  @verified_core.swiss_max_load(cap)
 }
 
 ///|
 fn next_pow2_cap(min_entries : Int32) -> Int32 {
-  guard min_entries > 0 else { 0 }
   // Smallest power-of-two capacity >= 16 whose 7/8 load accommodates min_entries.
-  for cap = 16; max_load_for(cap) < min_entries; {
-    continue cap << 1
-  } nobreak {
-    cap
-  }
+  @verified_core.swiss_next_pow2_cap(min_entries)
 }
 
 ///|

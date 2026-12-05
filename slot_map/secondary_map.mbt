@@ -32,7 +32,7 @@ pub struct SecondaryMap[T] {
 /// Creates an empty `SecondaryMap` with optional initial `capacity`.
 /// Negative `capacity` values are clamped to `0`.
 pub fn[T] SecondaryMap::SecondaryMap(capacity~ : Int32 = 0) -> SecondaryMap[T] {
-  let cap = if capacity < 0 { 0 } else { capacity }
+  let cap = @verified_core.clamp_nonneg(capacity)
   SecondaryMap::{ slots: Array(capacity=cap), len: 0, }
 }
 

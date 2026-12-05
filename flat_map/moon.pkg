@@ -1,5 +1,6 @@
 import {
   "ihb2032/tervyx/internal/simd_probe",
+  "ihb2032/tervyx/internal/verified_core",
   "moonbitlang/core/debug",
 }
 
