@@ -1,0 +1,7 @@
+import {
+  "ihb2032/tervyx/internal/simd_probe",
+}
+
+import {
+  "moonbitlang/core/bench",
+} for "test"
