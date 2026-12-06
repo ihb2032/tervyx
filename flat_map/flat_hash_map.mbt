@@ -10,15 +10,64 @@ const CTRL_EMPTY : Byte = b'\x80'
 const CTRL_DELETED : Byte = b'\xFE'
 
 ///|
-fn max_load_for(cap : Int32) -> Int32 {
-  // 7/8 (87.5%) max load factor matching Abseil SwissTable / Rust hashbrown.
-  @flat_map_proof.swiss_max_load(cap)
+/// Computes the 7/8 SwissTable max load for `cap >= 16`.
+///
+/// Formally proved to satisfy `0 < result < cap`, guaranteeing at least one
+/// `CTRL_EMPTY` slot in every table so open-addressing probe loops terminate.
+fn max_load_for(
+  cap : Int32,
+) -> Int32 where {
+  proof_require: cap >= 16,
+  proof_ensure: res => swiss_max_load_ok(cap, res),
+} {
+  cap - cap / 8
 }
 
 ///|
-fn next_pow2_cap(min_entries : Int32) -> Int32 {
-  // Smallest power-of-two capacity >= 16 whose 7/8 load accommodates min_entries.
-  @flat_map_proof.swiss_next_pow2_cap(min_entries)
+fn grow_pow2_cap(
+  cap : Int32,
+  min_entries : Int32,
+) -> Int32 where {
+  proof_require: cap >= 16,
+  proof_require: min_entries > 0,
+  proof_decrease: swiss_grow_measure(cap, min_entries),
+  proof_ensure: res => next_pow2_cap_ok(min_entries, res),
+} {
+  if max_load_for(cap) >= min_entries {
+    cap
+  } else {
+    grow_pow2_cap(cap * 2, min_entries)
+  }
+}
+
+///|
+/// Computes the smallest power-of-two capacity `>= 16` whose 7/8 load
+/// accommodates `min_entries` (or `0` when `min_entries <= 0`).
+fn next_pow2_cap(
+  min_entries : Int32,
+) -> Int32 where {
+  proof_ensure: res => next_pow2_cap_ok(min_entries, res),
+} {
+  if min_entries <= 0 {
+    0
+  } else {
+    grow_pow2_cap(16, min_entries)
+  }
+}
+
+///|
+fn max_cap(
+  entries_len : Int32,
+  capacity : Int32,
+) -> Int32 where {
+  proof_require: entries_len >= 0,
+  proof_ensure: res => res >= 0 && res >= entries_len && res >= capacity,
+} {
+  if entries_len > capacity {
+    entries_len
+  } else {
+    capacity
+  }
 }
 
 ///|
@@ -103,12 +152,9 @@ pub fn[K : Hash + Eq, V] FlatHashMap::FlatHashMap(
   entries : ArrayView[(K, V)],
   capacity~ : Int32 = 0,
 ) -> FlatHashMap[K, V] {
-  let target = if entries.length() > capacity {
-    entries.length()
-  } else {
-    capacity
-  }
-  let map : FlatHashMap[K, V] = FlatHashMap::empty(capacity=target)
+  let map : FlatHashMap[K, V] = FlatHashMap::empty(
+    capacity=max_cap(entries.length(), capacity),
+  )
   for pair in entries {
     let (k, v) = pair
     ignore(map.set(k, v))

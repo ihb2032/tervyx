@@ -12,7 +12,7 @@
 /// }
 /// ```
 pub struct BTreeSet[K] {
-  priv inner : BTreeMap[K, Unit]
+  priv mut inner : BTreeMap[K, Unit]
 }
 
 ///|
@@ -112,7 +112,7 @@ pub fn[K : Compare] BTreeSet::range(
 ///|
 /// Removes all elements from the set in `O(1)` time.
 pub fn[K] BTreeSet::clear(self : BTreeSet[K]) -> Unit {
-  self.inner.clear()
+  self.inner = BTreeMap::empty()
 }
 
 ///|

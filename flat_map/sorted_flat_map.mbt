@@ -1,12 +1,13 @@
 // ── Types & Construction ──────────────────────────────────────────────
 
 ///|
-/// Sorted associative map backed by two parallel contiguous arrays (`keys` and
-/// `vals`), inspired by C++23 `std::flat_map` and `boost::container::flat_map`.
+/// Sorted associative map backed by two parallel contiguous `FixedArray`
+/// buffers (`keys_arr` and `vals_arr`), inspired by C++23 `std::flat_map` and
+/// `boost::container::flat_map`.
 ///
 /// Excels for read-heavy small-to-medium ordered maps where minimal memory
-/// footprint, `O(log n)` binary-search lookup, and contiguous cache-line
-/// iteration beat pointer-based trees.
+/// footprint, formally verified `O(log n)` binary-search lookup, and contiguous
+/// cache-line iteration beat pointer-based trees.
 ///
 /// # Example
 /// ```mbt check
@@ -17,17 +18,15 @@
 /// }
 /// ```
 pub struct SortedFlatMap[K, V] {
-  priv keys_arr : Array[K]
-  priv vals_arr : Array[V]
+  priv mut keys_arr : FixedArray[K]
+  priv mut vals_arr : FixedArray[V]
+  priv mut len : Int32
+  priv mut init_cap : Int32
 }
 
 ///|
 fn[K, V] SortedFlatMap::empty(capacity~ : Int32 = 0) -> SortedFlatMap[K, V] {
-  let cap = @flat_map_proof.clamp_nonneg(capacity)
-  SortedFlatMap::{
-    keys_arr: Array(capacity=cap),
-    vals_arr: Array(capacity=cap),
-  }
+  SortedFlatMap::{ keys_arr: [], vals_arr: [], len: 0, init_cap: capacity, }
 }
 
 ///|
@@ -38,12 +37,9 @@ pub fn[K : Compare, V] SortedFlatMap::SortedFlatMap(
   entries : ArrayView[(K, V)],
   capacity~ : Int32 = 0,
 ) -> SortedFlatMap[K, V] {
-  let target = if entries.length() > capacity {
-    entries.length()
-  } else {
-    capacity
-  }
-  let map : SortedFlatMap[K, V] = SortedFlatMap::empty(capacity=target)
+  let map : SortedFlatMap[K, V] = SortedFlatMap::empty(
+    capacity=max_cap(entries.length(), capacity),
+  )
   for pair in entries {
     let (k, v) = pair
     ignore(map.set(k, v))
@@ -63,17 +59,15 @@ pub fn[K : Compare, V] SortedFlatMap::from_sorted_array(
   )
   for pair in entries {
     let (k, v) = pair
-    let len = map.keys_arr.length()
-    if len == 0 {
-      map.keys_arr.push(k)
-      map.vals_arr.push(v)
+    let n = map.len
+    if n == 0 {
+      map.insert_at(0, k, v)
     } else {
-      let cmp = map.keys_arr[len - 1].compare(k)
+      let cmp = map.keys_arr.unsafe_get(n - 1).compare(k)
       if cmp < 0 {
-        map.keys_arr.push(k)
-        map.vals_arr.push(v)
+        map.insert_at(n, k, v)
       } else if cmp == 0 {
-        map.vals_arr[len - 1] = v
+        map.vals_arr.unsafe_set(n - 1, v)
       } else {
         ignore(map.set(k, v))
       }
@@ -95,30 +89,116 @@ pub fn[K : Compare, V] SortedFlatMap::from_iter(
   map
 }
 
-// ── Inspection & Binary Search ────────────────────────────────────────
+// ── Internal Storage Helpers ──────────────────────────────────────────
+
+///|
+fn[K, V] SortedFlatMap::ensure_cap(
+  self : SortedFlatMap[K, V],
+  k : K,
+  v : V,
+) -> Unit {
+  let cur_cap = self.keys_arr.length()
+  if cur_cap == 0 {
+    let cap = if self.init_cap > 0 { self.init_cap } else { 8 }
+    self.keys_arr = FixedArray::make(cap, k)
+    self.vals_arr = FixedArray::make(cap, v)
+  } else if self.len == cur_cap {
+    let new_cap = cur_cap * 2
+    let nk = FixedArray::make(new_cap, k)
+    let nv = FixedArray::make(new_cap, v)
+    self.keys_arr.blit_to(nk, len=self.len)
+    self.vals_arr.blit_to(nv, len=self.len)
+    self.keys_arr = nk
+    self.vals_arr = nv
+  }
+}
+
+///|
+fn[K, V] SortedFlatMap::insert_at(
+  self : SortedFlatMap[K, V],
+  idx : Int32,
+  k : K,
+  v : V,
+) -> Unit {
+  self.ensure_cap(k, v)
+  let n = self.len
+  for i = n; i > idx; i = i - 1 {
+    self.keys_arr.unsafe_set(i, self.keys_arr.unsafe_get(i - 1))
+    self.vals_arr.unsafe_set(i, self.vals_arr.unsafe_get(i - 1))
+  }
+  self.keys_arr.unsafe_set(idx, k)
+  self.vals_arr.unsafe_set(idx, v)
+  self.len = n + 1
+}
+
+///|
+fn[K, V] SortedFlatMap::remove_at(self : SortedFlatMap[K, V], idx : Int32) -> V {
+  let removed = self.vals_arr.unsafe_get(idx)
+  let new_len = self.len - 1
+  for i in idx..<new_len {
+    self.keys_arr.unsafe_set(i, self.keys_arr.unsafe_get(i + 1))
+    self.vals_arr.unsafe_set(i, self.vals_arr.unsafe_get(i + 1))
+  }
+  self.len = new_len
+  if new_len > 0 {
+    self.keys_arr.unsafe_set(new_len, self.keys_arr.unsafe_get(0))
+    self.vals_arr.unsafe_set(new_len, self.vals_arr.unsafe_get(0))
+  } else {
+    self.init_cap = self.keys_arr.length()
+    self.keys_arr = []
+    self.vals_arr = []
+  }
+  removed
+}
+
+///|
+fn[K, V] SortedFlatMap::truncate_to(
+  self : SortedFlatMap[K, V],
+  new_len : Int32,
+) -> Unit {
+  if new_len == 0 {
+    if self.keys_arr.length() > 0 {
+      self.init_cap = self.keys_arr.length()
+      self.keys_arr = []
+      self.vals_arr = []
+    }
+    self.len = 0
+  } else {
+    let live_k = self.keys_arr.unsafe_get(0)
+    let live_v = self.vals_arr.unsafe_get(0)
+    for i in new_len..<self.len {
+      self.keys_arr.unsafe_set(i, live_k)
+      self.vals_arr.unsafe_set(i, live_v)
+    }
+    self.len = new_len
+  }
+}
+
+// ── Inspection & Formally Verified Binary Search ──────────────────────
 
 ///|
 /// Returns the number of entries in this map in `O(1)` time.
 pub fn[K, V] SortedFlatMap::length(self : SortedFlatMap[K, V]) -> Int32 {
-  self.keys_arr.length()
+  self.len
 }
 
 ///|
 /// Returns `true` if the map is empty.
 pub fn[K, V] SortedFlatMap::is_empty(self : SortedFlatMap[K, V]) -> Bool {
-  self.keys_arr.is_empty()
+  self.len == 0
 }
 
 ///|
-/// Returns the first index `i` such that `keys[i] >= key` in `O(log n)` time,
-/// or `length` if all keys are strictly less than `key`.
-pub fn[K : Compare, V] SortedFlatMap::lower_bound(
-  self : SortedFlatMap[K, V],
+fn[K : Compare] sorted_lower_bound(
+  keys : FixedArray[K],
+  len : Int32,
   key : K,
-) -> Int32 {
-  let keys = self.keys_arr
-  for lo = 0, hi = keys.length(); lo < hi; {
-    let mid = lo + ((hi - lo) >> 1)
+) -> Int32 where {
+  proof_require: sorted_keys_ok(keys, len),
+  proof_ensure: res => lower_bound_post(keys, len, key, res),
+} {
+  for lo = 0, hi = len; lo < hi; {
+    let mid = lo + (hi - lo) / 2
     if keys.unsafe_get(mid).compare(key) < 0 {
       continue mid + 1, hi
     } else {
@@ -126,19 +206,27 @@ pub fn[K : Compare, V] SortedFlatMap::lower_bound(
     }
   } nobreak {
     lo
+  } where {
+    proof_invariant: 0 <= lo && lo <= hi && hi <= len,
+    proof_invariant: ∀ i : Int32,
+      0 <= i && i < lo → keys[i].compare(key) < 0,
+    proof_invariant: ∀ i : Int32,
+      hi <= i && i < len → keys[i].compare(key) >= 0,
+    proof_yield: res => lower_bound_post(keys, len, key, res),
   }
 }
 
 ///|
-/// Returns the first index `i` such that `keys[i] > key` in `O(log n)` time,
-/// or `length` if no key is strictly greater than `key`.
-pub fn[K : Compare, V] SortedFlatMap::upper_bound(
-  self : SortedFlatMap[K, V],
+fn[K : Compare] sorted_upper_bound(
+  keys : FixedArray[K],
+  len : Int32,
   key : K,
-) -> Int32 {
-  let keys = self.keys_arr
-  for lo = 0, hi = keys.length(); lo < hi; {
-    let mid = lo + ((hi - lo) >> 1)
+) -> Int32 where {
+  proof_require: sorted_keys_ok(keys, len),
+  proof_ensure: res => upper_bound_post(keys, len, key, res),
+} {
+  for lo = 0, hi = len; lo < hi; {
+    let mid = lo + (hi - lo) / 2
     if keys.unsafe_get(mid).compare(key) <= 0 {
       continue mid + 1, hi
     } else {
@@ -146,19 +234,27 @@ pub fn[K : Compare, V] SortedFlatMap::upper_bound(
     }
   } nobreak {
     lo
+  } where {
+    proof_invariant: 0 <= lo && lo <= hi && hi <= len,
+    proof_invariant: ∀ i : Int32,
+      0 <= i && i < lo → keys[i].compare(key) <= 0,
+    proof_invariant: ∀ i : Int32,
+      hi <= i && i < len → keys[i].compare(key) > 0,
+    proof_yield: res => upper_bound_post(keys, len, key, res),
   }
 }
 
 ///|
-/// Binary searches `keys_arr` with early exit: returns `index >= 0` on hit, or
-/// `-(ins + 1) < 0` on miss.
-fn[K : Compare, V] SortedFlatMap::search(
-  self : SortedFlatMap[K, V],
+fn[K : Compare] sorted_search(
+  keys : FixedArray[K],
+  len : Int32,
   key : K,
-) -> Int32 {
-  let keys = self.keys_arr
-  for lo = 0, hi = keys.length(); lo < hi; {
-    let mid = lo + ((hi - lo) >> 1)
+) -> Int32 where {
+  proof_require: sorted_keys_ok(keys, len),
+  proof_ensure: res => sorted_search_post(keys, len, key, res),
+} {
+  for lo = 0, hi = len; lo < hi; {
+    let mid = lo + (hi - lo) / 2
     let cmp = keys.unsafe_get(mid).compare(key)
     if cmp < 0 {
       continue mid + 1, hi
@@ -169,7 +265,42 @@ fn[K : Compare, V] SortedFlatMap::search(
     }
   } nobreak {
     -(lo + 1)
+  } where {
+    proof_invariant: 0 <= lo && lo <= hi && hi <= len,
+    proof_invariant: ∀ i : Int32,
+      0 <= i && i < lo → keys[i].compare(key) < 0,
+    proof_invariant: ∀ i : Int32,
+      hi <= i && i < len → keys[i].compare(key) > 0,
+    proof_yield: res => sorted_search_post(keys, len, key, res),
   }
+}
+
+///|
+/// Returns the first index `i` such that `keys[i] >= key` in `O(log n)` time,
+/// or `length` if all keys are strictly less than `key`.
+pub fn[K : Compare, V] SortedFlatMap::lower_bound(
+  self : SortedFlatMap[K, V],
+  key : K,
+) -> Int32 {
+  sorted_lower_bound(self.keys_arr, self.len, key)
+}
+
+///|
+/// Returns the first index `i` such that `keys[i] > key` in `O(log n)` time,
+/// or `length` if no key is strictly greater than `key`.
+pub fn[K : Compare, V] SortedFlatMap::upper_bound(
+  self : SortedFlatMap[K, V],
+  key : K,
+) -> Int32 {
+  sorted_upper_bound(self.keys_arr, self.len, key)
+}
+
+///|
+fn[K : Compare, V] SortedFlatMap::search(
+  self : SortedFlatMap[K, V],
+  key : K,
+) -> Int32 {
+  sorted_search(self.keys_arr, self.len, key)
 }
 
 // ── Lookup & Mutation ─────────────────────────────────────────────────
@@ -212,9 +343,7 @@ pub fn[K : Compare, V] SortedFlatMap::set(
     self.vals_arr.unsafe_set(pos, value)
     Some(prev)
   } else {
-    let idx = -(pos + 1)
-    self.keys_arr.insert(idx, key)
-    self.vals_arr.insert(idx, value)
+    self.insert_at(-(pos + 1), key, value)
     None
   }
 }
@@ -231,10 +360,8 @@ pub fn[K : Compare, V] SortedFlatMap::get_or_init(
   if pos >= 0 {
     self.vals_arr.unsafe_get(pos)
   } else {
-    let idx = -(pos + 1)
     let val = init()
-    self.keys_arr.insert(idx, key)
-    self.vals_arr.insert(idx, val)
+    self.insert_at(-(pos + 1), key, val)
     val
   }
 }
@@ -251,15 +378,10 @@ pub fn[K : Compare, V] SortedFlatMap::change(
   if pos >= 0 {
     match f(Some(self.vals_arr.unsafe_get(pos))) {
       Some(val) => self.vals_arr.unsafe_set(pos, val)
-      None => {
-        ignore(self.keys_arr.remove(pos))
-        ignore(self.vals_arr.remove(pos))
-      }
+      None => ignore(self.remove_at(pos))
     }
   } else if f(None) is Some(val) {
-    let idx = -(pos + 1)
-    self.keys_arr.insert(idx, key)
-    self.vals_arr.insert(idx, val)
+    self.insert_at(-(pos + 1), key, val)
   }
 }
 
@@ -282,8 +404,7 @@ pub fn[K : Compare, V] SortedFlatMap::remove(
 ) -> V? {
   let pos = self.search(key)
   if pos >= 0 {
-    ignore(self.keys_arr.remove(pos))
-    Some(self.vals_arr.remove(pos))
+    Some(self.remove_at(pos))
   } else {
     None
   }
@@ -292,23 +413,23 @@ pub fn[K : Compare, V] SortedFlatMap::remove(
 ///|
 /// Returns the minimum `(key, value)` pair in `O(1)` time, or `None` if empty.
 pub fn[K, V] SortedFlatMap::min(self : SortedFlatMap[K, V]) -> (K, V)? {
-  guard !self.keys_arr.is_empty() else { None }
-  Some((self.keys_arr[0], self.vals_arr[0]))
+  guard self.len > 0 else { None }
+  Some((self.keys_arr.unsafe_get(0), self.vals_arr.unsafe_get(0)))
 }
 
 ///|
 /// Returns the maximum `(key, value)` pair in `O(1)` time, or `None` if empty.
 pub fn[K, V] SortedFlatMap::max(self : SortedFlatMap[K, V]) -> (K, V)? {
-  let n = self.keys_arr.length()
+  let n = self.len
   guard n > 0 else { None }
-  Some((self.keys_arr[n - 1], self.vals_arr[n - 1]))
+  Some((self.keys_arr.unsafe_get(n - 1), self.vals_arr.unsafe_get(n - 1)))
 }
 
 ///|
-/// Removes all entries while retaining backing array capacity.
+/// Removes all entries while preserving the last capacity hint for subsequent
+/// inserts.
 pub fn[K, V] SortedFlatMap::clear(self : SortedFlatMap[K, V]) -> Unit {
-  self.keys_arr.clear()
-  self.vals_arr.clear()
+  self.truncate_to(0)
 }
 
 ///|
@@ -319,19 +440,18 @@ pub fn[K, V] SortedFlatMap::retain(
   pred : (K, V) -> Bool raise?,
 ) -> Unit raise? {
   let mut write = 0
-  for read in 0..<self.keys_arr.length() {
-    let k = self.keys_arr[read]
-    let v = self.vals_arr[read]
+  for read in 0..<self.len {
+    let k = self.keys_arr.unsafe_get(read)
+    let v = self.vals_arr.unsafe_get(read)
     if pred(k, v) {
       if write != read {
-        self.keys_arr[write] = k
-        self.vals_arr[write] = v
+        self.keys_arr.unsafe_set(write, k)
+        self.vals_arr.unsafe_set(write, v)
       }
       write += 1
     }
   }
-  self.keys_arr.truncate(write)
-  self.vals_arr.truncate(write)
+  self.truncate_to(write)
 }
 
 ///|
@@ -343,21 +463,20 @@ pub fn[K, V] SortedFlatMap::extract_if(
   dst : Array[(K, V)],
 ) -> Unit raise? {
   let mut write = 0
-  for read in 0..<self.keys_arr.length() {
-    let k = self.keys_arr[read]
-    let v = self.vals_arr[read]
+  for read in 0..<self.len {
+    let k = self.keys_arr.unsafe_get(read)
+    let v = self.vals_arr.unsafe_get(read)
     if pred(k, v) {
       dst.push((k, v))
     } else {
       if write != read {
-        self.keys_arr[write] = k
-        self.vals_arr[write] = v
+        self.keys_arr.unsafe_set(write, k)
+        self.vals_arr.unsafe_set(write, v)
       }
       write += 1
     }
   }
-  self.keys_arr.truncate(write)
-  self.vals_arr.truncate(write)
+  self.truncate_to(write)
 }
 
 // ── Iteration & Conversion ────────────────────────────────────────────
@@ -394,7 +513,7 @@ pub fn[K : Compare, V] SortedFlatMap::range(
 pub fn[K, V] SortedFlatMap::iter(self : SortedFlatMap[K, V]) -> Iter[(K, V)] {
   let keys = self.keys_arr
   let vals = self.vals_arr
-  let len = keys.length()
+  let len = self.len
   let mut i = 0
   Iter(
     fn() {
@@ -417,13 +536,35 @@ pub fn[K, V] SortedFlatMap::iter2(self : SortedFlatMap[K, V]) -> Iter2[K, V] {
 ///|
 /// Iterates over all keys in ascending order.
 pub fn[K, V] SortedFlatMap::keys(self : SortedFlatMap[K, V]) -> Iter[K] {
-  self.keys_arr.iter()
+  let keys = self.keys_arr
+  let len = self.len
+  let mut i = 0
+  Iter(
+    fn() {
+      guard i < len else { None }
+      let cur = i
+      i += 1
+      Some(keys.unsafe_get(cur))
+    },
+    size_hint=len,
+  )
 }
 
 ///|
 /// Iterates over all values in ascending key order.
 pub fn[K, V] SortedFlatMap::values(self : SortedFlatMap[K, V]) -> Iter[V] {
-  self.vals_arr.iter()
+  let vals = self.vals_arr
+  let len = self.len
+  let mut i = 0
+  Iter(
+    fn() {
+      guard i < len else { None }
+      let cur = i
+      i += 1
+      Some(vals.unsafe_get(cur))
+    },
+    size_hint=len,
+  )
 }
 
 ///|
@@ -454,7 +595,7 @@ pub fn[K, V] SortedFlatMap::append_to(
 ) -> Unit {
   let keys = self.keys_arr
   let vals = self.vals_arr
-  for i in 0..<keys.length() {
+  for i in 0..<self.len {
     dst.push((keys.unsafe_get(i), vals.unsafe_get(i)))
   }
 }
@@ -464,7 +605,7 @@ pub fn[K, V] SortedFlatMap::append_to(
 pub fn[K, V] SortedFlatMap::to_array(
   self : SortedFlatMap[K, V],
 ) -> Array[(K, V)] {
-  let out : Array[(K, V)] = Array(capacity=self.keys_arr.length())
+  let out : Array[(K, V)] = Array(capacity=self.len)
   self.append_to(out)
   out
 }
@@ -478,7 +619,14 @@ pub impl[K, V] Default for SortedFlatMap[K, V] with fn default() {
 
 ///|
 pub impl[K : Eq, V : Eq] Eq for SortedFlatMap[K, V] with fn equal(self, other) {
-  self.keys_arr == other.keys_arr && self.vals_arr == other.vals_arr
+  guard self.len == other.len else { false }
+  for i in 0..<self.len {
+    if self.keys_arr.unsafe_get(i) != other.keys_arr.unsafe_get(i) ||
+      self.vals_arr.unsafe_get(i) != other.vals_arr.unsafe_get(i) {
+      return false
+    }
+  }
+  true
 }
 
 ///|

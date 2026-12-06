@@ -1,0 +1,73 @@
+///|
+predicate swiss_max_load_ok(cap : Int32, res : Int32) {
+  0 < res && res < cap && res == cap - cap / 8
+}
+
+///|
+fn swiss_grow_measure(cap : Int32, min_entries : Int32) -> Int32 {
+  if cap - cap / 8 >= min_entries {
+    0
+  } else {
+    min_entries - (cap - cap / 8)
+  }
+}
+
+///|
+predicate next_pow2_cap_ok(min_entries : Int32, cap : Int32) {
+  if min_entries <= 0 {
+    cap == 0
+  } else {
+    cap >= 16 && cap - cap / 8 >= min_entries
+  }
+}
+
+///|
+predicate[K : Compare] sorted_keys_ok(keys : FixedArray[K], len : Int32) {
+  0 <= len &&
+  len <= keys.length() &&
+  (∀ i : Int32, ∀ j : Int32,
+    0 <= i && i < j && j < len → keys[i].compare(keys[j]) < 0)
+}
+
+///|
+predicate[K : Compare] lower_bound_post(
+  keys : FixedArray[K],
+  len : Int32,
+  key : K,
+  res : Int32,
+) {
+  0 <= res &&
+  res <= len &&
+  (∀ i : Int32, 0 <= i && i < res → keys[i].compare(key) < 0) &&
+  (∀ i : Int32, res <= i && i < len → keys[i].compare(key) >= 0)
+}
+
+///|
+predicate[K : Compare] upper_bound_post(
+  keys : FixedArray[K],
+  len : Int32,
+  key : K,
+  res : Int32,
+) {
+  0 <= res &&
+  res <= len &&
+  (∀ i : Int32, 0 <= i && i < res → keys[i].compare(key) <= 0) &&
+  (∀ i : Int32, res <= i && i < len → keys[i].compare(key) > 0)
+}
+
+///|
+predicate[K : Compare] sorted_search_post(
+  keys : FixedArray[K],
+  len : Int32,
+  key : K,
+  res : Int32,
+) {
+  if res >= 0 {
+    res < len && keys[res].compare(key) == 0
+  } else {
+    0 <= -(res + 1) &&
+    -(res + 1) <= len &&
+    (∀ i : Int32, 0 <= i && i < -(res + 1) → keys[i].compare(key) < 0) &&
+    (∀ i : Int32, -(res + 1) <= i && i < len → keys[i].compare(key) > 0)
+  }
+}

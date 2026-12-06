@@ -1,0 +1,40 @@
+///|
+predicate[K : Compare] keys_sorted(keys : FixedArray[K], len : Int32) {
+  0 <= len &&
+  len <= keys.length() &&
+  (∀ i : Int32, ∀ j : Int32,
+    0 <= i && i < j && j < len → keys[i].compare(keys[j]) < 0)
+}
+
+///|
+predicate[K : Compare] bsearch_post(
+  keys : FixedArray[K],
+  len : Int32,
+  key : K,
+  res : Int32,
+) {
+  if res >= 0 {
+    res < len && keys[res].compare(key) == 0
+  } else {
+    0 <= -(res + 1) &&
+    -(res + 1) <= len &&
+    (∀ i : Int32, 0 <= i && i < -(res + 1) → keys[i].compare(key) < 0) &&
+    (∀ i : Int32, -(res + 1) <= i && i < len → keys[i].compare(key) > 0)
+  }
+}
+
+///|
+predicate btree_split_ok(
+  min_keys : Int32,
+  max_keys : Int32,
+  res : (Int32, Int32),
+) {
+  match res {
+    (left, right) =>
+      left >= min_keys &&
+      left <= max_keys &&
+      right >= min_keys &&
+      right <= max_keys &&
+      left + 1 + right == max_keys + 1
+  }
+}
