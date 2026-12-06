@@ -163,8 +163,28 @@ fn bytes_match_inner(
   pos : Int32,
   needle : BytesView,
   nlen : Int32,
-) -> Bool {
-  @verified_core.bytes_match_range_verified(haystack, pos, needle, 1, nlen - 1)
+) -> Bool where {
+  proof_require: nlen >= 2,
+  proof_require: nlen <= needle.length(),
+  proof_require: 0 <= pos,
+  proof_require: pos + nlen <= haystack.length(),
+  proof_ensure: res => bytes_match_inner_ok(haystack, pos, needle, nlen, res),
+} {
+  let stop = nlen - 1
+  for j = 1; j < stop; {
+    if haystack[pos + j] != needle[j] {
+      break false
+    }
+    continue j + 1
+  } nobreak {
+    true
+  } where {
+    proof_invariant: 1 <= j,
+    proof_invariant: j <= stop,
+    proof_invariant: ∀ k : Int32,
+      1 <= k && k < j → haystack[pos + k] == needle[k],
+    proof_yield: res => bytes_match_inner_ok(haystack, pos, needle, nlen, res),
+  }
 }
 
 ///|

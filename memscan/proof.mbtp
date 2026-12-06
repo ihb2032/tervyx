@@ -1,0 +1,21 @@
+///|
+predicate bytes_range_matches(
+  haystack : BytesView,
+  pos : Int32,
+  needle : BytesView,
+  start : Int32,
+  stop : Int32,
+) {
+  ∀ j : Int32, start <= j && j < stop → haystack[pos + j] == needle[j]
+}
+
+///|
+predicate bytes_match_inner_ok(
+  haystack : BytesView,
+  pos : Int32,
+  needle : BytesView,
+  nlen : Int32,
+  res : Bool,
+) {
+  res == bytes_range_matches(haystack, pos, needle, 1, nlen - 1)
+}

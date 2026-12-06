@@ -27,10 +27,9 @@ B-Tree 维护四条结构不变量：
 - **INV3（子树键界）**：内部节点 `children.length() == keys.length() + 1`，且第 `i` 棵子树的所有键严格位于 `(keys[i-1], keys[i])` 之间。
 - **INV4（等深叶节点）**：所有叶节点深度完全相同且等于 `height`。
 
-- **Why3/Z3 形式化验证（`internal/verified_core`）**：
-  - `@verified_core.btree_split_counts`：由 `Node::split_overfull` **直接调用**，Z3 证明过满节点（`MAX_KEYS + 1 == 16` 键）围绕中位 `MIN_KEYS == 7` 分裂后，左右兄弟分别保留 `7` 和 `8` 键，严格满足 INV2（`MIN_KEYS <= count <= MAX_KEYS`）且键总数守恒（`left + 1 + right == MAX_KEYS + 1`）。
-  - `@verified_core.btree_merge_count`：Z3 证明欠满子节点（`MIN_KEYS - 1` 键）+ 父分隔键（`1`）+ 最小兄弟（`MIN_KEYS` 键）合并后的总键数严格落在 `[MIN_KEYS, MAX_KEYS]` 内，永不触发合并溢出。
-  - `@verified_core.btree_search_prefix`：Z3 对泛型 `[T : Compare]` 证明严格有序前缀上的二分查找：命中时必有 `xs[idx] == key`，未命中时 `idx` 是满足 INV3 的唯一路由槽（`xs[0..<idx] < key < xs[idx..<len]`）。
+- **Why3/Z3 形式化验证（包内私有子包 `btree/internal/btree_proof/proof.mbt`）**：
+  - 因 `moonc-prove 1.0.0-rc1` 在同一包内包含引用 `Array`/`BTreeMap` 的不可变结构体（`Node`/`BTreeSet`）时会产生 WhyML 类型前向引用错误，且不支持 `mut` 结构体字段与可变 `Array`，故将真实被 `Node::split_overfull` 调用的分裂平衡证明内核就近隔离在 `btree` 私有内部包 `btree/internal/btree_proof` 中（仅 `btree` 可见，零跨包耦合）：
+  - `@btree_proof.btree_split_counts`：由 `Node::split_overfull` **直接调用**，Z3 证明过满节点（`MAX_KEYS + 1 == 16` 键）围绕中位 `MIN_KEYS == 7` 分裂后，左右兄弟分别保留 `7` 和 `8` 键，严格满足 INV2（`MIN_KEYS <= count <= MAX_KEYS`）且键总数守恒（`left + 1 + right == MAX_KEYS + 1`）。
 - **白盒不变量校验与差分测试**：`btree/btree_wbtest.mbt` 在每次插入、删除、`pop_min`/`pop_max` 与 `change` 序列后递归检查全部四条不变量 INV1–INV4，并与参考有序映射做多千步随机差分测试；全包行覆盖率 100%。
 
 ## 4. 四后端同机 `--release` 基准测试

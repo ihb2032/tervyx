@@ -21,11 +21,47 @@ pub struct SmallBitSet {
 }
 
 ///|
+fn clamp_nonneg(
+  capacity : Int32,
+) -> Int32 where {
+  proof_ensure: res => res >= 0 && (capacity >= 0 → res == capacity),
+} {
+  if capacity < 0 {
+    0
+  } else {
+    capacity
+  }
+}
+
+///|
+fn bitset_words_for(
+  capacity : Int32,
+) -> Int32 where {
+  proof_ensure: words => bitset_words_ok(capacity, words),
+} {
+  if capacity <= 64 {
+    0
+  } else {
+    (capacity + 63) / 64
+  }
+}
+
+///|
+fn bitset_addr(
+  bit : Int32,
+) -> (Int32, Int32) where {
+  proof_require: bit >= 0,
+  proof_ensure: res => bitset_addr_ok(bit, res),
+} {
+  (bit / 64, bit % 64)
+}
+
+///|
 /// Creates an empty `SmallBitSet` pre-sized for at least `capacity` bits.
 ///
 /// Stays in zero-allocation inline mode when `capacity <= 64`.
 pub fn SmallBitSet::SmallBitSet(capacity~ : Int32 = 0) -> SmallBitSet {
-  let words = @verified_core.bitset_words_for(capacity)
+  let words = bitset_words_for(capacity)
   if words == 0 {
     SmallBitSet::{ inline_bits: 0UL, heap: None, }
   } else {
@@ -208,9 +244,8 @@ pub fn SmallBitSet::is_empty(self : SmallBitSet) -> Bool {
 ///|
 /// Returns the smallest set bit `>= from`, or `None` if none exists.
 pub fn SmallBitSet::next_one(self : SmallBitSet, from : Int32) -> Int32? {
-  let start = if from < 0 { 0 } else { from }
-  let start_word = start >> 6
-  let start_bit = start & 63
+  let start = clamp_nonneg(from)
+  let (start_word, start_bit) = bitset_addr(start)
   let first_mask = 0xFFFFFFFFFFFFFFFFUL << start_bit
   match self.heap {
     None => {

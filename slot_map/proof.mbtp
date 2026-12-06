@@ -1,0 +1,4 @@
+///|
+predicate key_is_null(k : Key) {
+  k.ver == 0U
+}

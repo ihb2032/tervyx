@@ -26,9 +26,10 @@
 
 ## 3. 核心不变量与形式化验证
 
-- **Why3/Z3 形式化验证（`internal/verified_core`）**：
-  - `@verified_core.clamp_nonneg`：由 `SlotMap`、`DenseSlotMap`、`SecondaryMap` 构造器**直接调用**，Z3 证明负数 `capacity` 安全截断为 `0`。
-  - `@verified_core.gen_retire` 与 `@verified_core.gen_reuse`：Z3 证明奇偶代数状态机满足：活跃奇版本 `live_ver` 经退役后必为严格更大的空闲偶版本 `free_ver`；空闲偶版本经复用后必为严格更大的活跃奇版本（且非 `0`），在未溢出的 `2^31` 次同槽复用周期内从数学上杜绝 ABA 别名。
+- **Why3/Z3 形式化验证（直接位于 `slot_map/key.mbt`、`slot_map/slot_map.mbt` + `slot_map/proof.mbtp`，`proof_enabled = true`）**：
+  - `Key::null`、`Key::is_null`、`Key::version`：直接写在公开方法上的契约由 Z3 证明空键哨兵属性（`ver == 0U && idx == 0U`）与版本观测一致性。
+  - `clamp_nonneg`：由 `SlotMap`、`DenseSlotMap`、`SecondaryMap` 构造器**直接调用**，Z3 证明负数 `capacity` 安全截断为 `0`。
+  - 边界说明：`SlotMap`、`DenseSlotMap`、`SecondaryMap` 含 `mut` 字段且使用 `Array[Slot[T]]`（`moonc-prove 1.0.0-rc1` 尚不支持 `mut` 结构体字段与可变 `Array`），故其奇偶代数生命周期与 ABA 拒绝行为通过全边界单元测试与 100% 行覆盖率验证。
 - **测试覆盖**：覆盖全生命周期增删复用、陈旧 `Key` 拒绝、`Key::null()` 边界、跨 `SlotMap`/`SecondaryMap` 同步一致性、高碎片率 `DenseSlotMap` `swap-remove` 一致性与 100% 行覆盖率。
 
 ## 4. 四后端同机 `--release` 基准测试

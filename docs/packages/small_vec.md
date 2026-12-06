@@ -20,10 +20,11 @@
 
 ## 3. 核心不变量与形式化验证
 
-- **Why3/Z3 形式化验证（`internal/verified_core`）**：
-  - `@verified_core.bitset_words_for`：由 `SmallBitSet` 构造器**直接调用**，Z3 证明 `capacity <= 64` 时精确返回 `0`（保持内联），`capacity > 64` 时满足 `words >= 2` 且 `(words - 1) * 64 < capacity <= words * 64`（最小足量字数）。
-  - `@verified_core.clamp_nonneg`：由 `StaticVec` 构造器**直接调用**，Z3 证明任意输入截断后满足 `res >= 0` 且非负输入原样保留。
-  - `@verified_core.bitset_addr`：Z3 证明任意非负位下标分解为 `(word, offset)` 满足 `word >= 0`、`0 <= offset < 64` 且 `word * 64 + offset == bit`。
+- **Why3/Z3 形式化验证（直接位于 `small_vec/small_bitset.mbt` + `small_vec/proof.mbtp`，`proof_enabled = true`）**：
+  - `bitset_words_for`：由 `SmallBitSet` 构造器**直接调用**，Z3 证明 `capacity <= 64` 时精确返回 `0`（保持内联），`capacity > 64` 时满足 `words >= 2` 且 `(words - 1) * 64 < capacity <= words * 64`（最小足量字数）。
+  - `clamp_nonneg`：由 `StaticVec` 构造器与 `SmallBitSet::next_one` **直接调用**，Z3 证明任意输入截断后满足 `res >= 0` 且非负输入原样保留。
+  - `bitset_addr`：由 `SmallBitSet::next_one` **直接调用**，Z3 证明任意非负位下标分解为 `(word, offset)` 满足 `word >= 0`、`0 <= offset < 64` 且 `word * 64 + offset == bit`。
+  - 边界说明：`SmallVec4`、`SmallVec8`、`StaticVec`、`SmallBitSet` 本身含 `mut` 字段（`moonc-prove 1.0.0-rc1` `[4207]` 尚不支持对含 `mut` 字段的 `struct` 方法直接写契约）。
 - **关键运行期不变量**：
   - `SmallVec4` / `SmallVec8` 在 `is_inline() == true` 时，`len` 严格在 `0..=4`（或 `0..=8`）且 `len..` 槽位全部清为 `None`（避免持有已弹出元素引用导致 GC 泄漏）。
   - `StaticVec` 在弹出或截断时同样清空尾部槽位为 `None`，防止悬挂引用。

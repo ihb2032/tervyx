@@ -1,0 +1,16 @@
+///|
+predicate bitset_words_ok(capacity : Int32, words : Int32) {
+  if capacity <= 64 {
+    words == 0
+  } else {
+    words >= 2 && words * 64 >= capacity && (words - 1) * 64 < capacity
+  }
+}
+
+///|
+predicate bitset_addr_ok(bit : Int32, res : (Int32, Int32)) {
+  match res {
+    (word, offset) =>
+      word >= 0 && 0 <= offset && offset < 64 && word * 64 + offset == bit
+  }
+}

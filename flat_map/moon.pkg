@@ -1,6 +1,6 @@
 import {
+  "ihb2032/tervyx/flat_map/internal/flat_map_proof",
   "ihb2032/tervyx/internal/simd_probe",
-  "ihb2032/tervyx/internal/verified_core",
   "moonbitlang/core/debug",
 }
 
