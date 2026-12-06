@@ -56,8 +56,8 @@ tables in each package handbook):
 - **`hash`**: `hash_bytes(4096 B)` runs in `381.18 ns` on `native` (**3.4×** vs `core` 32-bit `Hasher` at `1.31 µs`, ~`10.7 GB/s`) and `659.94 ns` on `wasm` (**2.0×**); `hash_string(64)` is **1.7×–2.4×** faster on `wasm`, `wasm-gc`, and `native`.
 - **`small_vec`**: `SmallBitSet` inline operations run in `16.94 ns` on `native` (**24.9×** vs `core/Map` integer set at `422.62 ns`) and `92.34 ns` on `wasm` (**11.2×**); `SmallVec4` beats `Array` across `wasm`, `wasm-gc`, `js`, and `native`.
 - **`slot_map`**: Flat SoA `SlotMap::get(1000)` beats `core/Map` across `wasm`, `wasm-gc`, `js`, and `native` (**1.53×–3.04×**, down to `786.64 ns` on `native`); `DenseSlotMap` fragmented iteration beats `core/Map` across the 4 targets (**1.41×–7.41×**).
-- **`flat_map`**: Unboxed `IntMap` beats `core/hashmap` on `js` hit (`3.04 µs` vs `4.31 µs`, **1.42×**) and miss (`2.69 µs` vs `2.95 µs`, **1.10×**), on `wasm` insert (`13.20 µs` vs `29.54 µs`, **2.24×**) and miss (`6.61 µs` vs `11.64 µs`, **1.76×**), and on `native` insert (`6.93 µs` vs `9.86 µs`, **1.42×**).
-- **`btree`**: `BTreeMap` sequential insert (1000 keys) beats `core/sorted_map` across `wasm`, `wasm-gc`, `js`, and `native` (**1.53×–4.41×**); `wasm` lookup (`26.59 µs`) is **2.55×** faster than `core/sorted_map` (`67.70 µs`).
+- **`flat_map`**: Single-probe unboxed `IntMap` beats `core/hashmap` on insert across the 4 targets (`wasm` **2.78×**, `native` **1.45×**, `wasm-gc` **1.30×**, `js` **1.03×**), on `js` hit (`3.03 µs` vs `4.06 µs`, **1.34×**) and miss (`2.70 µs` vs `2.90 µs`), and on `wasm` miss (`6.35 µs` vs `11.88 µs`, **1.87×**).
+- **`btree`**: `BTreeMap` sequential insert (1000 keys) beats `core/sorted_map` across the 4 targets (**2.23×–6.70×**); parallel flat-cursor iteration beats `core/sorted_map` on `native` (`10.03 µs` vs `13.09 µs`, **1.31×**), `wasm` (**1.12×**), and `wasm-gc` (**1.05×**); `wasm` lookup (`23.65 µs`) is **2.32×** faster.
 
 ## Reproducing Verification & Benchmarks
 

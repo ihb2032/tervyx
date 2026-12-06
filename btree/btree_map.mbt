@@ -258,29 +258,27 @@ pub fn[K : Compare, V] BTreeMap::remove(self : BTreeMap[K, V], key : K) -> V? {
 /// Returns the minimum `(key, value)` pair in `O(log n)` time, or `None` if
 /// empty.
 pub fn[K, V] BTreeMap::min(self : BTreeMap[K, V]) -> (K, V)? {
-  let mut cur = self.root
-  while cur is Some(node) {
+  guard self.root is Some(root) else { None }
+  for node = root {
     if node.is_leaf() {
-      return Some((node.keys[0], node.vals[0]))
+      return Some((node.keys.unsafe_get(0), node.vals.unsafe_get(0)))
     }
-    cur = Some(node.children[0])
+    continue node.children.unsafe_get(0)
   }
-  None
 }
 
 ///|
 /// Returns the maximum `(key, value)` pair in `O(log n)` time, or `None` if
 /// empty.
 pub fn[K, V] BTreeMap::max(self : BTreeMap[K, V]) -> (K, V)? {
-  let mut cur = self.root
-  while cur is Some(node) {
+  guard self.root is Some(root) else { None }
+  for node = root {
     if node.is_leaf() {
       let last = node.keys.length() - 1
-      return Some((node.keys[last], node.vals[last]))
+      return Some((node.keys.unsafe_get(last), node.vals.unsafe_get(last)))
     }
-    cur = Some(node.children[node.children.length() - 1])
+    continue node.children.unsafe_get(node.children.length() - 1)
   }
-  None
 }
 
 ///|
@@ -362,41 +360,47 @@ pub fn[K : Compare, V] BTreeMap::retain(
 
 ///|
 fn[K, V] push_left_spine(
-  stack : Array[(Node[K, V], Int32)],
+  nodes : Array[Node[K, V]],
+  idxs : Array[Int32],
   start : Node[K, V],
 ) -> Unit {
   for cur = start {
-    stack.push((cur, 0))
+    nodes.push(cur)
+    idxs.push(0)
     if cur.is_leaf() {
       break
     }
-    continue cur.children[0]
+    continue cur.children.unsafe_get(0)
   }
 }
 
 ///|
 /// Lazily iterates over all `(key, value)` pairs in ascending key order using
-/// `O(log n)` cursor stack space.
+/// `O(log n)` flat parallel cursor arrays (zero per-element tuple allocation).
 pub fn[K, V] BTreeMap::iter(self : BTreeMap[K, V]) -> Iter[(K, V)] {
-  let stack : Array[(Node[K, V], Int32)] = Array(capacity=self.height)
+  let nodes : Array[Node[K, V]] = Array(capacity=self.height)
+  let idxs : Array[Int32] = Array(capacity=self.height)
   if self.root is Some(r) {
-    push_left_spine(stack, r)
+    push_left_spine(nodes, idxs, r)
   }
   Iter(
     fn() {
-      while stack.pop() is Some((node, idx)) {
-        if idx < node.keys.length() {
-          let pair = (node.keys[idx], node.vals[idx])
-          if idx + 1 < node.keys.length() || !node.is_leaf() {
-            stack.push((node, idx + 1))
-          }
-          if !node.is_leaf() {
-            push_left_spine(stack, node.children[idx + 1])
-          }
-          return Some(pair)
-        }
+      let top = nodes.length() - 1
+      guard top >= 0 else { None }
+      let node = nodes.unsafe_get(top)
+      let idx = idxs.unsafe_get(top)
+      let pair = (node.keys.unsafe_get(idx), node.vals.unsafe_get(idx))
+      let next_idx = idx + 1
+      if next_idx < node.keys.length() {
+        idxs.unsafe_set(top, next_idx)
+      } else {
+        ignore(nodes.pop())
+        ignore(idxs.pop())
       }
-      None
+      if !node.is_leaf() {
+        push_left_spine(nodes, idxs, node.children.unsafe_get(next_idx))
+      }
+      Some(pair)
     },
     size_hint=self.len,
   )
@@ -411,19 +415,21 @@ pub fn[K, V] BTreeMap::iter2(self : BTreeMap[K, V]) -> Iter2[K, V] {
 
 ///|
 /// Lazily iterates over all `(key, value)` pairs with `lo <= key <= hi` in
-/// ascending order using `O(log n)` seek and cursor space.
+/// ascending order using `O(log n)` seek and flat parallel cursor arrays.
 pub fn[K : Compare, V] BTreeMap::range(
   self : BTreeMap[K, V],
   lo : K,
   hi : K,
 ) -> Iter2[K, V] {
-  let stack : Array[(Node[K, V], Int32)] = Array(capacity=self.height)
+  let nodes : Array[Node[K, V]] = Array(capacity=self.height)
+  let idxs : Array[Int32] = Array(capacity=self.height)
   if lo.compare(hi) <= 0 && self.root is Some(root) {
     for node = root {
       let pos = node.search(lo)
       let idx = if pos >= 0 { pos } else { -(pos + 1) }
       if idx < node.keys.length() {
-        stack.push((node, idx))
+        nodes.push(node)
+        idxs.push(idx)
       }
       if pos >= 0 || node.is_leaf() {
         break
@@ -433,24 +439,28 @@ pub fn[K : Compare, V] BTreeMap::range(
   }
   Iter2(
     Iter(fn() {
-      while stack.pop() is Some((node, idx)) {
-        if idx < node.keys.length() {
-          let k = node.keys[idx]
-          if k.compare(hi) > 0 {
-            stack.clear()
-            return None
-          }
-          let pair = (k, node.vals[idx])
-          if idx + 1 < node.keys.length() || !node.is_leaf() {
-            stack.push((node, idx + 1))
-          }
-          if !node.is_leaf() {
-            push_left_spine(stack, node.children[idx + 1])
-          }
-          return Some(pair)
-        }
+      let top = nodes.length() - 1
+      guard top >= 0 else { None }
+      let node = nodes.unsafe_get(top)
+      let idx = idxs.unsafe_get(top)
+      let k = node.keys.unsafe_get(idx)
+      if k.compare(hi) > 0 {
+        nodes.clear()
+        idxs.clear()
+        return None
       }
-      None
+      let pair = (k, node.vals.unsafe_get(idx))
+      let next_idx = idx + 1
+      if next_idx < node.keys.length() {
+        idxs.unsafe_set(top, next_idx)
+      } else {
+        ignore(nodes.pop())
+        ignore(idxs.pop())
+      }
+      if !node.is_leaf() {
+        push_left_spine(nodes, idxs, node.children.unsafe_get(next_idx))
+      }
+      Some(pair)
     }),
   )
 }

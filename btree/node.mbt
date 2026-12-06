@@ -31,8 +31,8 @@ priv enum ChangeRes[K, V] {
 ///|
 fn[K, V] Node::new_leaf() -> Node[K, V] {
   Node::{
-    keys: Array(capacity=MAX_KEYS),
-    vals: Array(capacity=MAX_KEYS),
+    keys: Array(capacity=MAX_KEYS + 1),
+    vals: Array(capacity=MAX_KEYS + 1),
     children: [],
   }
 }
@@ -40,9 +40,9 @@ fn[K, V] Node::new_leaf() -> Node[K, V] {
 ///|
 fn[K, V] Node::new_internal() -> Node[K, V] {
   Node::{
-    keys: Array(capacity=MAX_KEYS),
-    vals: Array(capacity=MAX_KEYS),
-    children: Array(capacity=MAX_KEYS + 1),
+    keys: Array(capacity=MAX_KEYS + 1),
+    vals: Array(capacity=MAX_KEYS + 1),
+    children: Array(capacity=MAX_KEYS + 2),
   }
 }
 
@@ -113,14 +113,19 @@ fn[K : Compare, V] Node::insert_rec(
 ) -> InsertRes[K, V] {
   let pos = self.search(key)
   if pos >= 0 {
-    let prev = self.vals[pos]
-    self.vals[pos] = val
+    let prev = self.vals.unsafe_get(pos)
+    self.vals.unsafe_set(pos, val)
     return Updated(prev)
   }
   let idx = -(pos + 1)
   if self.is_leaf() {
-    self.keys.insert(idx, key)
-    self.vals.insert(idx, val)
+    if idx == self.keys.length() {
+      self.keys.push(key)
+      self.vals.push(val)
+    } else {
+      self.keys.insert(idx, key)
+      self.vals.insert(idx, val)
+    }
     if self.keys.length() > MAX_KEYS {
       let (mk, mv, right) = self.split_overfull()
       Split(mk, mv, right)
@@ -128,13 +133,19 @@ fn[K : Compare, V] Node::insert_rec(
       Inserted
     }
   } else {
-    match self.children[idx].insert_rec(key, val) {
+    match self.children.unsafe_get(idx).insert_rec(key, val) {
       Updated(prev) => Updated(prev)
       Inserted => Inserted
       Split(mk, mv, right) => {
-        self.keys.insert(idx, mk)
-        self.vals.insert(idx, mv)
-        self.children.insert(idx + 1, right)
+        if idx == self.keys.length() {
+          self.keys.push(mk)
+          self.vals.push(mv)
+          self.children.push(right)
+        } else {
+          self.keys.insert(idx, mk)
+          self.vals.insert(idx, mv)
+          self.children.insert(idx + 1, right)
+        }
         if self.keys.length() > MAX_KEYS {
           let (pmk, pmv, pright) = self.split_overfull()
           Split(pmk, pmv, pright)

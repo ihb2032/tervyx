@@ -238,4 +238,21 @@ test "BTreeMap/BTreeSet OCaml change/update, Go append_to/range_into, and Rust e
   let s_rest : Array[Int32] = []
   s.append_to(s_rest)
   assert_eq(s_rest, [1, 3, 5])
+
+  // Multi-level range_into across internal node separators and empty/inverted ranges.
+  let deep : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap([])
+  for i in 0..<300 {
+    ignore(deep.set(i, i * 10))
+  }
+  let wide : Array[(Int32, Int32)] = []
+  deep.range_into(15, 240, wide)
+  let expected : Array[(Int32, Int32)] = []
+  for k, v in deep.range(15, 240) {
+    expected.push((k, v))
+  }
+  assert_eq(wide, expected)
+  assert_eq(wide.length(), 226)
+  let empty_r : Array[(Int32, Int32)] = []
+  deep.range_into(200, 100, empty_r)
+  assert_eq(empty_r, [])
 }
