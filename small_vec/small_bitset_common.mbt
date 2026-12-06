@@ -1,4 +1,5 @@
-// ── Formally Verified BitSet & Capacity Helpers ───────────────────────
+// Formally verified bit-addressing and capacity clamping helpers shared across
+// all backends.
 
 ///|
 fn clamp_nonneg(

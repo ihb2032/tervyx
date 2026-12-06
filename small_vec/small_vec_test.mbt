@@ -37,8 +37,8 @@ test "SmallVec4 ownership boundary, inline/spill transitions, traits, and iterat
   sv_big.each(x => sum += x)
   assert_eq(sum, 156)
   assert_false(sv_inline == sv_big)
-  assert_false(sv_inline == @small_vec.SmallVec4([1, 2, 4]))
-  assert_true(sv_inline == @small_vec.SmallVec4([1, 2, 3]))
+  assert_false(sv_inline == SmallVec4([1, 2, 4]))
+  assert_true(sv_inline == SmallVec4([1, 2, 3]))
 
   // Negative / oversized truncate and out-of-bounds guards.
   assert_eq(sv_inline.get(-1), None)
@@ -93,7 +93,7 @@ test "SmallVec4 ownership boundary, inline/spill transitions, traits, and iterat
 ///|
 test "SmallVec4 differential test against Array (4000 steps)" {
   let rng = Ref(0x1020304050607080UL)
-  let sv : @small_vec.SmallVec4[Int32] = @small_vec.SmallVec4([])
+  let sv : @small_vec.SmallVec4[Int32] = SmallVec4([])
   let ref_arr : Array[Int32] = []
   for step in 0..<4000 {
     let op = (next_rng(rng) % 10UL).to_int()
@@ -195,8 +195,8 @@ test "SmallVec8 ownership boundary and differential test (4000 steps)" {
   assert_eq(total, 141)
   assert_eq(inline_sv.iter().collect(), [1, 2, 3])
   assert_false(inline_sv == sv8)
-  assert_false(inline_sv == @small_vec.SmallVec8([1, 2, 9]))
-  assert_true(inline_sv == @small_vec.SmallVec8([1, 2, 3]))
+  assert_false(inline_sv == SmallVec8([1, 2, 9]))
+  assert_true(inline_sv == SmallVec8([1, 2, 3]))
   assert_eq(inline_sv.get(-1), None)
   assert_false(inline_sv.set(5, 0))
   assert_false(inline_sv.insert(-1, 0))
@@ -206,7 +206,7 @@ test "SmallVec8 ownership boundary and differential test (4000 steps)" {
   assert_eq(inline_sv.pop(), None)
 
   let rng = Ref(0xA1B2C3D4E5F60718UL)
-  let sv : @small_vec.SmallVec8[Int32] = @small_vec.SmallVec8([])
+  let sv : @small_vec.SmallVec8[Int32] = SmallVec8([])
   let ref_arr : Array[Int32] = []
   for step in 0..<4000 {
     let op = (next_rng(rng) % 10UL).to_int()
@@ -270,8 +270,8 @@ test "StaticVec differential test, bounds, and traits" {
   assert_true(empty.is_full())
   assert_false(empty.try_push(1))
 
-  let v : @small_vec.StaticVec[Int32] = @small_vec.StaticVec(4)
-  let other : @small_vec.StaticVec[Int32] = @small_vec.StaticVec(4)
+  let v : @small_vec.StaticVec[Int32] = StaticVec(4)
+  let other : @small_vec.StaticVec[Int32] = StaticVec(4)
   assert_true(v == other)
   assert_true(v.is_empty())
   assert_eq(v.remaining_capacity(), 4)

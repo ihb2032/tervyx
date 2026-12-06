@@ -1,4 +1,8 @@
-// ── Types & Construction ──────────────────────────────────────────────
+// SAFETY NOTE
+// `buf` is an `UninitializedArray[T]` whose initialized prefix is strictly
+// `[0, len)` with `0 <= len <= buf.length()`. Every read checks `index < len`
+// (or loops over `0..<len`), and `try_push` writes `buf[len]` before
+// incrementing `len`.
 
 ///|
 /// A fixed-capacity vector that never reallocates after construction.
@@ -10,7 +14,7 @@
 /// # Example
 /// ```mbt check
 /// test {
-///   let v : @small_vec.StaticVec[Int32] = @small_vec.StaticVec(2)
+///   let v : @small_vec.StaticVec[Int32] = StaticVec(2)
 ///   assert_true(v.try_push(10))
 ///   assert_true(v.try_push(20))
 ///   assert_false(v.try_push(30))
@@ -27,10 +31,8 @@ pub struct StaticVec[T] {
 /// values are clamped to `0`).
 pub fn[T] StaticVec::StaticVec(capacity : Int32) -> StaticVec[T] {
   let cap = clamp_nonneg(capacity)
-  StaticVec::{ buf: UninitializedArray::make(cap), len: 0, }
+  { buf: UninitializedArray::make(cap), len: 0, }
 }
-
-// ── Inspection ────────────────────────────────────────────────────────
 
 ///|
 /// Returns the current number of elements in `O(1)` time.
@@ -61,8 +63,6 @@ pub fn[T] StaticVec::is_empty(self : StaticVec[T]) -> Bool {
 pub fn[T] StaticVec::is_full(self : StaticVec[T]) -> Bool {
   self.len == self.buf.length()
 }
-
-// ── Access & Mutation ─────────────────────────────────────────────────
 
 ///|
 /// Appends `value` in `O(1)` time if space remains. Returns `false` without
@@ -139,8 +139,6 @@ pub fn[T] StaticVec::retain(
   self.len = write
 }
 
-// ── Conversion & Iteration ────────────────────────────────────────────
-
 ///|
 /// Appends all elements in order into `dst` without allocating an intermediate
 /// array (Go-style caller-buffer reuse).
@@ -164,9 +162,7 @@ pub fn[T] StaticVec::drain_into(self : StaticVec[T], dst : Array[T]) -> Unit {
 /// Copies all elements into a fresh `Array[T]`.
 pub fn[T] StaticVec::to_array(self : StaticVec[T]) -> Array[T] {
   let out : Array[T] = Array(capacity=self.len)
-  for i in 0..<self.len {
-    out.push(self.buf[i])
-  }
+  self.append_to(out)
   out
 }
 
@@ -195,8 +191,6 @@ pub fn[T] StaticVec::each(
     f(self.buf[i])
   }
 }
-
-// ── Trait Implementations ─────────────────────────────────────────────
 
 ///|
 pub impl[T : Eq] Eq for StaticVec[T] with fn equal(self, other) {

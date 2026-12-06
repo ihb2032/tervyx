@@ -1,4 +1,10 @@
-// ── Native 64-bit XXH64 (`wasm`, `wasm-gc`, `native`) ─────────────────
+// Native 64-bit XXH64 backend (`wasm`, `wasm-gc`, `native`).
+//
+// SAFETY NOTE
+// Every `unsafe_read_uint64_le`, `unsafe_read_uint32_le`, and `unsafe_get`
+// index is bounded by `[start, end)` where `end = start + len` derives from
+// the owning `BytesView` / `StringView`, and each loop guard checks the exact
+// stride (`32`, `8`, `4`, or `1`) before reading.
 
 ///|
 fn hash_bytes_impl(data : BytesView, seed : UInt64) -> UInt64 {

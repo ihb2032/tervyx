@@ -1,10 +1,17 @@
-// ── Types & Construction ──────────────────────────────────────────────
+// SAFETY NOTE
+// Cursor stacks (`nodes`, `idxs`) always have equal length (`top = nodes.length()
+// - 1 >= 0`), and every pushed `(node, idx)` satisfies `0 <= idx < node.len`.
+// Child indices `0..=node.len` are valid for every non-leaf `Node`.
 
 ///|
 /// Cache-friendly ordered map backed by a multi-way B-Tree (minimum degree 8,
 /// storing 7 to 15 keys per contiguous non-root node).
 ///
 /// Inspired by Google Abseil `btree_map` and Rust `std::collections::BTreeMap`.
+///
+/// Note: Keys must define a consistent total order under `Compare`.
+/// Floating-point `NaN` values violate total ordering and should not be used
+/// as keys.
 ///
 /// # Example
 /// ```mbt check
@@ -23,7 +30,7 @@ pub struct BTreeMap[K, V] {
 
 ///|
 fn[K, V] BTreeMap::empty() -> BTreeMap[K, V] {
-  BTreeMap::{ root: None, len: 0, height: 0, pending_split: None, }
+  { root: None, len: 0, height: 0, pending_split: None, }
 }
 
 ///|
@@ -54,8 +61,6 @@ pub fn[K : Compare, V] BTreeMap::from_iter(
   map
 }
 
-// ── Inspection ────────────────────────────────────────────────────────
-
 ///|
 /// Returns the number of entries in this map in `O(1)` time.
 pub fn[K, V] BTreeMap::length(self : BTreeMap[K, V]) -> Int32 {
@@ -67,8 +72,6 @@ pub fn[K, V] BTreeMap::length(self : BTreeMap[K, V]) -> Int32 {
 pub fn[K, V] BTreeMap::is_empty(self : BTreeMap[K, V]) -> Bool {
   self.len == 0
 }
-
-// ── Lookup & Mutation ─────────────────────────────────────────────────
 
 ///|
 /// Returns `true` if `key` exists in the map (`O(log n)`).
@@ -304,6 +307,7 @@ pub fn[K, V] BTreeMap::clear(self : BTreeMap[K, V]) -> Unit {
   self.root = None
   self.len = 0
   self.height = 0
+  self.pending_split = None
 }
 
 ///|
@@ -342,8 +346,6 @@ pub fn[K : Compare, V] BTreeMap::retain(
     ignore(self.remove(k))
   }
 }
-
-// ── Iteration & Conversion ────────────────────────────────────────────
 
 ///|
 fn[K, V] push_left_spine(
@@ -494,13 +496,9 @@ pub fn[K, V] BTreeMap::append_to(
 /// Collects all `(key, value)` pairs in ascending key order into an `Array`.
 pub fn[K, V] BTreeMap::to_array(self : BTreeMap[K, V]) -> Array[(K, V)] {
   let out : Array[(K, V)] = Array(capacity=self.len)
-  for k, v in self.iter2() {
-    out.push((k, v))
-  }
+  self.append_to(out)
   out
 }
-
-// ── Trait Implementations ─────────────────────────────────────────────
 
 ///|
 pub impl[K, V] Default for BTreeMap[K, V] with fn default() {

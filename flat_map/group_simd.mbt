@@ -1,8 +1,14 @@
-// ── V128 SIMD SwissTable Probing (`wasm` & `native`) ──────────────────
+// V128 SIMD SwissTable probing backend (`wasm`, `native`).
 //
-// Combines a single-load home-slot fast path (resolving uncollided hits and
-// direct-empty misses in 1 L1 byte check without V128 setup) with 16-byte
-// V128 SIMD group probing on collisions and lazy `CTRL_EMPTY` splatting.
+// Combines a single-load home-slot hit fast path (resolving uncollided hits in
+// 1 L1 byte check without V128 setup) with 16-byte V128 SIMD group probing on
+// collisions and lazy `CTRL_EMPTY` splatting.
+//
+// SAFETY NOTE
+// Callers ensure `cap > 0` (power of two >= 16), `mask == cap - 1`, and
+// `ctrl.length() == cap + GROUP_WIDTH`, so `@simd_probe.load_fixed16(ctrl, pos)`
+// is always in bounds for every `pos = pos & mask < cap`. At least one
+// `CTRL_EMPTY` byte exists in every table, guaranteeing loop termination.
 
 ///|
 fn[K : Eq, V] FlatHashMap::find_slot(

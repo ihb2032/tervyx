@@ -1,4 +1,8 @@
-// ── Unboxed Int32 Hashing ─────────────────────────────────────────────
+// SAFETY NOTE
+// Shares the same SwissTable layout invariants as `FlatHashMap`: when
+// `cap > 0`, `cap` is a power of two >= 16, `mask == cap - 1`,
+// `ctrl.length() == cap + GROUP_WIDTH`, and `keys_buf.length() == cap ==
+// vals_buf.length()`. Occupied slots satisfy `(ctrl[i] & 0x80) == 0`.
 
 ///|
 fn hash_int32(key : Int32) -> UInt32 {
@@ -9,8 +13,6 @@ fn hash_int32(key : Int32) -> UInt32 {
   let m = (h ^ (h >> 16)) * 0x45D9F3BU
   m ^ (m >> 16)
 }
-
-// ── Types & Construction ──────────────────────────────────────────────
 
 ///|
 /// Primitive-specialized SwissTable hash map keyed by unboxed `Int32`, inspired
@@ -45,7 +47,7 @@ pub struct IntMap[V] {
 fn[V] IntMap::empty(capacity~ : Int32 = 0) -> IntMap[V] {
   let cap = next_pow2_cap(capacity)
   if cap == 0 {
-    IntMap::{
+    {
       ctrl: FixedArray::make(0, CTRL_EMPTY),
       keys_buf: FixedArray::make(0, 0),
       vals_buf: UninitializedArray::make(0),
@@ -55,7 +57,7 @@ fn[V] IntMap::empty(capacity~ : Int32 = 0) -> IntMap[V] {
       growth_left: 0,
     }
   } else {
-    IntMap::{
+    {
       ctrl: FixedArray::make(cap + GROUP_WIDTH, CTRL_EMPTY),
       keys_buf: FixedArray::make(cap, 0),
       vals_buf: UninitializedArray::make(cap),
@@ -98,8 +100,6 @@ pub fn[V] IntMap::from_iter(iter : Iter[(Int32, V)]) -> IntMap[V] {
   map
 }
 
-// ── Inspection & Capacity ─────────────────────────────────────────────
-
 ///|
 /// Returns the number of entries stored in this map in `O(1)` time.
 pub fn[V] IntMap::length(self : IntMap[V]) -> Int32 {
@@ -117,8 +117,6 @@ pub fn[V] IntMap::is_empty(self : IntMap[V]) -> Bool {
 pub fn[V] IntMap::capacity(self : IntMap[V]) -> Int32 {
   self.cap
 }
-
-// ── Internal SwissTable Probing & Rehashing ───────────────────────────
 
 ///|
 fn[V] IntMap::set_ctrl(self : IntMap[V], idx : Int32, tag : Byte) -> Unit {
@@ -207,8 +205,6 @@ pub fn[V] IntMap::shrink_to_fit(self : IntMap[V]) -> Unit {
     self.rehash(target_cap)
   }
 }
-
-// ── Lookup & Mutation ─────────────────────────────────────────────────
 
 ///|
 /// Returns `true` if `key` exists in this map in expected `O(1)` time.
@@ -391,8 +387,6 @@ pub fn[V] IntMap::retain(
   }
 }
 
-// ── Iteration & Conversion ────────────────────────────────────────────
-
 ///|
 /// Iterates over all `(key, value)` pairs in bucket order.
 pub fn[V] IntMap::iter(self : IntMap[V]) -> Iter[(Int32, V)] {
@@ -478,8 +472,6 @@ pub fn[V] IntMap::to_array(self : IntMap[V]) -> Array[(Int32, V)] {
   self.append_to(out)
   out
 }
-
-// ── Trait Implementations ─────────────────────────────────────────────
 
 ///|
 pub impl[V] Default for IntMap[V] with fn default() {

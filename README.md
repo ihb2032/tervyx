@@ -57,7 +57,7 @@ let hits : Array[Int32] = []
 @memscan.find_all_byte_into(b"a,b,c", b',', hits)
 
 // ABA-safe generational arena
-let entities : @slot_map.SlotMap[String] = @slot_map.SlotMap()
+let entities : @slot_map.SlotMap[String] = SlotMap()
 let hero = entities.insert("hero")
 ignore(entities.update(hero, name => name + "!"))
 ```

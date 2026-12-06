@@ -1,4 +1,7 @@
-// ── Single & Multi-Byte Search ────────────────────────────────────────
+// SAFETY NOTE
+// `self.table` on `SearchValues` is always allocated with length 256 so
+// `table.unsafe_get(b.to_int())` is in bounds for every `Byte` (`0..=255`).
+// `find_bytes` guards `nlen > 0` before calling `needle.unsafe_get(0)`.
 
 ///|
 /// Finds the first index of `needle` in `haystack`, or `None` if absent.
@@ -107,8 +110,6 @@ pub fn find_all_byte_into(
   find_all_byte_into_impl(haystack, needle, dst)
 }
 
-// ── ASCII Validation ──────────────────────────────────────────────────
-
 ///|
 /// Finds the first non-ASCII byte (`>= 0x80`) in `data`, or `None` if every
 /// byte is valid 7-bit ASCII.
@@ -138,8 +139,6 @@ pub fn is_valid_ascii(data : BytesView) -> Bool {
   find_non_ascii(data) is None
 }
 
-// ── SearchValues Shared Inspection ────────────────────────────────────
-
 ///|
 /// Returns `true` if `b` belongs to this `SearchValues` set in `O(1)` time.
 ///
@@ -154,8 +153,6 @@ pub fn is_valid_ascii(data : BytesView) -> Bool {
 pub fn SearchValues::contains(self : SearchValues, b : Byte) -> Bool {
   self.table.unsafe_get(b.to_int()) != b'\x00'
 }
-
-// ── Substring Search ──────────────────────────────────────────────────
 
 ///|
 fn bytes_match_inner(
@@ -191,7 +188,7 @@ fn bytes_match_inner(
 /// Finds the first index of `needle` inside `haystack`, or `None` if absent.
 ///
 /// Returns `Some(0)` when `needle` is empty. Uses SIMD first+last byte
-/// filtering on `wasm` / `native` and unpacked 4x unrolled scanning on
+/// filtering on `wasm` / `native` and unpacked 8x unrolled scanning on
 /// `wasm-gc` / `js`.
 ///
 /// # Example

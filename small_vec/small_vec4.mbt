@@ -1,4 +1,7 @@
-// ── Types & Construction ──────────────────────────────────────────────
+// SAFETY NOTE
+// When `heap` is `Some(arr)`, `arr.length() == len`; `get` and `set` check
+// `0 <= index < len` before `arr.unsafe_get` / `arr.unsafe_set`. When `heap`
+// is `None`, `0 <= len <= 4` and inline slots `0..<len` hold `Some(_)`.
 
 ///|
 /// A growable vector storing up to 4 elements inline without allocating a
@@ -35,7 +38,7 @@ pub struct SmallVec4[T] {
 /// # Example
 /// ```mbt check
 /// test {
-///   let empty : @small_vec.SmallVec4[Int32] = @small_vec.SmallVec4([])
+///   let empty : @small_vec.SmallVec4[Int32] = SmallVec4([])
 ///   assert_true(empty.is_empty())
 ///   let small = @small_vec.SmallVec4([10, 20])
 ///   assert_eq(small.length(), 2)
@@ -45,7 +48,7 @@ pub struct SmallVec4[T] {
 pub fn[T] SmallVec4::SmallVec4(values : ArrayView[T]) -> SmallVec4[T] {
   let n = values.length()
   if n <= 4 {
-    let v : SmallVec4[T] = SmallVec4::{
+    let v = SmallVec4::{
       len: n,
       e0: None,
       e1: None,
@@ -58,7 +61,7 @@ pub fn[T] SmallVec4::SmallVec4(values : ArrayView[T]) -> SmallVec4[T] {
     }
     v
   } else {
-    SmallVec4::{
+    {
       len: n,
       e0: None,
       e1: None,
@@ -79,8 +82,6 @@ pub fn[T] SmallVec4::from_iter(iter : Iter[T]) -> SmallVec4[T] {
   v
 }
 
-// ── Inspection ────────────────────────────────────────────────────────
-
 ///|
 /// Returns the number of elements stored in this vector in `O(1)` time.
 pub fn[T] SmallVec4::length(self : SmallVec4[T]) -> Int32 {
@@ -98,8 +99,6 @@ pub fn[T] SmallVec4::is_empty(self : SmallVec4[T]) -> Bool {
 pub fn[T] SmallVec4::is_inline(self : SmallVec4[T]) -> Bool {
   self.heap is None
 }
-
-// ── Internal Inline Helpers ───────────────────────────────────────────
 
 ///|
 fn[T] SmallVec4::get_inline(self : SmallVec4[T], index : Int32) -> T? {
@@ -146,8 +145,6 @@ fn[T] SmallVec4::spill(self : SmallVec4[T], extra : T) -> Unit {
   self.heap = Some(arr)
   self.len = arr.length()
 }
-
-// ── Access & Mutation ─────────────────────────────────────────────────
 
 ///|
 /// Returns the element at `index`, or `None` if `index` is out of bounds (`O(1)`).
@@ -322,7 +319,7 @@ pub fn[T] SmallVec4::clear(self : SmallVec4[T]) -> Unit {
 /// Shortens the vector to `new_len` elements (no-op if `new_len >= length`).
 /// Negative `new_len` truncates to `0`.
 pub fn[T] SmallVec4::truncate(self : SmallVec4[T], new_len : Int32) -> Unit {
-  let target = if new_len < 0 { 0 } else { new_len }
+  let target = clamp_nonneg(new_len)
   guard target < self.len else { () }
   match self.heap {
     Some(arr) => arr.truncate(target)
@@ -384,8 +381,6 @@ pub fn[T] SmallVec4::shrink_to_inline(self : SmallVec4[T]) -> Unit {
     self.heap = None
   }
 }
-
-// ── Conversion & Iteration ────────────────────────────────────────────
 
 ///|
 /// Appends all elements in order into `dst` without allocating an intermediate
@@ -472,8 +467,6 @@ pub fn[T] SmallVec4::each(
       }
   }
 }
-
-// ── Trait Implementations ─────────────────────────────────────────────
 
 ///|
 pub impl[T] Default for SmallVec4[T] with fn default() {

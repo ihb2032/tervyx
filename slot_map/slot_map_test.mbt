@@ -14,7 +14,7 @@ test "Key null sentinel and #valtype traits" {
   assert_eq(null_key, @slot_map.Key::null())
   assert_eq(null_key.index(), 0)
   assert_eq(null_key.version(), 0U)
-  let sm : @slot_map.SlotMap[Int32] = @slot_map.SlotMap(capacity=-4)
+  let sm : @slot_map.SlotMap[Int32] = SlotMap(capacity=-4)
   assert_false(sm.contains(null_key))
   assert_eq(sm.get(null_key), None)
   assert_false(sm.set(null_key, 1))
@@ -38,7 +38,7 @@ test "SlotMap ABA protection, traits, insert_with_key, retain, drain, and 5000-s
   assert_true(def.is_empty())
   debug_inspect(def, content="<SlotMap: {}>")
 
-  let sm : @slot_map.SlotMap[Int32] = @slot_map.SlotMap(capacity=4)
+  let sm : @slot_map.SlotMap[Int32] = SlotMap(capacity=4)
   let self_key = sm.insert_with_key(k => k.index() * 10 + 7)
   assert_eq(sm.get(self_key), Some(7))
   assert_true(sm.update(self_key, v => v + 1))
@@ -79,7 +79,7 @@ test "SlotMap ABA protection, traits, insert_with_key, retain, drain, and 5000-s
 
   // Randomized 5000-step differential test vs Map[Key, Int32] + stale key bank.
   let rng = Ref(0x13579BDF2468ACE0UL)
-  let map : @slot_map.SlotMap[Int32] = @slot_map.SlotMap()
+  let map : @slot_map.SlotMap[Int32] = SlotMap()
   let ref_map : Map[@slot_map.Key, Int32] = Map([])
   let live_keys : Array[@slot_map.Key] = []
   let stale_keys : Array[@slot_map.Key] = []
@@ -148,9 +148,7 @@ test "DenseSlotMap 5000-step differential test, traits, and dense packing" {
   assert_true(def.is_empty())
   debug_inspect(def, content="<DenseSlotMap: {}>")
 
-  let empty : @slot_map.DenseSlotMap[Int32] = @slot_map.DenseSlotMap(
-    capacity=-2,
-  )
+  let empty : @slot_map.DenseSlotMap[Int32] = DenseSlotMap(capacity=-2)
   let null_key = @slot_map.Key::null()
   assert_false(empty.contains(null_key))
   assert_eq(empty.get(null_key), None)
@@ -178,7 +176,7 @@ test "DenseSlotMap 5000-step differential test, traits, and dense packing" {
   assert_true(empty.is_empty())
 
   let rng = Ref(0x2468ACE013579BDFUL)
-  let dsm : @slot_map.DenseSlotMap[Int32] = @slot_map.DenseSlotMap()
+  let dsm : @slot_map.DenseSlotMap[Int32] = DenseSlotMap()
   let ref_map : Map[@slot_map.Key, Int32] = Map([])
   let live_keys : Array[@slot_map.Key] = []
   let stale_keys : Array[@slot_map.Key] = []
@@ -248,8 +246,8 @@ test "SecondaryMap version safety, traits, and differential test" {
   assert_true(def.is_empty())
   debug_inspect(def, content="<SecondaryMap: {}>")
 
-  let primary : @slot_map.SlotMap[String] = @slot_map.SlotMap()
-  let sec : @slot_map.SecondaryMap[Int32] = @slot_map.SecondaryMap(capacity=-1)
+  let primary : @slot_map.SlotMap[String] = SlotMap()
+  let sec : @slot_map.SecondaryMap[Int32] = SecondaryMap(capacity=-1)
   let null_key = @slot_map.Key::null()
   assert_eq(sec.set(null_key, 1), None)
   assert_false(sec.contains(null_key))

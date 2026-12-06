@@ -1,3 +1,7 @@
+// SAFETY NOTE
+// `load_fixed16` and `load_bytes_view16` perform unchecked 16-byte SIMD vector
+// loads. Every caller must guarantee `offset >= 0 && offset + 16 <= length`.
+
 ///|
 /// Broadcasts a single byte across all 16 lanes of a `V128` vector.
 pub fn splat_byte(b : Byte) -> V128 {

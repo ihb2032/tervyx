@@ -2,14 +2,6 @@
 package "ihb2032/tervyx/internal/simd_probe"
 
 // Values
-pub const CTRL_DELETED : Byte = b'\xFE'
-
-pub const CTRL_EMPTY : Byte = b'\x80'
-
-pub const CTRL_SENTINEL : Byte = b'\xFF'
-
-pub const GROUP_WIDTH : Int32 = 16
-
 pub fn high_bit_mask(V128) -> UInt32
 
 pub fn load_bytes_view16(BytesView, Int32) -> V128
@@ -17,10 +9,6 @@ pub fn load_bytes_view16(BytesView, Int32) -> V128
 pub fn load_fixed16(FixedArray[Byte], Int32) -> V128
 
 pub fn match_both_eq_mask(V128, V128, V128, V128) -> UInt32
-
-pub fn match_byte16(FixedArray[Byte], Int32, Byte) -> UInt32
-
-pub fn match_byte_and_empty16(FixedArray[Byte], Int32, Byte) -> UInt32
 
 pub fn match_empty16(FixedArray[Byte], Int32) -> UInt32
 
@@ -35,8 +23,6 @@ pub fn match_eq3_mask(V128, V128, V128, V128) -> UInt32
 pub fn match_eq4_mask(V128, V128, V128, V128, V128) -> UInt32
 
 pub fn match_eq_mask(V128, V128) -> UInt32
-
-pub fn match_full16(FixedArray[Byte], Int32) -> UInt32
 
 pub fn match_nibble_lut_mask(V128, V128, V128) -> UInt32
 

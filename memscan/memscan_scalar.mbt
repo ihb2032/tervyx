@@ -1,11 +1,14 @@
-// ── Unpacked Unrolled Byte Scanning (`wasm-gc` & `js`) ────────────────
+// Unpacked unrolled byte scanning backend (`wasm-gc`, `js`).
 //
 // On `wasm-gc`, `Bytes` is a GC `(array (mut i8))` without linear-memory
-// `v128.load` (so `load_bytes_view16` lowers to 16 scalar loads + 16
-// `i8x16.replace_lane` ops); on `js`, `Bytes` is a `Uint8Array`. Unpacking
-// `BytesView::data()` and `start_offset()` once outside each loop and running
-// 4x/8x unrolled loops outperforms lane-packing on `wasm-gc` and avoids
-// per-byte view offset arithmetic on `js`.
+// `v128.load`; on `js`, `Bytes` is a `Uint8Array`. Unpacking `BytesView::data()`
+// and `start_offset()` once outside each loop and running 4x/8x unrolled loops
+// avoids lane-packing overhead on `wasm-gc` and per-byte view arithmetic on `js`.
+//
+// SAFETY NOTE
+// Every `buf.unsafe_get(idx)` is bounded by `[start, end)` derived from the
+// owning `BytesView` with explicit stride checks (`8`, `4`, or `1`), and
+// `self.table` on `SearchValues` has fixed length 256 covering every `Byte` value.
 
 ///|
 fn find_byte_impl(haystack : BytesView, needle : Byte) -> Int32? {
@@ -182,7 +185,20 @@ fn find_non_ascii_impl(data : BytesView) -> Int32? {
 
 ///|
 /// Precomputed lookup table for scanning arbitrary byte sets, inspired by
-/// .NET `SearchValues<Byte>`.
+/// .NET `SearchValues<Byte>` and `simdjson` nibble classification.
+///
+/// Uses SIMD strategy dispatch on `wasm` / `native` (empty fast path, 1–4 byte
+/// parallel equality, contiguous range `[lo..=hi]`, or 4-bit nibble-LUT) and
+/// 4x unrolled table lookups on `wasm-gc` / `js`.
+///
+/// # Example
+/// ```mbt check
+/// test {
+///   let delims = @memscan.SearchValues(b"\"\\\r\n")
+///   debug_inspect(delims.find_any(b"plain text\nnext"), content="Some(10)")
+///   debug_inspect(delims.find_any_except(b"\r\n\"ok"), content="Some(3)")
+/// }
+/// ```
 pub struct SearchValues {
   priv table : FixedArray[Byte]
 }
@@ -194,7 +210,7 @@ pub fn SearchValues::SearchValues(needles : BytesView) -> SearchValues {
   for b in needles {
     table[b.to_int()] = b'\x01'
   }
-  SearchValues::{ table, }
+  { table, }
 }
 
 ///|

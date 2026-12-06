@@ -1,4 +1,10 @@
-// ── B-Tree Node Parameters & Layout ───────────────────────────────────
+// SAFETY NOTE
+// Every `Node` allocates `keys` and `vals` with fixed length `NODE_CAP` (16),
+// leaving one spare slot so an insertion can push `len` to 16 immediately
+// before `split_overfull` splits it back into 7 + 8 keys. Internal nodes
+// allocate `children` with fixed length `CHILDREN_CAP` (17), storing `len + 1`
+// live children (`0..=len`). Leaf nodes store an empty `children` array (`[]`).
+// Every `unsafe_get` / `unsafe_set` operates within these capacity bounds.
 
 ///|
 const MIN_KEYS : Int32 = 7
@@ -29,7 +35,7 @@ priv struct SplitNode[K, V] {
 
 ///|
 fn[K, V] Node::new_leaf_with(k : K, v : V) -> Node[K, V] {
-  Node::{
+  {
     keys: FixedArray::make(NODE_CAP, k),
     vals: FixedArray::make(NODE_CAP, v),
     children: [],
@@ -46,7 +52,7 @@ fn[K, V] Node::new_internal_with(
 ) -> Node[K, V] {
   let children = FixedArray::make(CHILDREN_CAP, left)
   children.unsafe_set(1, right)
-  Node::{
+  {
     keys: FixedArray::make(NODE_CAP, k),
     vals: FixedArray::make(NODE_CAP, v),
     children,
@@ -58,8 +64,6 @@ fn[K, V] Node::new_internal_with(
 fn[K, V] Node::is_leaf(self : Node[K, V]) -> Bool {
   self.children.length() == 0
 }
-
-// ── Formally Verified Node Search & Split Kernels ─────────────────────
 
 ///|
 /// Formally verified unrolled branchless-friendly radix-2 binary search over
@@ -116,8 +120,6 @@ fn btree_split_counts(
   let right = max_keys - min_keys
   (left, right)
 }
-
-// ── Fixed-Buffer Slot Helpers ─────────────────────────────────────────
 
 ///|
 fn[K, V] Node::insert_kv_at(
@@ -182,8 +184,6 @@ fn[K, V] Node::remove_child_at(
   removed
 }
 
-// ── Node Split, Insert & Rebalance ────────────────────────────────────
-
 ///|
 /// Splits an overfull node (`len == MAX_KEYS + 1 == 16`) around median index
 /// `MIN_KEYS` (`7`): left retains `0..<7` (7 keys), median `7` is promoted,
@@ -224,7 +224,7 @@ fn[K, V] Node::split_overfull(self : Node[K, V]) -> SplitNode[K, V] {
     children: right_children,
     len: right_count,
   }
-  SplitNode::{ key: med_k, val: med_v, right, }
+  { key: med_k, val: med_v, right, }
 }
 
 ///|

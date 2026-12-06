@@ -1,4 +1,4 @@
-// ── Fused H2-Tagged Scalar Linear Probing (`wasm-gc` & `js`) ──────────
+// Fused H2-tagged scalar linear probing backend (`wasm-gc`, `js`).
 //
 // Without hardware 16-byte SIMD, constructing two 16-bit masks per group costs
 // 32 byte loads even on an immediate hit or empty slot. On non-SIMD targets we
@@ -7,9 +7,14 @@
 // - immediate miss at empty slot: 1 ctrl byte load
 // - collision filtering: H2 rejects 127/128 non-matching keys without touching
 //   `keys_buf`
-// - `can_erase_to_empty` only converts `idx` back to `CTRL_EMPTY` when
+// - `can_erase_to_empty` converts `idx` back to `CTRL_EMPTY` only when
 //   `ctrl[(idx + 1) & mask] == CTRL_EMPTY`, preserving the invariant that no
-//   `CTRL_EMPTY` ever appears between any live key's home slot and its position.
+//   `CTRL_EMPTY` appears between a live key's home slot and its position.
+//
+// SAFETY NOTE
+// Callers ensure `cap > 0` (power of two >= 16) and `mask == cap - 1`, so
+// `idx & mask` is always in `0..<cap` and `ctrl` contains at least one
+// `CTRL_EMPTY` slot ensuring termination.
 
 ///|
 fn[K : Eq, V] FlatHashMap::find_slot(

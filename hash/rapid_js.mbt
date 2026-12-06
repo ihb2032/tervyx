@@ -1,11 +1,15 @@
-// ── Zero-BigInt 32-bit Split XXH64 (`js`) ─────────────────────────────
+// Zero-BigInt 32-bit split XXH64 backend (`js`).
 //
 // On `js`, MoonBit lowers `UInt64` operations to heap-allocated `BigInt` calls
-// (`BigInt.asUintN(64, ...)`) and `UInt32` additions to `(a >>> 0) + (b >>> 0)`
-// Float64 coercions. Splitting 64-bit words into signed 32-bit `Int32`
-// `(lo, hi)` halves keeps all additions (`| 0`) and multiplications
-// (`Math.imul`) in V8 32-bit integer registers while remaining bit-for-bit
-// identical to reference XXH64.
+// (`BigInt.asUintN(64, ...)`) and `UInt32` additions to Float64 coercions.
+// Splitting 64-bit words into signed 32-bit `Int32` `(lo, hi)` halves keeps
+// additions (`| 0`) and multiplications (`Math.imul`) in V8 32-bit integer
+// registers while remaining bit-for-bit identical to reference XXH64.
+//
+// SAFETY NOTE
+// Every `unsafe_get` index in `read_i32_le`, `hash_bytes_impl`, and
+// `hash_string_impl` is bounded by `[start, end)` from the owning view, with
+// explicit stride guards (`32`, `8`, `4`, `1`) before every load.
 
 ///|
 const P1_HI : Int32 = -1640531535 // 0x9E3779B1

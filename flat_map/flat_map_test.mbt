@@ -13,7 +13,7 @@ test "FlatHashMap basic operations, ownership boundary, traits, and iterators" {
   assert_true(def.is_empty())
   debug_inspect(def, content="<FlatHashMap: {}>")
 
-  let empty : @flat_map.FlatHashMap[Int32, Int32] = @flat_map.FlatHashMap([])
+  let empty : @flat_map.FlatHashMap[Int32, Int32] = FlatHashMap([])
   assert_true(empty.is_empty())
   assert_eq(empty.capacity(), 0)
   assert_false(empty.contains(1))
@@ -63,7 +63,7 @@ test "FlatHashMap basic operations, ownership boundary, traits, and iterators" {
 ///|
 test "FlatHashMap 15000-step randomized differential test against Map" {
   let rng = Ref(0xCAFE0123456789ABUL)
-  let fm : @flat_map.FlatHashMap[Int32, Int32] = @flat_map.FlatHashMap([])
+  let fm : @flat_map.FlatHashMap[Int32, Int32] = FlatHashMap([])
   let ref_map : Map[Int32, Int32] = Map([])
   for step in 0..<15000 {
     let op = (next_rng(rng) % 12UL).to_int()
@@ -177,7 +177,7 @@ test "FlatHashSet operations, traits, and differential test" {
   assert_true(s1.is_disjoint(s3))
   assert_true(s3.is_disjoint(s1))
   s2.retain(x => x <= 3)
-  assert_true(s2 == @flat_map.FlatHashSet([2, 3]))
+  assert_true(s2 == FlatHashSet([2, 3]))
   s2.clear()
   assert_true(s2.is_empty())
 }
@@ -188,7 +188,7 @@ test "SortedFlatMap operations, ownership, traits, and 4000-step differential te
   assert_true(def.is_empty())
   debug_inspect(def, content="<SortedFlatMap: {}>")
 
-  let empty : @flat_map.SortedFlatMap[Int32, Int32] = @flat_map.SortedFlatMap(
+  let empty : @flat_map.SortedFlatMap[Int32, Int32] = SortedFlatMap(
     [],
     capacity=-1,
   )
@@ -228,7 +228,7 @@ test "SortedFlatMap operations, ownership, traits, and 4000-step differential te
 
   // Differential test against Map[Int32, Int32].
   let rng = Ref(0xFEDCBA9876543210UL)
-  let flat : @flat_map.SortedFlatMap[Int32, Int32] = @flat_map.SortedFlatMap([])
+  let flat : @flat_map.SortedFlatMap[Int32, Int32] = SortedFlatMap([])
   let ref_map : Map[Int32, Int32] = Map([])
   for step in 0..<4000 {
     let op = (next_rng(rng) % 6UL).to_int()
@@ -267,7 +267,7 @@ test "SortedFlatMap operations, ownership, traits, and 4000-step differential te
 ///|
 test "FlatHashMap/FlatHashSet/SortedFlatMap OCaml change/update, Go append_to/range_into, and Rust extract_if" {
   // FlatHashMap: change (absent->None, absent->Some, present->Some, present->None), update, extract_if, append_to.
-  let fm : @flat_map.FlatHashMap[Int32, Int32] = @flat_map.FlatHashMap([])
+  let fm : @flat_map.FlatHashMap[Int32, Int32] = FlatHashMap([])
   fm.change(1, prev => {
     assert_eq(prev, None)
     None
@@ -330,7 +330,7 @@ test "FlatHashMap/FlatHashSet/SortedFlatMap OCaml change/update, Go append_to/ra
 
   // Edge cases: negative capacity clamp, empty FlatHashSet::clear, removing
   // last SortedFlatMap element, and equal-length inequality comparison.
-  let neg_sm : @flat_map.SortedFlatMap[Int32, Int32] = @flat_map.SortedFlatMap(
+  let neg_sm : @flat_map.SortedFlatMap[Int32, Int32] = SortedFlatMap(
     [],
     capacity=-5,
   )
@@ -338,13 +338,9 @@ test "FlatHashMap/FlatHashSet/SortedFlatMap OCaml change/update, Go append_to/ra
   ignore(neg_sm.set(1, 10))
   assert_eq(neg_sm.remove(1), Some(10))
   assert_true(neg_sm.is_empty())
-  let empty_set : @flat_map.FlatHashSet[Int32] = @flat_map.FlatHashSet([])
+  let empty_set : @flat_map.FlatHashSet[Int32] = FlatHashSet([])
   empty_set.clear()
   assert_true(empty_set.is_empty())
-  assert_false(
-    @flat_map.SortedFlatMap([(1, 10)]) == @flat_map.SortedFlatMap([(1, 20)]),
-  )
-  assert_false(
-    @flat_map.SortedFlatMap([(1, 10)]) == @flat_map.SortedFlatMap([(2, 10)]),
-  )
+  assert_false(@flat_map.SortedFlatMap([(1, 10)]) == SortedFlatMap([(1, 20)]))
+  assert_false(@flat_map.SortedFlatMap([(1, 10)]) == SortedFlatMap([(2, 10)]))
 }

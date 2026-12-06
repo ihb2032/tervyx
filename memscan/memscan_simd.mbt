@@ -1,3 +1,10 @@
+// V128 SIMD byte scanning backend (`wasm`, `native`).
+//
+// SAFETY NOTE
+// Every `@simd_probe.load_bytes_view16(view, off)` executes only when
+// `off >= 0 && off + 16 <= view.length()`, and every scalar `unsafe_get` index
+// is guarded by the loop range `0..<len` (or `0..<limit` with `last_off < nlen`).
+
 ///|
 fn find_byte_impl(haystack : BytesView, needle : Byte) -> Int32? {
   let len = haystack.length()
@@ -213,7 +220,7 @@ fn find_non_ascii_impl(data : BytesView) -> Int32? {
   None
 }
 
-// ── SearchValues Strategy Codes ───────────────────────────────────────
+// SearchValues strategy codes:
 // 0 = empty set
 // 1 = 1..=4 unique bytes (baseline SSE2/Wasm-SIMD `match_eq4_mask`, no swizzle)
 // 2 = contiguous byte range [lo..=hi] (baseline SSE2 `match_range_mask`, no swizzle)
@@ -223,10 +230,9 @@ fn find_non_ascii_impl(data : BytesView) -> Int32? {
 /// Precomputed lookup table for scanning arbitrary byte sets, inspired by
 /// .NET `SearchValues<Byte>` and `simdjson` nibble classification.
 ///
-/// Automatically selects the fastest baseline-SIMD strategy at construction
-/// time: empty fast path, 1–4 byte parallel equality (`i8x16_eq`, no SSSE3
-/// `swizzle` needed), contiguous byte range (`[lo..=hi]`), or 4-bit nibble-LUT
-/// classification for general larger sets.
+/// Uses SIMD strategy dispatch on `wasm` / `native` (empty fast path, 1–4 byte
+/// parallel equality, contiguous range `[lo..=hi]`, or 4-bit nibble-LUT) and
+/// 4x unrolled table lookups on `wasm-gc` / `js`.
 ///
 /// # Example
 /// ```mbt check
@@ -308,7 +314,7 @@ pub fn SearchValues::SearchValues(needles : BytesView) -> SearchValues {
   } else {
     (3, zero, zero, zero, zero)
   }
-  SearchValues::{
+  {
     strategy,
     v0,
     v1,

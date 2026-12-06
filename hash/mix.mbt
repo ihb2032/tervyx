@@ -1,5 +1,3 @@
-// ── Constants ─────────────────────────────────────────────────────────
-
 ///|
 /// Default seed shared by the one-shot and streaming non-cryptographic hash
 /// functions in this package.
@@ -24,8 +22,6 @@ const PRIME64_5 : UInt64 = 0x27D4EB2F165667C5UL
 fn rotl64(x : UInt64, r : Int32) -> UInt64 {
   (x << r) | (x >> (64 - r))
 }
-
-// ── Mixing & Primitive Hashing ────────────────────────────────────────
 
 ///|
 /// Full-avalanche 64-bit bijective integer mixer (Stafford Mix13 / SplitMix64).

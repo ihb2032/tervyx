@@ -1,4 +1,8 @@
-// ── Types & Construction ──────────────────────────────────────────────
+// SAFETY NOTE
+// `vers` and `pos_or_next` have equal length; `keys_arr` and `vals_arr` have
+// equal length. Every live slot `idx` with odd `vers[idx]` stores a valid
+// dense index `pos_or_next[idx] < vals_arr.length()`, and every key lookup
+// checks `key.idx < vers.length()` (unsigned) before unchecked indexing.
 
 ///|
 /// Generational arena map that keeps all live keys and values packed densely in
@@ -10,7 +14,7 @@
 /// # Example
 /// ```mbt check
 /// test {
-///   let dsm : @slot_map.DenseSlotMap[Int32] = @slot_map.DenseSlotMap()
+///   let dsm : @slot_map.DenseSlotMap[Int32] = DenseSlotMap()
 ///   let k1 = dsm.insert(10)
 ///   let k2 = dsm.insert(20)
 ///   debug_inspect(dsm.remove(k1), content="Some(10)")
@@ -33,7 +37,7 @@ pub struct DenseSlotMap[T] {
 /// Negative `capacity` values are clamped to `0`.
 pub fn[T] DenseSlotMap::DenseSlotMap(capacity~ : Int32 = 0) -> DenseSlotMap[T] {
   let cap = clamp_nonneg(capacity)
-  DenseSlotMap::{
+  {
     vers: Array(capacity=cap),
     pos_or_next: Array(capacity=cap),
     keys_arr: Array(capacity=cap),
@@ -41,8 +45,6 @@ pub fn[T] DenseSlotMap::DenseSlotMap(capacity~ : Int32 = 0) -> DenseSlotMap[T] {
     free_head: -1,
   }
 }
-
-// ── Inspection ────────────────────────────────────────────────────────
 
 ///|
 /// Returns the number of live entries in `O(1)` time.
@@ -56,25 +58,23 @@ pub fn[T] DenseSlotMap::is_empty(self : DenseSlotMap[T]) -> Bool {
   self.vals_arr.is_empty()
 }
 
-// ── Lookup & Mutation ─────────────────────────────────────────────────
-
 ///|
 /// Inserts `value` into the dense array in amortized `O(1)` time and returns
 /// its generational `Key`.
 pub fn[T] DenseSlotMap::insert(self : DenseSlotMap[T], value : T) -> Key {
   let dense_pos = self.vals_arr.length()
-  let key = if self.free_head >= 0 {
+  let key : Key = if self.free_head >= 0 {
     let idx = self.free_head
     self.free_head = self.pos_or_next.unsafe_get(idx)
     let ver = self.vers.unsafe_get(idx) + 1U
     self.vers.unsafe_set(idx, ver)
     self.pos_or_next.unsafe_set(idx, dense_pos)
-    Key::{ idx: idx.reinterpret_as_uint(), ver, }
+    { idx: idx.reinterpret_as_uint(), ver, }
   } else {
     let idx = self.vers.length()
     self.vers.push(1U)
     self.pos_or_next.push(dense_pos)
-    Key::{ idx: idx.reinterpret_as_uint(), ver: 1U, }
+    { idx: idx.reinterpret_as_uint(), ver: 1U, }
   }
   self.keys_arr.push(key)
   self.vals_arr.push(value)
@@ -253,8 +253,6 @@ pub fn[T] DenseSlotMap::append_to(
   }
 }
 
-// ── Iteration ─────────────────────────────────────────────────────────
-
 ///|
 /// Iterates over all live values in contiguous memory order.
 pub fn[T] DenseSlotMap::values(self : DenseSlotMap[T]) -> Iter[T] {
@@ -287,8 +285,6 @@ pub fn[T] DenseSlotMap::iter(self : DenseSlotMap[T]) -> Iter[(Key, T)] {
 pub fn[T] DenseSlotMap::iter2(self : DenseSlotMap[T]) -> Iter2[Key, T] {
   Iter2(self.iter())
 }
-
-// ── Trait Implementations ─────────────────────────────────────────────
 
 ///|
 pub impl[T] Default for DenseSlotMap[T] with fn default() {

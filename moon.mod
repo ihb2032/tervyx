@@ -4,7 +4,7 @@ version = "0.1.0"
 
 supported_targets = [ "wasm", "wasm-gc", "js", "native" ]
 
-warnings = "+a-unnecessary_annotation-test_unqualified_package-unqualified_local_using-missing_invariant-missing_reasoning-alert_visibility"
+warnings = "+a-missing_invariant-missing_reasoning"
 
 readme = "README.md"
 

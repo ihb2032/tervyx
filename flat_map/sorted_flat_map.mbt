@@ -1,4 +1,8 @@
-// ── Types & Construction ──────────────────────────────────────────────
+// SAFETY NOTE
+// `keys_arr` and `vals_arr` always have equal length `cap >= len >= 0`, with
+// `keys_arr[0..<len]` strictly sorted in ascending `Compare` order. Every
+// `unsafe_get` / `unsafe_set` operates within `0..<len` (or `0..<=len` after
+// `ensure_cap` guarantees `len < cap`).
 
 ///|
 /// Sorted associative map backed by two parallel contiguous `FixedArray`
@@ -8,6 +12,10 @@
 /// Excels for read-heavy small-to-medium ordered maps where minimal memory
 /// footprint, formally verified `O(log n)` binary-search lookup, and contiguous
 /// cache-line iteration beat pointer-based trees.
+///
+/// Note: Keys must define a consistent total order under `Compare`.
+/// Floating-point `NaN` values violate total ordering and should not be used
+/// as keys.
 ///
 /// # Example
 /// ```mbt check
@@ -26,7 +34,7 @@ pub struct SortedFlatMap[K, V] {
 
 ///|
 fn[K, V] SortedFlatMap::empty(capacity~ : Int32 = 0) -> SortedFlatMap[K, V] {
-  SortedFlatMap::{ keys_arr: [], vals_arr: [], len: 0, init_cap: capacity, }
+  { keys_arr: [], vals_arr: [], len: 0, init_cap: capacity, }
 }
 
 ///|
@@ -88,8 +96,6 @@ pub fn[K : Compare, V] SortedFlatMap::from_iter(
   }
   map
 }
-
-// ── Internal Storage Helpers ──────────────────────────────────────────
 
 ///|
 fn[K, V] SortedFlatMap::ensure_cap(
@@ -173,8 +179,6 @@ fn[K, V] SortedFlatMap::truncate_to(
     self.len = new_len
   }
 }
-
-// ── Inspection & Formally Verified Binary Search ──────────────────────
 
 ///|
 /// Returns the number of entries in this map in `O(1)` time.
@@ -302,8 +306,6 @@ fn[K : Compare, V] SortedFlatMap::search(
 ) -> Int32 {
   sorted_search(self.keys_arr, self.len, key)
 }
-
-// ── Lookup & Mutation ─────────────────────────────────────────────────
 
 ///|
 /// Returns `true` if `key` is present (`O(log n)`).
@@ -479,8 +481,6 @@ pub fn[K, V] SortedFlatMap::extract_if(
   self.truncate_to(write)
 }
 
-// ── Iteration & Conversion ────────────────────────────────────────────
-
 ///|
 /// Iterates over all `(key, value)` pairs with `lo <= key <= hi` in ascending
 /// order.
@@ -609,8 +609,6 @@ pub fn[K, V] SortedFlatMap::to_array(
   self.append_to(out)
   out
 }
-
-// ── Trait Implementations ─────────────────────────────────────────────
 
 ///|
 pub impl[K, V] Default for SortedFlatMap[K, V] with fn default() {

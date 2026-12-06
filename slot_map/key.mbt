@@ -1,5 +1,3 @@
-// ── Types & Construction ──────────────────────────────────────────────
-
 ///|
 /// Unboxed generational handle for `SlotMap`, `DenseSlotMap`, and `SecondaryMap`.
 ///
@@ -27,10 +25,8 @@ pub struct Key {
 pub fn Key::null() -> Key where {
   proof_ensure: res => key_is_null(res) && res.idx == 0U,
 } {
-  Key::{ idx: 0U, ver: 0U, }
+  { idx: 0U, ver: 0U, }
 }
-
-// ── Inspection ────────────────────────────────────────────────────────
 
 ///|
 /// Returns `true` if this key is the null sentinel (`version == 0`).
@@ -57,8 +53,6 @@ pub fn Key::version(
 } {
   self.ver
 }
-
-// ── Trait Implementations ─────────────────────────────────────────────
 
 ///|
 pub impl Default for Key with fn default() {

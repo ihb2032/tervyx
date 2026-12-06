@@ -1,9 +1,16 @@
-// ── Types & Construction ──────────────────────────────────────────────
+// Native 64-bit SmallBitSet backend (`wasm`, `wasm-gc`, `native`).
+//
+// SAFETY NOTE
+// `ensure_word(word)` guarantees `word < arr.length()` before `unsafe_get` /
+// `unsafe_set`; `remove` and `contains` check `word < arr.length()` explicitly.
 
 ///|
-/// Compact bit set storing bits `0..63` inline in a single `UInt64` with zero
-/// heap allocation, spilling transparently to `FixedArray[UInt64]` only when a
-/// bit `>= 64` is inserted.
+/// Compact bit set storing bits `0..63` inline with zero heap allocation,
+/// spilling transparently only when a bit `>= 64` is inserted.
+///
+/// Uses a single `UInt64` inline word (`FixedArray[UInt64]` on spill) on
+/// `wasm`, `wasm-gc`, and `native`, and zero-`BigInt` 32-bit `Int32` halves on
+/// `js`.
 ///
 /// # Example
 /// ```mbt check
@@ -23,17 +30,16 @@ pub struct SmallBitSet {
 ///|
 /// Creates an empty `SmallBitSet` pre-sized for at least `capacity` bits.
 ///
-/// Stays in zero-allocation inline mode when `capacity <= 64`.
+/// Negative values are treated as `0`, and `capacity <= 64` stays in
+/// zero-allocation inline mode.
 pub fn SmallBitSet::SmallBitSet(capacity~ : Int32 = 0) -> SmallBitSet {
   let words = bitset_words_for(capacity)
   if words == 0 {
-    SmallBitSet::{ inline_bits: 0UL, heap: None, }
+    { inline_bits: 0UL, heap: None, }
   } else {
-    SmallBitSet::{ inline_bits: 0UL, heap: Some(FixedArray::make(words, 0UL)), }
+    { inline_bits: 0UL, heap: Some(FixedArray::make(words, 0UL)), }
   }
 }
-
-// ── Inspection & Word Helpers ─────────────────────────────────────────
 
 ///|
 /// Returns `true` if storage is currently inline (no heap backing array).
@@ -89,8 +95,6 @@ fn SmallBitSet::word_at(self : SmallBitSet, w : Int32) -> UInt64 {
     Some(arr) => if w < arr.length() { arr[w] } else { 0UL }
   }
 }
-
-// ── Membership & Bit Operations ───────────────────────────────────────
 
 ///|
 /// Inserts `bit` into the set in `O(1)` amortized time.
@@ -244,8 +248,6 @@ pub fn SmallBitSet::min(self : SmallBitSet) -> Int32? {
   self.next_one(0)
 }
 
-// ── Set Algebra ───────────────────────────────────────────────────────
-
 ///|
 /// Mutates `self` to hold the union (`self |= other`).
 pub fn SmallBitSet::union_with(self : SmallBitSet, other : SmallBitSet) -> Unit {
@@ -308,8 +310,6 @@ pub fn SmallBitSet::difference_with(
   }
 }
 
-// ── Iteration & Conversion ────────────────────────────────────────────
-
 ///|
 /// Iterates over all set bit indices in ascending order.
 pub fn SmallBitSet::iter(self : SmallBitSet) -> Iter[Int32] {
@@ -359,8 +359,6 @@ pub fn SmallBitSet::to_array(self : SmallBitSet) -> Array[Int32] {
   self.append_to(out)
   out
 }
-
-// ── Trait Implementations ─────────────────────────────────────────────
 
 ///|
 pub impl Default for SmallBitSet with fn default() {

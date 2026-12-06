@@ -13,7 +13,7 @@ test "BTreeMap basic operations, ownership boundary, traits, range, and equality
   assert_true(def.is_empty())
   debug_inspect(def, content="<BTreeMap: {}>")
 
-  let empty : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap([])
+  let empty : @btree.BTreeMap[Int32, Int32] = BTreeMap([])
   assert_true(empty.is_empty())
   assert_eq(empty.min(), None)
   assert_eq(empty.max(), None)
@@ -58,8 +58,8 @@ test "BTreeMap basic operations, ownership boundary, traits, range, and equality
 ///|
 test "BTreeMap 15000-step randomized differential test against SortedMap" {
   let rng = Ref(0x3141592653589793UL)
-  let bt : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap([])
-  let ref_map : @sorted_map.SortedMap[Int32, Int32] = @sorted_map.SortedMap([])
+  let bt : @btree.BTreeMap[Int32, Int32] = BTreeMap([])
+  let ref_map : @sorted_map.SortedMap[Int32, Int32] = SortedMap([])
   for step in 0..<15000 {
     let op = (next_rng(rng) % 12UL).to_int()
     let key = (next_rng(rng) % 400UL).to_int()
@@ -139,7 +139,7 @@ test "BTreeSet operations, ownership, traits, and set algebra" {
   assert_true(def.is_empty())
   debug_inspect(def, content="<BTreeSet: []>")
 
-  let empty : @btree.BTreeSet[Int32] = @btree.BTreeSet([])
+  let empty : @btree.BTreeSet[Int32] = BTreeSet([])
   assert_true(empty.is_empty())
   assert_eq(empty.min(), None)
   assert_eq(empty.max(), None)
@@ -170,16 +170,16 @@ test "BTreeSet operations, ownership, traits, and set algebra" {
   assert_false(s1.union(s2).is_subset(s1))
   assert_false(s1.is_subset(s2))
   assert_false(s1.is_disjoint(s2))
-  assert_true(s1.is_disjoint(@btree.BTreeSet([9, 10])))
+  assert_true(s1.is_disjoint(BTreeSet([9, 10])))
   s2.retain(x => x >= 4)
-  assert_true(s2 == @btree.BTreeSet([4, 5]))
+  assert_true(s2 == BTreeSet([4, 5]))
   s2.clear()
   assert_true(s2.is_empty())
 }
 
 ///|
 test "BTreeMap/BTreeSet OCaml change/update, Go append_to/range_into, and Rust extract_if" {
-  let m : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap([])
+  let m : @btree.BTreeMap[Int32, Int32] = BTreeMap([])
   // Empty root: None -> no-op, Some -> create root, plus get_or_init hit/miss.
   m.change(1, _ => None)
   assert_true(m.is_empty())
@@ -194,7 +194,7 @@ test "BTreeMap/BTreeSet OCaml change/update, Go append_to/range_into, and Rust e
   assert_true(m.is_empty())
 
   // Multi-level tree (>200 keys) exercising internal splits, updates, absent no-ops, and internal/leaf deletes via change.
-  let ref_map : @sorted_map.SortedMap[Int32, Int32] = @sorted_map.SortedMap([])
+  let ref_map : @sorted_map.SortedMap[Int32, Int32] = SortedMap([])
   for i in 0..<260 {
     m.update(i, prev => prev.unwrap_or(0) + i)
     ref_map.set(i, i)
@@ -240,7 +240,7 @@ test "BTreeMap/BTreeSet OCaml change/update, Go append_to/range_into, and Rust e
   assert_eq(s_rest, [1, 3, 5])
 
   // Multi-level range_into across internal node separators and empty/inverted ranges.
-  let deep : @btree.BTreeMap[Int32, Int32] = @btree.BTreeMap([])
+  let deep : @btree.BTreeMap[Int32, Int32] = BTreeMap([])
   for i in 0..<300 {
     ignore(deep.set(i, i * 10))
   }
