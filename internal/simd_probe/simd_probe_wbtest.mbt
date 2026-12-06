@@ -80,6 +80,11 @@ test "group16 differential against scalar on all control-byte states" {
       scalar_match_byte(buf, offset, tag),
     )
     assert_eq(
+      match_byte_and_empty16(buf, offset, tag),
+      scalar_match_byte(buf, offset, tag) |
+      (scalar_match_byte(buf, offset, CTRL_EMPTY) << 16),
+    )
+    assert_eq(
       match_empty16(buf, offset),
       scalar_match_byte(buf, offset, CTRL_EMPTY),
     )

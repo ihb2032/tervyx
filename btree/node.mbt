@@ -54,22 +54,24 @@ fn[K, V] Node::is_leaf(self : Node[K, V]) -> Bool {
 // ── Node Search, Split & Rebalance ────────────────────────────────────
 
 ///|
-/// Binary searches `self.keys` for `key`.
-/// Returns `(true, index)` when `keys[index] == key`, or `(false, index)`
-/// where `index` is the insertion/child slot.
-fn[K : Compare, V] Node::search(self : Node[K, V], key : K) -> (Bool, Int32) {
-  for lo = 0, hi = self.keys.length(); lo < hi; {
+/// Binary searches `self.keys` for `key` with zero tuple allocation (matching
+/// Java `Arrays.binarySearch` / C# `Array.BinarySearch`).
+/// Returns `index >= 0` when `keys[index] == key`, or `-(slot + 1) < 0` where
+/// `slot` is the insertion/child index.
+fn[K : Compare, V] Node::search(self : Node[K, V], key : K) -> Int32 {
+  let keys = self.keys
+  for lo = 0, hi = keys.length(); lo < hi; {
     let mid = lo + ((hi - lo) >> 1)
-    let cmp = self.keys[mid].compare(key)
+    let cmp = keys.unsafe_get(mid).compare(key)
     if cmp < 0 {
       continue mid + 1, hi
     } else if cmp > 0 {
       continue lo, mid
     } else {
-      break (true, mid)
+      break mid
     }
   } nobreak {
-    (false, lo)
+    -(lo + 1)
   }
 }
 
@@ -109,12 +111,13 @@ fn[K : Compare, V] Node::insert_rec(
   key : K,
   val : V,
 ) -> InsertRes[K, V] {
-  let (found, idx) = self.search(key)
-  if found {
-    let prev = self.vals[idx]
-    self.vals[idx] = val
+  let pos = self.search(key)
+  if pos >= 0 {
+    let prev = self.vals[pos]
+    self.vals[pos] = val
     return Updated(prev)
   }
+  let idx = -(pos + 1)
   if self.is_leaf() {
     self.keys.insert(idx, key)
     self.vals.insert(idx, val)
@@ -233,22 +236,23 @@ fn[K, V] Node::remove_max_rec(self : Node[K, V]) -> (K, V) {
 
 ///|
 fn[K : Compare, V] Node::remove_rec(self : Node[K, V], key : K) -> V? {
-  let (found, idx) = self.search(key)
+  let pos = self.search(key)
   if self.is_leaf() {
-    if found {
-      ignore(self.keys.remove(idx))
-      Some(self.vals.remove(idx))
+    if pos >= 0 {
+      ignore(self.keys.remove(pos))
+      Some(self.vals.remove(pos))
     } else {
       None
     }
-  } else if found {
-    let prev = self.vals[idx]
-    let (sk, sv) = self.children[idx + 1].remove_min_rec()
-    self.keys[idx] = sk
-    self.vals[idx] = sv
-    self.fix_underflow(idx + 1)
+  } else if pos >= 0 {
+    let prev = self.vals[pos]
+    let (sk, sv) = self.children[pos + 1].remove_min_rec()
+    self.keys[pos] = sk
+    self.vals[pos] = sv
+    self.fix_underflow(pos + 1)
     Some(prev)
   } else {
+    let idx = -(pos + 1)
     let res = self.children[idx].remove_rec(key)
     if res is Some(_) {
       self.fix_underflow(idx)
@@ -263,57 +267,60 @@ fn[K : Compare, V] Node::change_rec(
   key : K,
   f : (V?) -> V? raise?,
 ) -> ChangeRes[K, V] raise? {
-  let (found, idx) = self.search(key)
-  if found {
-    match f(Some(self.vals[idx])) {
+  let pos = self.search(key)
+  if pos >= 0 {
+    match f(Some(self.vals[pos])) {
       Some(nv) => {
-        self.vals[idx] = nv
+        self.vals[pos] = nv
         Unchanged
       }
       None =>
         if self.is_leaf() {
-          ignore(self.keys.remove(idx))
-          ignore(self.vals.remove(idx))
+          ignore(self.keys.remove(pos))
+          ignore(self.vals.remove(pos))
           Removed
         } else {
-          let (sk, sv) = self.children[idx + 1].remove_min_rec()
-          self.keys[idx] = sk
-          self.vals[idx] = sv
-          self.fix_underflow(idx + 1)
+          let (sk, sv) = self.children[pos + 1].remove_min_rec()
+          self.keys[pos] = sk
+          self.vals[pos] = sv
+          self.fix_underflow(pos + 1)
           Removed
         }
-    }
-  } else if self.is_leaf() {
-    match f(None) {
-      None => Unchanged
-      Some(nv) => {
-        self.keys.insert(idx, key)
-        self.vals.insert(idx, nv)
-        if self.keys.length() > MAX_KEYS {
-          let (mk, mv, right) = self.split_overfull()
-          Split(mk, mv, right)
-        } else {
-          Inserted
-        }
-      }
     }
   } else {
-    match self.children[idx].change_rec(key, f) {
-      Unchanged => Unchanged
-      Inserted => Inserted
-      Removed => {
-        self.fix_underflow(idx)
-        Removed
+    let idx = -(pos + 1)
+    if self.is_leaf() {
+      match f(None) {
+        None => Unchanged
+        Some(nv) => {
+          self.keys.insert(idx, key)
+          self.vals.insert(idx, nv)
+          if self.keys.length() > MAX_KEYS {
+            let (mk, mv, right) = self.split_overfull()
+            Split(mk, mv, right)
+          } else {
+            Inserted
+          }
+        }
       }
-      Split(mk, mv, right) => {
-        self.keys.insert(idx, mk)
-        self.vals.insert(idx, mv)
-        self.children.insert(idx + 1, right)
-        if self.keys.length() > MAX_KEYS {
-          let (pmk, pmv, pright) = self.split_overfull()
-          Split(pmk, pmv, pright)
-        } else {
-          Inserted
+    } else {
+      match self.children[idx].change_rec(key, f) {
+        Unchanged => Unchanged
+        Inserted => Inserted
+        Removed => {
+          self.fix_underflow(idx)
+          Removed
+        }
+        Split(mk, mv, right) => {
+          self.keys.insert(idx, mk)
+          self.vals.insert(idx, mv)
+          self.children.insert(idx + 1, right)
+          if self.keys.length() > MAX_KEYS {
+            let (pmk, pmv, pright) = self.split_overfull()
+            Split(pmk, pmv, pright)
+          } else {
+            Inserted
+          }
         }
       }
     }

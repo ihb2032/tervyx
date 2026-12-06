@@ -62,8 +62,8 @@ fn h1_index(h : UInt32, mask : Int32) -> Int32 {
 /// ```
 pub struct FlatHashMap[K, V] {
   priv mut ctrl : FixedArray[Byte]
-  priv mut keys_buf : FixedArray[K?]
-  priv mut vals_buf : FixedArray[V?]
+  priv mut keys_buf : UninitializedArray[K]
+  priv mut vals_buf : UninitializedArray[V]
   priv mut cap : Int32
   priv mut len : Int32
   priv mut growth_left : Int32
@@ -75,8 +75,8 @@ fn[K, V] FlatHashMap::empty(capacity~ : Int32 = 0) -> FlatHashMap[K, V] {
   if cap == 0 {
     FlatHashMap::{
       ctrl: FixedArray::make(0, CTRL_EMPTY),
-      keys_buf: FixedArray::make(0, None),
-      vals_buf: FixedArray::make(0, None),
+      keys_buf: UninitializedArray::make(0),
+      vals_buf: UninitializedArray::make(0),
       cap: 0,
       len: 0,
       growth_left: 0,
@@ -84,8 +84,8 @@ fn[K, V] FlatHashMap::empty(capacity~ : Int32 = 0) -> FlatHashMap[K, V] {
   } else {
     FlatHashMap::{
       ctrl: FixedArray::make(cap + GROUP_WIDTH, CTRL_EMPTY),
-      keys_buf: FixedArray::make(cap, None),
-      vals_buf: FixedArray::make(cap, None),
+      keys_buf: UninitializedArray::make(cap),
+      vals_buf: UninitializedArray::make(cap),
       cap,
       len: 0,
       growth_left: max_load_for(cap),
@@ -164,49 +164,6 @@ fn[K, V] FlatHashMap::set_ctrl(
 }
 
 ///|
-fn[K : Eq, V] FlatHashMap::find_slot(
-  self : FlatHashMap[K, V],
-  key : K,
-  h : UInt32,
-) -> Int32 {
-  guard self.len > 0 else { -1 }
-  let mask = self.cap - 1
-  let tag = h2_tag(h)
-  for pos = h1_index(h, mask), stride = 0 {
-    let mut matches = probe_match_tag(self.ctrl, pos, tag)
-    while matches != 0U {
-      let lane = matches.ctz()
-      let idx = (pos + lane) & mask
-      if self.keys_buf.unsafe_get(idx) is Some(k) && k == key {
-        return idx
-      }
-      matches = matches & (matches - 1U)
-    }
-    if probe_match_empty(self.ctrl, pos) != 0U {
-      return -1
-    }
-    let next_stride = stride + GROUP_WIDTH
-    continue (pos + next_stride) & mask, next_stride
-  }
-}
-
-///|
-fn[K, V] FlatHashMap::find_insert_slot(
-  self : FlatHashMap[K, V],
-  h : UInt32,
-) -> Int32 {
-  let mask = self.cap - 1
-  for pos = h1_index(h, mask), stride = 0 {
-    let avail = probe_match_empty_or_deleted(self.ctrl, pos)
-    if avail != 0U {
-      return (pos + avail.ctz()) & mask
-    }
-    let next_stride = stride + GROUP_WIDTH
-    continue (pos + next_stride) & mask, next_stride
-  }
-}
-
-///|
 fn[K : Hash, V] FlatHashMap::rehash(
   self : FlatHashMap[K, V],
   new_cap : Int32,
@@ -216,18 +173,18 @@ fn[K : Hash, V] FlatHashMap::rehash(
   let old_vals = self.vals_buf
   let old_cap = self.cap
   self.ctrl = FixedArray::make(new_cap + GROUP_WIDTH, CTRL_EMPTY)
-  self.keys_buf = FixedArray::make(new_cap, None)
-  self.vals_buf = FixedArray::make(new_cap, None)
+  self.keys_buf = UninitializedArray::make(new_cap)
+  self.vals_buf = UninitializedArray::make(new_cap)
   self.cap = new_cap
   self.growth_left = max_load_for(new_cap) - self.len
   for i in 0..<old_cap {
-    if (old_ctrl.unsafe_get(i).to_int() & 0x80) == 0 &&
-      old_keys.unsafe_get(i) is Some(k) {
+    if (old_ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
+      let k = old_keys[i]
       let h = hash_key(k)
       let dst = self.find_insert_slot(h)
       self.set_ctrl(dst, h2_tag(h))
-      self.keys_buf.unsafe_set(dst, Some(k))
-      self.vals_buf.unsafe_set(dst, old_vals.unsafe_get(i))
+      self.keys_buf[dst] = k
+      self.vals_buf[dst] = old_vals[i]
     }
   }
 }
@@ -251,21 +208,12 @@ fn[K : Hash, V] FlatHashMap::ensure_space_for_insert(
 ///|
 fn[K, V] FlatHashMap::erase_slot(self : FlatHashMap[K, V], idx : Int32) -> Unit {
   let mask = self.cap - 1
-  let before = probe_match_empty(self.ctrl, (idx - GROUP_WIDTH) & mask)
-  let after = probe_match_empty(self.ctrl, idx)
-  // Abseil was_never_full optimization: write EMPTY directly if every 16-byte
-  // probe window covering `idx` already contains an EMPTY byte.
-  let can_set_empty = before != 0U &&
-    after != 0U &&
-    before.clz() - 16 + after.ctz() < GROUP_WIDTH
-  if can_set_empty {
+  if can_erase_to_empty(self.ctrl, idx, mask) {
     self.set_ctrl(idx, CTRL_EMPTY)
     self.growth_left += 1
   } else {
     self.set_ctrl(idx, CTRL_DELETED)
   }
-  self.keys_buf.unsafe_set(idx, None)
-  self.vals_buf.unsafe_set(idx, None)
   self.len -= 1
 }
 
@@ -294,8 +242,8 @@ pub fn[K : Hash, V] FlatHashMap::shrink_to_fit(
 ) -> Unit {
   guard self.len > 0 else {
     self.ctrl = FixedArray::make(0, CTRL_EMPTY)
-    self.keys_buf = FixedArray::make(0, None)
-    self.vals_buf = FixedArray::make(0, None)
+    self.keys_buf = UninitializedArray::make(0)
+    self.vals_buf = UninitializedArray::make(0)
     self.cap = 0
     self.growth_left = 0
   }
@@ -327,7 +275,7 @@ pub fn[K : Hash + Eq, V] FlatHashMap::get(
   guard self.len > 0 else { None }
   let idx = self.find_slot(key, hash_key(key))
   if idx >= 0 {
-    self.vals_buf.unsafe_get(idx)
+    Some(self.vals_buf[idx])
   } else {
     None
   }
@@ -344,9 +292,9 @@ pub fn[K : Hash + Eq, V] FlatHashMap::set(
   let h = hash_key(key)
   let existing = self.find_slot(key, h)
   if existing >= 0 {
-    let prev = self.vals_buf.unsafe_get(existing)
-    self.vals_buf.unsafe_set(existing, Some(value))
-    return prev
+    let prev = self.vals_buf[existing]
+    self.vals_buf[existing] = value
+    return Some(prev)
   }
   self.ensure_space_for_insert()
   let idx = self.find_insert_slot(h)
@@ -354,8 +302,8 @@ pub fn[K : Hash + Eq, V] FlatHashMap::set(
     self.growth_left -= 1
   }
   self.set_ctrl(idx, h2_tag(h))
-  self.keys_buf.unsafe_set(idx, Some(key))
-  self.vals_buf.unsafe_set(idx, Some(value))
+  self.keys_buf[idx] = key
+  self.vals_buf[idx] = value
   self.len += 1
   None
 }
@@ -374,8 +322,8 @@ fn[K : Hash + Eq, V] FlatHashMap::insert_if_absent(
     self.growth_left -= 1
   }
   self.set_ctrl(idx, h2_tag(h))
-  self.keys_buf.unsafe_set(idx, Some(key))
-  self.vals_buf.unsafe_set(idx, Some(value))
+  self.keys_buf[idx] = key
+  self.vals_buf[idx] = value
   self.len += 1
   true
 }
@@ -390,8 +338,8 @@ pub fn[K : Hash + Eq, V] FlatHashMap::get_or_init(
 ) -> V raise? {
   let h = hash_key(key)
   let existing = self.find_slot(key, h)
-  if existing >= 0 && self.vals_buf.unsafe_get(existing) is Some(v) {
-    return v
+  if existing >= 0 {
+    return self.vals_buf[existing]
   }
   let val = init()
   self.ensure_space_for_insert()
@@ -400,8 +348,8 @@ pub fn[K : Hash + Eq, V] FlatHashMap::get_or_init(
     self.growth_left -= 1
   }
   self.set_ctrl(idx, h2_tag(h))
-  self.keys_buf.unsafe_set(idx, Some(key))
-  self.vals_buf.unsafe_set(idx, Some(val))
+  self.keys_buf[idx] = key
+  self.vals_buf[idx] = val
   self.len += 1
   val
 }
@@ -433,8 +381,8 @@ pub fn[K : Hash + Eq, V] FlatHashMap::change(
   let h = hash_key(key)
   let existing = self.find_slot(key, h)
   if existing >= 0 {
-    match f(self.vals_buf.unsafe_get(existing)) {
-      Some(val) => self.vals_buf.unsafe_set(existing, Some(val))
+    match f(Some(self.vals_buf[existing])) {
+      Some(val) => self.vals_buf[existing] = val
       None => self.erase_slot(existing)
     }
   } else if f(None) is Some(val) {
@@ -444,8 +392,8 @@ pub fn[K : Hash + Eq, V] FlatHashMap::change(
       self.growth_left -= 1
     }
     self.set_ctrl(idx, h2_tag(h))
-    self.keys_buf.unsafe_set(idx, Some(key))
-    self.vals_buf.unsafe_set(idx, Some(val))
+    self.keys_buf[idx] = key
+    self.vals_buf[idx] = val
     self.len += 1
   }
 }
@@ -471,9 +419,9 @@ pub fn[K : Hash + Eq, V] FlatHashMap::remove(
   guard self.len > 0 else { None }
   let idx = self.find_slot(key, hash_key(key))
   guard idx >= 0 else { None }
-  let prev = self.vals_buf.unsafe_get(idx)
+  let prev = self.vals_buf[idx]
   self.erase_slot(idx)
-  prev
+  Some(prev)
 }
 
 ///|
@@ -481,8 +429,8 @@ pub fn[K : Hash + Eq, V] FlatHashMap::remove(
 pub fn[K, V] FlatHashMap::clear(self : FlatHashMap[K, V]) -> Unit {
   guard self.cap > 0 else { () }
   self.ctrl.fill(CTRL_EMPTY)
-  self.keys_buf.fill(None)
-  self.vals_buf.fill(None)
+  self.keys_buf = UninitializedArray::make(self.cap)
+  self.vals_buf = UninitializedArray::make(self.cap)
   self.len = 0
   self.growth_left = max_load_for(self.cap)
 }
@@ -497,9 +445,9 @@ pub fn[K, V] FlatHashMap::extract_if(
   dst : Array[(K, V)],
 ) -> Unit raise? {
   for i in 0..<self.cap {
-    if (self.ctrl.unsafe_get(i).to_int() & 0x80) == 0 &&
-      self.keys_buf.unsafe_get(i) is Some(k) &&
-      self.vals_buf.unsafe_get(i) is Some(v) {
+    if (self.ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
+      let k = self.keys_buf[i]
+      let v = self.vals_buf[i]
       if pred(k, v) {
         dst.push((k, v))
         self.erase_slot(i)
@@ -515,9 +463,9 @@ pub fn[K, V] FlatHashMap::retain(
   pred : (K, V) -> Bool raise?,
 ) -> Unit raise? {
   for i in 0..<self.cap {
-    if (self.ctrl.unsafe_get(i).to_int() & 0x80) == 0 &&
-      self.keys_buf.unsafe_get(i) is Some(k) &&
-      self.vals_buf.unsafe_get(i) is Some(v) {
+    if (self.ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
+      let k = self.keys_buf[i]
+      let v = self.vals_buf[i]
       if !pred(k, v) {
         self.erase_slot(i)
       }
@@ -536,10 +484,8 @@ pub fn[K, V] FlatHashMap::iter(self : FlatHashMap[K, V]) -> Iter[(K, V)] {
       while i < self.cap {
         let cur = i
         i += 1
-        if (self.ctrl.unsafe_get(cur).to_int() & 0x80) == 0 &&
-          self.keys_buf.unsafe_get(cur) is Some(k) &&
-          self.vals_buf.unsafe_get(cur) is Some(v) {
-          return Some((k, v))
+        if (self.ctrl.unsafe_get(cur).to_int() & 0x80) == 0 {
+          return Some((self.keys_buf[cur], self.vals_buf[cur]))
         }
       }
       None
@@ -565,7 +511,7 @@ pub fn[K, V] FlatHashMap::keys(self : FlatHashMap[K, V]) -> Iter[K] {
         let cur = i
         i += 1
         if (self.ctrl.unsafe_get(cur).to_int() & 0x80) == 0 {
-          return self.keys_buf.unsafe_get(cur)
+          return Some(self.keys_buf[cur])
         }
       }
       None
@@ -584,7 +530,7 @@ pub fn[K, V] FlatHashMap::values(self : FlatHashMap[K, V]) -> Iter[V] {
         let cur = i
         i += 1
         if (self.ctrl.unsafe_get(cur).to_int() & 0x80) == 0 {
-          return self.vals_buf.unsafe_get(cur)
+          return Some(self.vals_buf[cur])
         }
       }
       None

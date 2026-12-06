@@ -18,6 +18,8 @@ pub fn load_fixed16(FixedArray[Byte], Int32) -> V128
 
 pub fn match_byte16(FixedArray[Byte], Int32, Byte) -> UInt32
 
+pub fn match_byte_and_empty16(FixedArray[Byte], Int32, Byte) -> UInt32
+
 pub fn match_empty16(FixedArray[Byte], Int32) -> UInt32
 
 pub fn match_empty_or_deleted16(FixedArray[Byte], Int32) -> UInt32

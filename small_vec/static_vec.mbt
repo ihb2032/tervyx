@@ -3,7 +3,9 @@
 ///|
 /// A fixed-capacity vector that never reallocates after construction.
 ///
-/// Inspired by `boost::container::static_vector` and Rust `arrayvec::ArrayVec`.
+/// Backed by `UninitializedArray[T]` (matching `moonbitlang/core` `Array`,
+/// C++ `boost::container::static_vector`, and Rust `arrayvec::ArrayVec`) with
+/// zero `Option` wrapping or per-access tagging overhead.
 ///
 /// # Example
 /// ```mbt check
@@ -16,7 +18,7 @@
 /// }
 /// ```
 pub struct StaticVec[T] {
-  priv buf : FixedArray[T?]
+  priv buf : UninitializedArray[T]
   priv mut len : Int32
 }
 
@@ -25,7 +27,7 @@ pub struct StaticVec[T] {
 /// values are clamped to `0`).
 pub fn[T] StaticVec::StaticVec(capacity : Int32) -> StaticVec[T] {
   let cap = clamp_nonneg(capacity)
-  StaticVec::{ buf: FixedArray::make(cap, None), len: 0, }
+  StaticVec::{ buf: UninitializedArray::make(cap), len: 0, }
 }
 
 // ── Inspection ────────────────────────────────────────────────────────
@@ -67,7 +69,7 @@ pub fn[T] StaticVec::is_full(self : StaticVec[T]) -> Bool {
 /// modifying the vector when full.
 pub fn[T] StaticVec::try_push(self : StaticVec[T], value : T) -> Bool {
   guard self.len < self.buf.length() else { false }
-  self.buf[self.len] = Some(value)
+  self.buf[self.len] = value
   self.len += 1
   true
 }
@@ -77,16 +79,14 @@ pub fn[T] StaticVec::try_push(self : StaticVec[T], value : T) -> Bool {
 pub fn[T] StaticVec::pop(self : StaticVec[T]) -> T? {
   guard self.len > 0 else { None }
   self.len -= 1
-  let out = self.buf[self.len]
-  self.buf[self.len] = None
-  out
+  Some(self.buf[self.len])
 }
 
 ///|
 /// Returns the element at `index` in `O(1)` time, or `None` if out of bounds.
 pub fn[T] StaticVec::get(self : StaticVec[T], index : Int32) -> T? {
   guard index >= 0 && index < self.len else { None }
-  self.buf[index]
+  Some(self.buf[index])
 }
 
 ///|
@@ -94,7 +94,7 @@ pub fn[T] StaticVec::get(self : StaticVec[T], index : Int32) -> T? {
 /// Returns `false` if out of bounds.
 pub fn[T] StaticVec::set(self : StaticVec[T], index : Int32, value : T) -> Bool {
   guard index >= 0 && index < self.len else { false }
-  self.buf[index] = Some(value)
+  self.buf[index] = value
   true
 }
 
@@ -108,17 +108,14 @@ pub fn[T] StaticVec::swap_remove(self : StaticVec[T], index : Int32) -> T? {
   if index != last {
     self.buf[index] = self.buf[last]
   }
-  self.buf[last] = None
   self.len = last
-  removed
+  Some(removed)
 }
 
 ///|
-/// Removes all elements while keeping the fixed backing array intact.
+/// Removes all elements in `O(1)` time while keeping the fixed backing array
+/// intact.
 pub fn[T] StaticVec::clear(self : StaticVec[T]) -> Unit {
-  for i in 0..<self.len {
-    self.buf[i] = None
-  }
   self.len = 0
 }
 
@@ -131,15 +128,13 @@ pub fn[T] StaticVec::retain(
 ) -> Unit raise? {
   let mut write = 0
   for read in 0..<self.len {
-    if self.buf[read] is Some(v) && pred(v) {
+    let v = self.buf[read]
+    if pred(v) {
       if write != read {
-        self.buf[write] = Some(v)
+        self.buf[write] = v
       }
       write += 1
     }
-  }
-  for i in write..<self.len {
-    self.buf[i] = None
   }
   self.len = write
 }
@@ -151,9 +146,7 @@ pub fn[T] StaticVec::retain(
 /// array (Go-style caller-buffer reuse).
 pub fn[T] StaticVec::append_to(self : StaticVec[T], dst : Array[T]) -> Unit {
   for i in 0..<self.len {
-    if self.buf[i] is Some(v) {
-      dst.push(v)
-    }
+    dst.push(self.buf[i])
   }
 }
 
@@ -162,10 +155,7 @@ pub fn[T] StaticVec::append_to(self : StaticVec[T], dst : Array[T]) -> Unit {
 /// its fixed backing array intact (Go-style caller-buffer reuse).
 pub fn[T] StaticVec::drain_into(self : StaticVec[T], dst : Array[T]) -> Unit {
   for i in 0..<self.len {
-    if self.buf[i] is Some(v) {
-      dst.push(v)
-      self.buf[i] = None
-    }
+    dst.push(self.buf[i])
   }
   self.len = 0
 }
@@ -175,9 +165,7 @@ pub fn[T] StaticVec::drain_into(self : StaticVec[T], dst : Array[T]) -> Unit {
 pub fn[T] StaticVec::to_array(self : StaticVec[T]) -> Array[T] {
   let out : Array[T] = Array(capacity=self.len)
   for i in 0..<self.len {
-    if self.buf[i] is Some(v) {
-      out.push(v)
-    }
+    out.push(self.buf[i])
   }
   out
 }
@@ -191,7 +179,7 @@ pub fn[T] StaticVec::iter(self : StaticVec[T]) -> Iter[T] {
       guard idx < self.len else { None }
       let res = self.buf[idx]
       idx += 1
-      res
+      Some(res)
     },
     size_hint=self.len,
   )
@@ -204,9 +192,7 @@ pub fn[T] StaticVec::each(
   f : (T) -> Unit raise?,
 ) -> Unit raise? {
   for i in 0..<self.len {
-    if self.buf[i] is Some(v) {
-      f(v)
-    }
+    f(self.buf[i])
   }
 }
 

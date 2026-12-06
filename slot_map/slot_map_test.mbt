@@ -298,6 +298,15 @@ test "SecondaryMap version safety, traits, and differential test" {
   let sext : Array[(@slot_map.Key, Int32)] = []
   sec.extract_if((_, v) => v == 20, sext)
   assert_eq(sext, [(k2, 20)])
+
+  // Sparse high-index jump triggers multi-doubling buffer growth in SecondaryMap.
+  let mut far_key = k1_new
+  for i in 0..<25 {
+    far_key = primary.insert("extra-\{i}")
+  }
+  assert_eq(sec.set(far_key, 777), None)
+  assert_eq(sec.get(far_key), Some(777))
+  assert_eq(sec.remove(far_key), Some(777))
   assert_eq(sec.length(), 1)
   let sdrain : Array[(@slot_map.Key, Int32)] = []
   sec.drain_into(sdrain)
