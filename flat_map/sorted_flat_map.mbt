@@ -199,7 +199,7 @@ fn[K : Compare] sorted_lower_bound(
 } {
   for lo = 0, hi = len; lo < hi; {
     let mid = lo + (hi - lo) / 2
-    if keys.unsafe_get(mid).compare(key) < 0 {
+    if keys.unsafe_get(mid) < key {
       continue mid + 1, hi
     } else {
       continue lo, mid
@@ -227,7 +227,7 @@ fn[K : Compare] sorted_upper_bound(
 } {
   for lo = 0, hi = len; lo < hi; {
     let mid = lo + (hi - lo) / 2
-    if keys.unsafe_get(mid).compare(key) <= 0 {
+    if keys.unsafe_get(mid) <= key {
       continue mid + 1, hi
     } else {
       continue lo, mid
@@ -255,10 +255,10 @@ fn[K : Compare] sorted_search(
 } {
   for lo = 0, hi = len; lo < hi; {
     let mid = lo + (hi - lo) / 2
-    let cmp = keys.unsafe_get(mid).compare(key)
-    if cmp < 0 {
+    let k = keys.unsafe_get(mid)
+    if k < key {
       continue mid + 1, hi
-    } else if cmp > 0 {
+    } else if key < k {
       continue lo, mid
     } else {
       break mid

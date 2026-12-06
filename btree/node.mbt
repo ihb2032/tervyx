@@ -62,8 +62,9 @@ fn[K, V] Node::is_leaf(self : Node[K, V]) -> Bool {
 // ── Formally Verified Node Search & Split Kernels ─────────────────────
 
 ///|
-/// Formally verified binary search over sorted node keys `keys[0..<len]`
-/// (matching Java `Arrays.binarySearch` / C# `Array.BinarySearch`).
+/// Formally verified unrolled branchless-friendly radix-2 binary search over
+/// sorted node keys `keys[0..<len]` (`0 <= len <= 15`, zero loops, zero
+/// integer divisions, single `<` comparison per step).
 ///
 /// Returns `index >= 0` when `keys[index].compare(key) == 0`, or
 /// `-(slot + 1) < 0` where `slot` is the exact insertion/child routing index.
@@ -72,28 +73,25 @@ fn[K : Compare] search_keys(
   len : Int32,
   key : K,
 ) -> Int32 where {
-  proof_require: keys_sorted(keys, len),
+  proof_require: keys_sorted(keys, len) && len <= MAX_KEYS,
   proof_ensure: res => bsearch_post(keys, len, key, res),
 } {
-  for lo = 0, hi = len; lo < hi; {
-    let mid = lo + (hi - lo) / 2
-    let cmp = keys.unsafe_get(mid).compare(key)
-    if cmp < 0 {
-      continue mid + 1, hi
-    } else if cmp > 0 {
-      continue lo, mid
-    } else {
-      break mid
-    }
-  } nobreak {
+  let lo0 = if 8 <= len && keys.unsafe_get(7) < key { 8 } else { 0 }
+  let lo1 = if lo0 + 4 <= len && keys.unsafe_get(lo0 + 3) < key {
+    lo0 + 4
+  } else {
+    lo0
+  }
+  let lo2 = if lo1 + 2 <= len && keys.unsafe_get(lo1 + 1) < key {
+    lo1 + 2
+  } else {
+    lo1
+  }
+  let lo = if lo2 < len && keys.unsafe_get(lo2) < key { lo2 + 1 } else { lo2 }
+  if lo < len && keys.unsafe_get(lo) == key {
+    lo
+  } else {
     -(lo + 1)
-  } where {
-    proof_invariant: 0 <= lo && lo <= hi && hi <= len,
-    proof_invariant: ∀ i : Int32,
-      0 <= i && i < lo → keys[i].compare(key) < 0,
-    proof_invariant: ∀ i : Int32,
-      hi <= i && i < len → keys[i].compare(key) > 0,
-    proof_yield: res => bsearch_post(keys, len, key, res),
   }
 }
 

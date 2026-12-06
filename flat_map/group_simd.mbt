@@ -1,4 +1,8 @@
 // ── V128 SIMD SwissTable Probing (`wasm` & `native`) ──────────────────
+//
+// Combines a single-load home-slot fast path (resolving uncollided hits and
+// direct-empty misses in 1 L1 byte check without V128 setup) with 16-byte
+// V128 SIMD group probing on collisions and lazy `CTRL_EMPTY` splatting.
 
 ///|
 fn[K : Eq, V] FlatHashMap::find_slot(
@@ -6,13 +10,17 @@ fn[K : Eq, V] FlatHashMap::find_slot(
   key : K,
   h : UInt32,
 ) -> Int32 {
-  guard self.len > 0 else { -1 }
-  let mask = self.cap - 1
-  let v_tag = @simd_probe.splat_byte(h2_tag(h))
-  let v_empty = @simd_probe.splat_byte(CTRL_EMPTY)
+  let mask = self.mask
+  let tag = h2_tag(h)
+  let pos0 = h1_index(h, mask)
   let ctrl = self.ctrl
   let keys = self.keys_buf
-  for pos = h1_index(h, mask), stride = 0 {
+  let c0 = ctrl.unsafe_get(pos0)
+  if c0 == tag && keys[pos0] == key {
+    return pos0
+  }
+  let v_tag = @simd_probe.splat_byte(tag)
+  for pos = pos0, stride = 0 {
     let g = @simd_probe.load_fixed16(ctrl, pos)
     let mut matches = @simd_probe.match_eq_mask(g, v_tag)
     while matches != 0U {
@@ -23,7 +31,7 @@ fn[K : Eq, V] FlatHashMap::find_slot(
       }
       matches = matches & (matches - 1U)
     }
-    if @simd_probe.match_eq_mask(g, v_empty) != 0U {
+    if @simd_probe.match_eq_mask(g, @simd_probe.splat_byte(CTRL_EMPTY)) != 0U {
       return -1
     }
     let next_stride = stride + GROUP_WIDTH
@@ -41,13 +49,18 @@ fn[K : Eq, V] FlatHashMap::find_or_prepare_insert(
   key : K,
   h : UInt32,
 ) -> Int32 {
-  let mask = self.cap - 1
-  let v_tag = @simd_probe.splat_byte(h2_tag(h))
-  let v_empty = @simd_probe.splat_byte(CTRL_EMPTY)
+  let mask = self.mask
+  let tag = h2_tag(h)
+  let pos0 = h1_index(h, mask)
   let ctrl = self.ctrl
   let keys = self.keys_buf
+  let c0 = ctrl.unsafe_get(pos0)
+  if c0 == tag && keys[pos0] == key {
+    return pos0
+  }
+  let v_tag = @simd_probe.splat_byte(tag)
   let mut first_avail = -1
-  for pos = h1_index(h, mask), stride = 0 {
+  for pos = pos0, stride = 0 {
     let g = @simd_probe.load_fixed16(ctrl, pos)
     let mut matches = @simd_probe.match_eq_mask(g, v_tag)
     while matches != 0U {
@@ -63,7 +76,7 @@ fn[K : Eq, V] FlatHashMap::find_or_prepare_insert(
       if first_avail < 0 {
         first_avail = (pos + avail.ctz()) & mask
       }
-      if @simd_probe.match_eq_mask(g, v_empty) != 0U {
+      if @simd_probe.match_eq_mask(g, @simd_probe.splat_byte(CTRL_EMPTY)) != 0U {
         return -(first_avail + 1)
       }
     }
@@ -77,9 +90,13 @@ fn[K, V] FlatHashMap::find_insert_slot(
   self : FlatHashMap[K, V],
   h : UInt32,
 ) -> Int32 {
-  let mask = self.cap - 1
+  let mask = self.mask
+  let pos0 = h1_index(h, mask)
   let ctrl = self.ctrl
-  for pos = h1_index(h, mask), stride = 0 {
+  if (ctrl.unsafe_get(pos0).to_int() & 0x80) != 0 {
+    return pos0
+  }
+  for pos = pos0, stride = 0 {
     let avail = @simd_probe.match_empty_or_deleted16(ctrl, pos)
     if avail != 0U {
       return (pos + avail.ctz()) & mask
@@ -91,13 +108,17 @@ fn[K, V] FlatHashMap::find_insert_slot(
 
 ///|
 fn[V] IntMap::find_slot(self : IntMap[V], key : Int32, h : UInt32) -> Int32 {
-  guard self.len > 0 else { -1 }
-  let mask = self.cap - 1
-  let v_tag = @simd_probe.splat_byte(h2_tag(h))
-  let v_empty = @simd_probe.splat_byte(CTRL_EMPTY)
+  let mask = self.mask
+  let tag = h2_tag(h)
+  let pos0 = h1_index(h, mask)
   let ctrl = self.ctrl
   let keys = self.keys_buf
-  for pos = h1_index(h, mask), stride = 0 {
+  let c0 = ctrl.unsafe_get(pos0)
+  if c0 == tag && keys.unsafe_get(pos0) == key {
+    return pos0
+  }
+  let v_tag = @simd_probe.splat_byte(tag)
+  for pos = pos0, stride = 0 {
     let g = @simd_probe.load_fixed16(ctrl, pos)
     let mut matches = @simd_probe.match_eq_mask(g, v_tag)
     while matches != 0U {
@@ -108,7 +129,7 @@ fn[V] IntMap::find_slot(self : IntMap[V], key : Int32, h : UInt32) -> Int32 {
       }
       matches = matches & (matches - 1U)
     }
-    if @simd_probe.match_eq_mask(g, v_empty) != 0U {
+    if @simd_probe.match_eq_mask(g, @simd_probe.splat_byte(CTRL_EMPTY)) != 0U {
       return -1
     }
     let next_stride = stride + GROUP_WIDTH
@@ -122,13 +143,18 @@ fn[V] IntMap::find_or_prepare_insert(
   key : Int32,
   h : UInt32,
 ) -> Int32 {
-  let mask = self.cap - 1
-  let v_tag = @simd_probe.splat_byte(h2_tag(h))
-  let v_empty = @simd_probe.splat_byte(CTRL_EMPTY)
+  let mask = self.mask
+  let tag = h2_tag(h)
+  let pos0 = h1_index(h, mask)
   let ctrl = self.ctrl
   let keys = self.keys_buf
+  let c0 = ctrl.unsafe_get(pos0)
+  if c0 == tag && keys.unsafe_get(pos0) == key {
+    return pos0
+  }
+  let v_tag = @simd_probe.splat_byte(tag)
   let mut first_avail = -1
-  for pos = h1_index(h, mask), stride = 0 {
+  for pos = pos0, stride = 0 {
     let g = @simd_probe.load_fixed16(ctrl, pos)
     let mut matches = @simd_probe.match_eq_mask(g, v_tag)
     while matches != 0U {
@@ -144,7 +170,7 @@ fn[V] IntMap::find_or_prepare_insert(
       if first_avail < 0 {
         first_avail = (pos + avail.ctz()) & mask
       }
-      if @simd_probe.match_eq_mask(g, v_empty) != 0U {
+      if @simd_probe.match_eq_mask(g, @simd_probe.splat_byte(CTRL_EMPTY)) != 0U {
         return -(first_avail + 1)
       }
     }
@@ -155,9 +181,13 @@ fn[V] IntMap::find_or_prepare_insert(
 
 ///|
 fn[V] IntMap::find_insert_slot(self : IntMap[V], h : UInt32) -> Int32 {
-  let mask = self.cap - 1
+  let mask = self.mask
+  let pos0 = h1_index(h, mask)
   let ctrl = self.ctrl
-  for pos = h1_index(h, mask), stride = 0 {
+  if (ctrl.unsafe_get(pos0).to_int() & 0x80) != 0 {
+    return pos0
+  }
+  for pos = pos0, stride = 0 {
     let avail = @simd_probe.match_empty_or_deleted16(ctrl, pos)
     if avail != 0U {
       return (pos + avail.ctz()) & mask

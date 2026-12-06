@@ -80,19 +80,24 @@ pub fn[K : Compare, V] BTreeMap::contains(
 }
 
 ///|
+fn[K : Compare, V] Node::get_rec(self : Node[K, V], key : K) -> V? {
+  let pos = search_keys(self.keys, self.len, key)
+  if pos >= 0 {
+    return Some(self.vals.unsafe_get(pos))
+  }
+  if self.children.length() == 0 {
+    return None
+  }
+  self.children.unsafe_get(-(pos + 1)).get_rec(key)
+}
+
+///|
 /// Returns the value associated with `key` in `O(log n)` time, or `None` if
 /// absent.
 pub fn[K : Compare, V] BTreeMap::get(self : BTreeMap[K, V], key : K) -> V? {
-  guard self.root is Some(root) else { None }
-  for node = root {
-    let pos = node.search(key)
-    if pos >= 0 {
-      return Some(node.vals.unsafe_get(pos))
-    }
-    if node.is_leaf() {
-      return None
-    }
-    continue node.children.unsafe_get(-(pos + 1))
+  match self.root {
+    None => None
+    Some(root) => root.get_rec(key)
   }
 }
 

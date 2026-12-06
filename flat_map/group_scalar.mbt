@@ -17,8 +17,7 @@ fn[K : Eq, V] FlatHashMap::find_slot(
   key : K,
   h : UInt32,
 ) -> Int32 {
-  guard self.len > 0 else { -1 }
-  let mask = self.cap - 1
+  let mask = self.mask
   let tag = h2_tag(h)
   let ctrl = self.ctrl
   let keys = self.keys_buf
@@ -41,7 +40,7 @@ fn[K : Eq, V] FlatHashMap::find_or_prepare_insert(
   key : K,
   h : UInt32,
 ) -> Int32 {
-  let mask = self.cap - 1
+  let mask = self.mask
   let tag = h2_tag(h)
   let ctrl = self.ctrl
   let keys = self.keys_buf
@@ -67,7 +66,7 @@ fn[K, V] FlatHashMap::find_insert_slot(
   self : FlatHashMap[K, V],
   h : UInt32,
 ) -> Int32 {
-  let mask = self.cap - 1
+  let mask = self.mask
   let ctrl = self.ctrl
   for idx = h1_index(h, mask) {
     if (ctrl.unsafe_get(idx).to_int() & 0x80) != 0 {
@@ -79,8 +78,7 @@ fn[K, V] FlatHashMap::find_insert_slot(
 
 ///|
 fn[V] IntMap::find_slot(self : IntMap[V], key : Int32, h : UInt32) -> Int32 {
-  guard self.len > 0 else { -1 }
-  let mask = self.cap - 1
+  let mask = self.mask
   let tag = h2_tag(h)
   let ctrl = self.ctrl
   let keys = self.keys_buf
@@ -103,7 +101,7 @@ fn[V] IntMap::find_or_prepare_insert(
   key : Int32,
   h : UInt32,
 ) -> Int32 {
-  let mask = self.cap - 1
+  let mask = self.mask
   let tag = h2_tag(h)
   let ctrl = self.ctrl
   let keys = self.keys_buf
@@ -126,7 +124,7 @@ fn[V] IntMap::find_or_prepare_insert(
 
 ///|
 fn[V] IntMap::find_insert_slot(self : IntMap[V], h : UInt32) -> Int32 {
-  let mask = self.cap - 1
+  let mask = self.mask
   let ctrl = self.ctrl
   for idx = h1_index(h, mask) {
     if (ctrl.unsafe_get(idx).to_int() & 0x80) != 0 {
