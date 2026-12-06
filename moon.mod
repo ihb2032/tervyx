@@ -15,12 +15,12 @@ license = "Apache-2.0"
 keywords = [
   "collections",
   "data-structures",
-  "hash",
+  "algorithms",
+  "utilities",
+  "performance",
   "simd",
-  "btree",
-  "swisstable",
-  "slotmap",
-  "smallvec",
+  "systems",
+  "zero-dependency",
 ]
 
-description = "Zero-dependency, cross-backend high-performance core extension library for MoonBit (XXH64, SIMD memscan, SmallVec/SmallBitSet, SlotMap, SwissTable/IntMap, BTreeMap)"
+description = "Zero-dependency, cross-backend, modular high-performance core extension library for MoonBit: cache-friendly data structures, algorithms, and utilities."
