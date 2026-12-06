@@ -1,43 +1,48 @@
-# `ihb2032/tervyx/hash` — 64 位非加密哈希（XXH64 + RapidHash 风格流式接口）
+# `ihb2032/tervyx/hash` — 64-Bit Non-Cryptographic Hashing (XXH64 + RapidHash Streaming)
 
-## 1. 定位、跨语言选型与取舍
+## 1. Purpose, Cross-Language Selection & Tradeoffs
 
-MoonBit 标准库自带 32 位 `Hasher`，面向通用容器键哈希；但在内容指纹、分片路由、布隆过滤器、数据完整性校验与跨语言哈希一致性场景下，32 位输出存在较高碰撞率，且大缓冲区的逐字节混合吞吐受限。`ihb2032/tervyx/hash` 提供独立可导入的 64 位非加密哈希包：
+MoonBit's standard library provides a 32-bit `Hasher` for general hash tables,
+but content fingerprinting, shard routing, Bloom filters, and cross-language
+checksums benefit from a 64-bit output space and wide-lane bulk throughput.
+`ihb2032/tervyx/hash` provides a standalone 64-bit non-cryptographic hashing
+package:
 
-- **吸收的跨语言长处**：
-  - **C / C++ (`xxHash` XXH64)**：4 路独立 64 位累加器（32 字节/迭代，指令级并行度高），配合 64 位小端批量读取（`u64le`），对中等及大字节切片在 `native` / `wasm` 下接近内存带宽。
-  - **C++ / Rust (`rapidhash` / `wyhash` / `SplitMix64`)**：提供 128 位折叠乘积混合器 `@hash.fold_mul`（`64×64 -> 128` 位高低半字异或，在 `wasm`/`native` 上无需堆分配）与 `@hash.mix64` 最终雪崩器，保证短键与流式写入的位雪崩质量。
-  - **Rust (`std::hash::Hasher`)**：提供流式状态机 `@hash.RapidHasher`（`write_byte` / `write_bytes` / `write_int` / `write_int64` / `write_uint64` / `write_string` + `finish`），同时提供带可选 `seed~` 参数的一次性函数 `@hash.hash_bytes`、`@hash.hash_string`、`@hash.hash_int`、`@hash.hash_int64`、`@hash.hash_uint64`。
-- **放弃的替代方案**：
-  - 未采用 SipHash（加密抗 HashDoS，吞吐显著低于 XXH64；非加密高性能场景下不需要其额外轮次）。
-  - 未采用纯 `128-bit` 乘法主导的 `rapidhash` 大块主循环（在无原生 128 位整数指令的 Wasm32 与 JS 目标上，软件模拟 `u64×u64->u128` 成本显著高于 XXH64 的 `u64` 乘加与旋转）。
+- **Cross-language design influences**:
+  - **C / C++ (`xxHash` XXH64)**: 4 independent 64-bit accumulators (32 bytes per stripe for high instruction-level parallelism) paired with zero-copy little-endian `u64le` bitstring loads.
+  - **C++ / Rust (`rapidhash` / `wyhash` / `SplitMix64`)**: 128-bit folded multiply mixer `@hash.fold_mul` (XOR of high and low 64-bit halves with zero heap allocation) and `@hash.mix64` finalizer for strong avalanche on short keys and streaming inputs.
+  - **Rust (`std::hash::Hasher`)**: Stateful streaming `@hash.RapidHasher` (`write_byte`, `write_bytes`, `write_int`, `write_int64`, `write_uint64`, `write_string`, `finish`) alongside one-shot functions `@hash.hash_bytes`, `@hash.hash_string`, `@hash.hash_int`, `@hash.hash_int64`, and `@hash.hash_uint64` with optional `seed~`.
+- **Rejected alternatives**:
+  - **SipHash**: Cryptographic HashDoS resistance adds substantial per-block round overhead unnecessary for non-adversarial throughput workloads.
+  - **128-bit-multiply bulk main loop**: Emulating `u64 × u64 -> u128` inside a tight bulk loop is slower on Wasm32 and JS than XXH64's 64-bit multiply-rotate lanes.
 
-## 2. MoonBit 数据布局、多后端适配与性能权衡
+## 2. MoonBit Data Layout & Multi-Backend Tradeoffs
 
-- **零拷贝小端读取**：`@hash.hash_bytes` 在字节切片上直接按 32 字节主循环与 8/4/1 字节尾部处理，不分配临时缓冲区；`@hash.hash_string` 直接读取 UTF-16 码元（`StringView`），无需转为 UTF-8 `Bytes`。
-- **64 位整数在 JS 后端的客观权衡**：MoonBit 的 `UInt64` 在 `wasm`、`wasm-gc` 与 `native` 上编译为原生 64 位寄存器运算，但在 `js` 后端需通过双 32 位整数字模拟。因此 `hash_bytes` / `hash_string` 在 `native` 与 `wasm` 上吞吐远超标准库 32 位 `Hasher`，而在 `js` 后端由于 64 位模拟成本会慢于 32 位哈希。若运行在 `js` 后端且仅需 32 位键哈希，应优先使用 32 位哈希（例如 `flat_map` 内部即单独采用纯 32 位 `fmix32`，避免 `UInt64` 模拟开销）。
+- **Zero-copy loads**: `@hash.hash_bytes` consumes 32-byte stripes and 8/4/1-byte tails directly via MoonBit `BytesView` bitstring pattern matching (`u64le`/`u32le`) without allocating scratch buffers. `@hash.hash_string` packs 4 UTF-16 code units per 64-bit lane directly from `StringView` without UTF-8 transcoding.
+- **64-bit arithmetic caveat on `js`**: MoonBit `UInt64` compiles to native 64-bit register ops on `wasm`, `wasm-gc`, and `native`, whereas `js` emulates `UInt64` as two 32-bit halves. On `js`, 64-bit hashing is slower than 32-bit hashing; when targeting `js` for hash-table indexing without 64-bit fingerprint requirements, prefer 32-bit hashing (for example, `flat_map` uses pure 32-bit `fmix32`).
 
-## 3. 核心不变量与测试覆盖
+## 3. Invariants & Verification
 
-- **跨后端位级确定性**：对同一输入与 `seed`，`wasm`、`wasm-gc`、`js`、`native` 四个后端产生逐位一致的 `UInt64` 输出（与 XXH64 官方测试向量核对）。
-- **流式与一次性一致性**：对相同输入序列，`RapidHasher` 分块写入结果具备明确的分段长度混合语义（防止 `("ab","c")` 与 `("a","bc")` 拼接歧义）。
-- **质量与覆盖率**：包含雪崩分布（1-bit 翻转汉明距离）、种子独立性、零长度/尾部对齐边界（`0..=64` 字节）测试，行覆盖率 100%。
+- **Cross-backend bit determinism**: Identical inputs and seeds produce bit-exact `UInt64` outputs across `wasm`, `wasm-gc`, `js`, and `native`, validated against official XXH64 reference vectors.
+- **Length-delimited streaming**: `RapidHasher` mixes chunk lengths to prevent prefix-concatenation ambiguity between `("ab", "c")` and `("a", "bc")`.
+- **Test matrix**: Covers 1-bit flip avalanche distribution, seed independence, boundary lengths `0..=64`, and 100% line coverage.
 
-## 4. 四后端同机 `--release` 基准测试
+## 4. 4-Backend `--release` Benchmarks (WSL2 Local)
 
-测试环境：GitHub Actions `ubuntu-latest` (x86_64)，MoonBit `1.0.0-rc1+3c0520448`，`moon bench -p ihb2032/tervyx/hash --target all --release`（run `47529014466`）。
+Environment: **AMD Ryzen 7 7840HS** (16 CPUs), `Linux 6.18.58.1-microsoft-standard-WSL2`,
+MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/hash --target all --release`.
 
-| 基准项 | `wasm` | `wasm-gc` | `js` | `native` |
+| Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_hash_bytes_64_tervyx` | `66.68 ns` | `62.96 ns` | `858.19 ns` | `22.64 ns` |
-| `bench_hash_bytes_64_core` | `48.89 ns` | `46.41 ns` | `54.41 ns` | `27.80 ns` |
-| `bench_hash_bytes_4096_tervyx` | `978.63 ns` | `2.20 µs` | `23.18 µs` | `456.58 ns` |
-| `bench_hash_bytes_4096_core` | `1.93 µs` | `2.31 µs` | `3.07 µs` | `1.90 µs` |
-| `bench_hash_string_64_tervyx` | `79.17 ns` | `55.46 ns` | `1.76 µs` | `42.98 ns` |
-| `bench_hash_string_64_core` | `140.40 ns` | `120.04 ns` | `116.25 ns` | `111.46 ns` |
+| `bench_hash_bytes_64_tervyx` | `40.88 ns` | `42.12 ns` | `604.08 ns` | `16.30 ns` |
+| `bench_hash_bytes_64_core` | `34.32 ns` | `33.04 ns` | `39.71 ns` | `18.28 ns` |
+| `bench_hash_bytes_4096_tervyx` | `659.94 ns` | `1.68 µs` | `18.89 µs` | `381.18 ns` |
+| `bench_hash_bytes_4096_core` | `1.35 µs` | `1.65 µs` | `2.10 µs` | `1.31 µs` |
+| `bench_hash_string_64_tervyx` | `52.67 ns` | `39.29 ns` | `1.19 µs` | `31.50 ns` |
+| `bench_hash_string_64_core` | `90.61 ns` | `89.68 ns` | `81.29 ns` | `76.36 ns` |
 
-### 结论与选型建议
+### Takeaways & Guidance
 
-- **大字节块（4096 B）**：`native` 下 `456.58 ns`（约 **9.0 GB/s**，相对 `core` 32 位 `Hasher` 的 `1.90 µs` 加速 **4.16×**）；`wasm` 下 `978.63 ns`（加速 **1.97×**）；`wasm-gc` 与 `core` 持平并输出完整 64 位。
-- **字符串（64 字符）**：`wasm`（**1.77×**）、`wasm-gc`（**2.16×**）、`native`（**2.59×**）均显著领先 `core`。
-- **JS 目标**：受限于 `UInt64` 软件模拟，若不需要 64 位哈希指纹或跨后端一致性，在 JS 热点路径上请使用 32 位哈希。
+- **4096 B buffers**: `381.18 ns` on `native` (~`10.7 GB/s`, **3.44×** faster than `core` 32-bit `Hasher`) and `659.94 ns` on `wasm` (**2.05×** faster); `wasm-gc` matches `core` while producing 64-bit hashes.
+- **64-char strings**: **2.42×** faster on `native`, **2.28×** on `wasm-gc`, and **1.72×** on `wasm`.
+- **JS target**: Choose 32-bit hashing on JS hot paths unless 64-bit collision resistance or cross-backend XXH64 compatibility is required.
