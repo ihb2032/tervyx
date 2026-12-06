@@ -3,8 +3,8 @@
 ///|
 /// Finds the first index of `needle` in `haystack`, or `None` if absent.
 ///
-/// Runs in `O(n)` time, scanning 16 bytes per step with `V128` SIMD on
-/// `wasm` / `wasm-gc` / `native` and a tight scalar loop on `js`.
+/// Runs in `O(n)` time, scanning 32 bytes per step (2x unrolled `V128` SIMD)
+/// on `wasm` / `wasm-gc` / `native` and a tight scalar loop on `js`.
 ///
 /// # Example
 /// ```mbt check

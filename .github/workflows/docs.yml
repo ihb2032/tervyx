@@ -58,7 +58,15 @@ jobs:
           pages=$(find _build/doc -name '*.html' | wc -l)
           echo "moon doc generated $pages HTML pages"
           test "$pages" -gt 0
-          test -f _build/doc/ihb2032/tervyx/tervyx.mbt.html
+          for pkg_page in \
+            _build/doc/ihb2032/tervyx/hash/rapid.mbt.html \
+            _build/doc/ihb2032/tervyx/memscan/memscan.mbt.html \
+            _build/doc/ihb2032/tervyx/small_vec/small_vec4.mbt.html \
+            _build/doc/ihb2032/tervyx/slot_map/slot_map.mbt.html \
+            _build/doc/ihb2032/tervyx/flat_map/flat_hash_map.mbt.html \
+            _build/doc/ihb2032/tervyx/btree/btree_map.mbt.html; do
+            test -f "$pkg_page"
+          done
 
       - name: Configure Pages
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
