@@ -78,10 +78,7 @@ fn[K : Compare, V] Node::search(self : Node[K, V], key : K) -> (Bool, Int32) {
 /// median index `MIN_KEYS` (`7`): left retains `0..<7` (7 keys), median `7` is
 /// promoted, and the new right sibling receives `8..<16` (8 keys).
 fn[K, V] Node::split_overfull(self : Node[K, V]) -> (K, V, Node[K, V]) {
-  let (mid, _right_count) = @verified_core.btree_split_counts(
-    MIN_KEYS,
-    MAX_KEYS,
-  )
+  let (mid, _right_count) = @btree_proof.btree_split_counts(MIN_KEYS, MAX_KEYS)
   let med_k = self.keys[mid]
   let med_v = self.vals[mid]
   let right = if self.is_leaf() {

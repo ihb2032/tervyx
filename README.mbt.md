@@ -47,11 +47,13 @@ ignore(entities.update(hero, fn(name) { name + "!" }))
 
 ## Formal Verification & Quality Gates
 
-Core algorithmic invariants (SwissTable `7/8` probe termination, doubling growth
-termination, generic `[T : Compare]` binary search, SlotMap odd/even ABA
-monotonicity, `SmallBitSet` word/bit addressing, B-Tree INV2 split/merge
-balance, and `BytesView` scanning) are machine-checked by Why3 + Z3 `4.12.6` in
-`internal/verified_core` via `moon prove` on Linux CI.
+Core algorithmic invariants that fit `moonc-prove 1.0.0-rc1` (SwissTable `7/8`
+probe termination and doubling growth, `SmallBitSet` word/bit addressing,
+`SlotMap` `Key::null`/`is_null`/`version` contracts, B-Tree INV2 split balance,
+and `memscan` inner byte-range verification) are machine-checked by Why3 + Z3
+`4.12.6` directly on the owning packages (`memscan`, `small_vec`, `slot_map`,
+`flat_map/internal/flat_map_proof`, and `btree/internal/btree_proof`) via
+`moon prove` on Linux CI.
 
 Enable the local pre-commit hook:
 

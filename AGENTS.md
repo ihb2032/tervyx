@@ -56,8 +56,9 @@ You can browse and install extra skills here:
   data-structure contracts; use `debug_inspect` with `derive(Debug)` for
   structured snapshots rather than `Show`.
 - Run `moon prove` (on Linux / WSL2 with Z3 `4.12.6`) to verify the Why3/Z3
-  proof obligations in `internal/verified_core`. CI enforces `moon prove` on
-  `ubuntu-latest`.
+  proof obligations colocated in each package (`memscan`, `small_vec`,
+  `slot_map`, `flat_map/internal/flat_map_proof`, and
+  `btree/internal/btree_proof`). CI enforces `moon prove` on `ubuntu-latest`.
 - Run `moon bench --target all --release` to execute benchmarks across `wasm`,
   `wasm-gc`, `js`, and `native` and confirm they stay runnable without runtime
   errors. Every public sub-package must ship `*_bench_test.mbt` comparing

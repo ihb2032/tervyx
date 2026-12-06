@@ -1,5 +1,5 @@
 import {
-  "ihb2032/tervyx/internal/verified_core",
+  "ihb2032/tervyx/btree/internal/btree_proof",
   "moonbitlang/core/debug",
 }
 

@@ -25,11 +25,11 @@
 
 ## 3. 核心不变量、差分测试与形式化验证
 
-- **Why3/Z3 形式化验证（`internal/verified_core`）**：
-  - `@verified_core.swiss_max_load`：由 `FlatHashMap` 与 `IntMap` 的表分配/扩容路径**直接调用**，Z3 证明对任意 `cap >= 16` 均有 `0 < max_load < cap` 且 `max_load == cap - cap / 8`，确保哈希表永远至少保留一个 `CTRL_EMPTY` 空槽，从而从数学上保证开放寻址探测循环必然终止、不会死循环。
-  - `@verified_core.swiss_next_pow2_cap`：由表初始化与 `reserve` **直接调用**，通过 `proof_decrease` 证明 2 的幂翻倍扩容必然终止，且输出容量满足 `7/8` 负载可容纳 `min_entries`。
-  - `@verified_core.clamp_nonneg`：由 `SortedFlatMap` 构造器**直接调用**。
-  - `@verified_core.lower_bound_prefix` 与 `@verified_core.upper_bound_prefix`：对泛型 `[T : Compare]` 在 `FixedArray[T]` 上由 Z3 证明 `lower_bound` / `upper_bound` 的完备分区性质。
+- **Why3/Z3 形式化验证（包内私有子包 `flat_map/internal/flat_map_proof/proof.mbt`）**：
+  - 因 `moonc-prove 1.0.0-rc1` 在同一包内包含引用 `FlatHashMap`/`Array` 的不可变结构体（`FlatHashSet`/`SortedFlatMap`）时会产生 WhyML 类型前向引用错误，且不支持 `mut` 结构体字段与可变 `Array[K]`，故将真实被生产代码调用的纯算术证明内核就近隔离在 `flat_map` 私有内部包 `flat_map/internal/flat_map_proof` 中（仅 `flat_map` 可见，零跨包耦合）：
+  - `@flat_map_proof.swiss_max_load`：由 `FlatHashMap` 与 `IntMap` 的表分配/扩容路径**直接调用**，Z3 证明对任意 `cap >= 16` 均有 `0 < max_load < cap` 且 `max_load == cap - cap / 8`，确保哈希表永远至少保留一个 `CTRL_EMPTY` 空槽，从而从数学上保证开放寻址探测循环必然终止、不会死循环。
+  - `@flat_map_proof.swiss_next_pow2_cap`：由表初始化与 `reserve` **直接调用**，通过 `proof_decrease` 证明 2 的幂翻倍扩容必然终止，且输出容量满足 `7/8` 负载可容纳 `min_entries`。
+  - `@flat_map_proof.clamp_nonneg`：由 `SortedFlatMap` 构造器**直接调用**。
 - **差分与确定性冲突测试**：
   - `FlatHashMap` 与 `IntMap` 均配备 15,000 步随机操作序列（`set`、`remove`、`change`、`update`、`get_or_init`、`retain`、`extract_if`、`reserve`、`shrink_to_fit`、`clear`）与参考模型逐操作比对的差分测试。
   - 针对 `IntMap` 与 `FlatHashMap` 编写了确定性 `H1`/`H2` 哈希碰撞白盒测试，覆盖墓碑（`CTRL_DELETED`）复用、跨 16 字节组探测与回绕镜像一致性；全包行覆盖率 100%。

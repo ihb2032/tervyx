@@ -23,7 +23,7 @@ pub struct SortedFlatMap[K, V] {
 
 ///|
 fn[K, V] SortedFlatMap::empty(capacity~ : Int32 = 0) -> SortedFlatMap[K, V] {
-  let cap = @verified_core.clamp_nonneg(capacity)
+  let cap = @flat_map_proof.clamp_nonneg(capacity)
   SortedFlatMap::{
     keys_arr: Array(capacity=cap),
     vals_arr: Array(capacity=cap),

@@ -24,7 +24,9 @@ pub struct Key {
 
 ///|
 /// Returns the null sentinel key, which never matches any entry in any map.
-pub fn Key::null() -> Key {
+pub fn Key::null() -> Key where {
+  proof_ensure: res => key_is_null(res) && res.idx == 0U,
+} {
   Key::{ idx: 0U, ver: 0U, }
 }
 
@@ -32,7 +34,11 @@ pub fn Key::null() -> Key {
 
 ///|
 /// Returns `true` if this key is the null sentinel (`version == 0`).
-pub fn Key::is_null(self : Key) -> Bool {
+pub fn Key::is_null(
+  self : Key,
+) -> Bool where {
+  proof_ensure: res => res == key_is_null(self),
+} {
   self.ver == 0U
 }
 
@@ -44,7 +50,11 @@ pub fn Key::index(self : Key) -> Int32 {
 
 ///|
 /// Returns the generational version tag of this key.
-pub fn Key::version(self : Key) -> UInt32 {
+pub fn Key::version(
+  self : Key,
+) -> UInt32 where {
+  proof_ensure: res => res == self.ver,
+} {
   self.ver
 }
 

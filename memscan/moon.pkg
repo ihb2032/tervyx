@@ -1,6 +1,5 @@
 import {
   "ihb2032/tervyx/internal/simd_probe",
-  "ihb2032/tervyx/internal/verified_core",
 }
 
 import {
@@ -10,6 +9,8 @@ import {
 // `simd_probe` is consumed by `memscan_simd.mbt` on non-JS targets only.
 
 warnings = "-unused_package"
+
+proof_enabled = true
 
 options(
   targets: { "memscan_simd.mbt": [ "not", "js" ], "memscan_js.mbt": [ "js" ] },

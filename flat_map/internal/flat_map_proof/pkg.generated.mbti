@@ -1,0 +1,17 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ihb2032/tervyx/flat_map/internal/flat_map_proof"
+
+// Values
+pub fn clamp_nonneg(Int32) -> Int32
+
+pub fn swiss_max_load(Int32) -> Int32
+
+pub fn swiss_next_pow2_cap(Int32) -> Int32
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

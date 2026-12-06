@@ -22,10 +22,9 @@
 
 ## 3. 核心不变量、差分测试与形式化验证
 
-- **Why3/Z3 形式化验证（`internal/verified_core`）**：
-  - `@verified_core.bytes_match_range_verified`：由 `memscan` 的 `find_bytes` 内部校验路径**直接调用**，Z3 证明其返回值精确等价于 `∀ j, start <= j < stop → haystack[pos + j] == needle[j]` 且绝无越界访存。
-  - `@verified_core.find_byte_verified`、`@verified_core.rfind_byte_verified`、`@verified_core.find_byte2_verified`、`@verified_core.find_byte3_verified`、`@verified_core.is_valid_ascii_verified`：Z3 证明了**最前性**（最小匹配下标）、**最后性**（最大匹配下标）、**完备性**（返回 `None` 当且仅当全局无匹配）与**循环终止性**。
-- **SIMD 与形式化参考核的差分等价测试**：`memscan/memscan_wbtest.mbt` 在长度 `0..=66`（跨越 1、2、3、4 个 16 字节向量边界）以及非对齐子切片（`bytes[3:len - 1]`）与全位置非 ASCII 注入下，逐一断言 `@memscan` SIMD/JS 实现与 `@verified_core` 验证核返回值完全一致。
+- **Why3/Z3 形式化验证（直接位于 `memscan/memscan.mbt` + `memscan/proof.mbtp`，`proof_enabled = true`）**：
+  - `bytes_match_inner`（`find_bytes` 的真实内部匹配函数）直接携带 `where { proof_require / proof_ensure }` 与循环不变量，由 Z3 证明其返回值精确等价于 `∀ j, 1 <= j < nlen - 1 → haystack[pos + j] == needle[j]` 且绝无越界访存。
+  - 边界说明：`memscan/memscan_simd.mbt` 依赖 `V128` SIMD 原语（`moonc-prove 1.0.0-rc1` 尚无 `V128` Why3 模型），故 SIMD 主循环的正确性通过跨四后端单元测试（覆盖长度 `0..=130`、跨 16 字节对齐边界、非对齐子切片及全位置非 ASCII 注入，行覆盖率 100%）保障。
 
 ## 4. 四后端同机 `--release` 基准测试
 

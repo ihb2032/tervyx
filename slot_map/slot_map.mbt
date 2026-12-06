@@ -30,10 +30,23 @@ pub struct SlotMap[T] {
 }
 
 ///|
+fn clamp_nonneg(
+  capacity : Int32,
+) -> Int32 where {
+  proof_ensure: res => res >= 0 && (capacity >= 0 → res == capacity),
+} {
+  if capacity < 0 {
+    0
+  } else {
+    capacity
+  }
+}
+
+///|
 /// Creates an empty `SlotMap` with optional initial slot `capacity`.
 /// Negative `capacity` values are clamped to `0`.
 pub fn[T] SlotMap::SlotMap(capacity~ : Int32 = 0) -> SlotMap[T] {
-  let cap = @verified_core.clamp_nonneg(capacity)
+  let cap = clamp_nonneg(capacity)
   SlotMap::{ slots: Array(capacity=cap), free_head: -1, len: 0, }
 }
 

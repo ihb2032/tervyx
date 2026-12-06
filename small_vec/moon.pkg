@@ -1,8 +1,9 @@
 import {
-  "ihb2032/tervyx/internal/verified_core",
   "moonbitlang/core/debug",
 }
 
 import {
   "moonbitlang/core/bench",
 } for "test"
+
+proof_enabled = true
