@@ -68,8 +68,8 @@ Measured in `--release` mode on an **AMD Ryzen 7 7840HS** (WSL2, MoonBit
 `v1.0.0-rc1+3c0520448`; see [docs/README.md](docs/README.md) and each package
 handbook for complete cross-backend tables):
 
-- **`memscan` (4096 B)**: `is_valid_ascii` reaches `95.07 ns` on `native` (~`43.1 GB/s`, **9.8×** vs scalar); `find_byte` reaches `106.59 ns` (~`38.4 GB/s`, **8.5×**); `SearchValues::find_any` runs in `191.34 ns` on `native` (**9.6×**) and `232.21 ns` on `wasm` (**14.8×**).
-- **`hash` (4096 B)**: Direct-offset XXH64 reaches `237.10 ns` on `native` (~`17.3 GB/s`, **5.57×** vs `core` 32-bit `Hasher`) and `262.76 ns` on `wasm` (~`15.6 GB/s`, **5.18×**).
+- **`memscan` (4096 B)**: `is_valid_ascii` reaches `94.32 ns` on `native` (~`43.4 GB/s`, **9.6×** vs scalar) and `959.55 ns` on `wasm-gc` (**2.11×**); `find_byte` reaches `106.64 ns` on `native` (~`38.4 GB/s`, **8.4×**), `144.30 ns` on `wasm` (**11.8×**), `1.10 µs` on `wasm-gc` (**1.58×**), and `1.19 µs` on `js` (**1.57×**); `find_bytes` runs in `211.57 ns` on `native`, `1.30 µs` on `wasm-gc`, and `1.20 µs` on `js`.
+- **`hash` (4096 B)**: Direct-offset XXH64 reaches `255.85 ns` on `wasm` (~`16.0 GB/s`, **5.28×** vs `core` 32-bit `Hasher`), `312.57 ns` on `native` (~`13.1 GB/s`, **4.19×**), `1.40 µs` on `wasm-gc` (**1.18×**), and `4.41 µs` on `js` (**4.34×** faster via zero-`BigInt` 32-bit `(lo, hi)` XXH64).
 - **`flat_map`**: Single-probe unboxed `IntMap` beats `core/hashmap` on `1000`-key insert across the 4 targets (`wasm` **2.95×**, `native` **1.33×**, `wasm-gc` **1.13×**, `js` **1.10×**).
 - **`btree`**: `BTreeMap` sequential `1000`-key build beats `core/sorted_map` across the 4 targets (**2.08×–8.10×**), and flat-cursor iteration beats `core/sorted_map` on `native` (**1.34×**), `wasm` (**1.17×**), and `wasm-gc` (**1.05×**).
 - **`slot_map`**: Flat SoA `SlotMap::get` beats `core/Map` across the 4 targets (**1.63×–2.89×**), and `DenseSlotMap` fragmented iteration leads by **1.41×–7.19×**.

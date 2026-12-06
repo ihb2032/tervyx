@@ -41,6 +41,37 @@ test "hash_bytes matches official XXH64 reference vectors" {
 }
 
 ///|
+test "hash_bytes and hash_string cross-backend bit-exact vectors" {
+  let buf = Bytes::from_array(
+    FixedArray::makei(160, fn(i) { ((i * 197 + 91) & 0xFF).to_byte() }),
+  )
+  // Pinned against native 64-bit reference XXH64 to verify exact cross-backend
+  // parity (including 32-bit split arithmetic on js, carry/borrow edges, and
+  // UTF-16 string hashing).
+  let s_max = 0xFFFFFFFFFFFFFFFFUL
+  let s_hi = 0x9E3779B185EBCA87UL
+  let digests : Array[UInt64] = [
+    @hash.hash_bytes(buf[:32], seed=0UL),
+    @hash.hash_bytes(buf[:33], seed=0UL),
+    @hash.hash_bytes(buf[:64], seed=0UL),
+    @hash.hash_bytes(buf[:77], seed=0UL),
+    @hash.hash_bytes(buf[:160], seed=0UL),
+    @hash.hash_bytes(buf[:77], seed=s_max),
+    @hash.hash_bytes(buf[:160], seed=s_hi),
+    @hash.hash_bytes(buf[13:13 + 77], seed=s_max),
+    @hash.hash_string("", seed=0UL),
+    @hash.hash_string("abc", seed=s_max),
+    @hash.hash_string("0123456789abcdefXYZ", seed=0UL),
+    @hash.hash_string("你好世界MoonBit高性能核心扩展库", seed=s_hi),
+  ]
+  assert_eq(digests, [
+    1940265802215771010UL, 13987019129519399618UL, 2042581894419093560UL, 11788892998683951539UL,
+    6839828273387442130UL, 3809820245593614485UL, 7933996092202123783UL, 6531797032095981076UL,
+    17241709254077376921UL, 2895935887265243510UL, 12369757384548369117UL, 10523408138833794828UL,
+  ])
+}
+
+///|
 test "hash_int, hash_int64, hash_uint64 determinism and seed sensitivity" {
   assert_eq(@hash.hash_int(42), @hash.hash_int(42))
   assert_not_eq(@hash.hash_int(42), @hash.hash_int(43))
