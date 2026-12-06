@@ -1,34 +1,92 @@
+// ── Fused H2-Tagged Scalar Linear Probing (`wasm-gc` & `js`) ──────────
+//
+// Without hardware 16-byte SIMD, constructing two 16-bit masks per group costs
+// 32 byte loads even on an immediate hit or empty slot. On non-SIMD targets we
+// instead probe linearly with the 7-bit H2 fingerprint byte:
+// - immediate hit at home slot: 1 ctrl byte load + 1 key compare
+// - immediate miss at empty slot: 1 ctrl byte load
+// - collision filtering: H2 rejects 127/128 non-matching keys without touching
+//   `keys_buf`
+// - `can_erase_to_empty` only converts `idx` back to `CTRL_EMPTY` when
+//   `ctrl[(idx + 1) & mask] == CTRL_EMPTY`, preserving the invariant that no
+//   `CTRL_EMPTY` ever appears between any live key's home slot and its position.
+
 ///|
-fn probe_match_tag(
-  ctrl : FixedArray[Byte],
-  offset : Int32,
-  tag : Byte,
-) -> UInt32 {
-  let mut mask = 0U
-  for i in 0..<16 {
-    if ctrl.unsafe_get(offset + i) == tag {
-      mask = mask | (1U << i)
+fn[K : Eq, V] FlatHashMap::find_slot(
+  self : FlatHashMap[K, V],
+  key : K,
+  h : UInt32,
+) -> Int32 {
+  guard self.len > 0 else { -1 }
+  let mask = self.cap - 1
+  let tag = h2_tag(h)
+  let ctrl = self.ctrl
+  let keys = self.keys_buf
+  for idx = h1_index(h, mask) {
+    let c = ctrl.unsafe_get(idx)
+    if c == tag {
+      if keys[idx] == key {
+        return idx
+      }
+    } else if c == CTRL_EMPTY {
+      return -1
     }
+    continue (idx + 1) & mask
   }
-  mask
 }
 
 ///|
-fn probe_match_empty(ctrl : FixedArray[Byte], offset : Int32) -> UInt32 {
-  probe_match_tag(ctrl, offset, CTRL_EMPTY)
+fn[K, V] FlatHashMap::find_insert_slot(
+  self : FlatHashMap[K, V],
+  h : UInt32,
+) -> Int32 {
+  let mask = self.cap - 1
+  let ctrl = self.ctrl
+  for idx = h1_index(h, mask) {
+    if (ctrl.unsafe_get(idx).to_int() & 0x80) != 0 {
+      return idx
+    }
+    continue (idx + 1) & mask
+  }
 }
 
 ///|
-fn probe_match_empty_or_deleted(
-  ctrl : FixedArray[Byte],
-  offset : Int32,
-) -> UInt32 {
-  let mut mask = 0U
-  for i in 0..<16 {
-    let b = ctrl.unsafe_get(offset + i)
-    if b == CTRL_EMPTY || b == CTRL_DELETED {
-      mask = mask | (1U << i)
+fn[V] IntMap::find_slot(self : IntMap[V], key : Int32, h : UInt32) -> Int32 {
+  guard self.len > 0 else { -1 }
+  let mask = self.cap - 1
+  let tag = h2_tag(h)
+  let ctrl = self.ctrl
+  let keys = self.keys_buf
+  for idx = h1_index(h, mask) {
+    let c = ctrl.unsafe_get(idx)
+    if c == tag {
+      if keys.unsafe_get(idx) == key {
+        return idx
+      }
+    } else if c == CTRL_EMPTY {
+      return -1
     }
+    continue (idx + 1) & mask
   }
-  mask
+}
+
+///|
+fn[V] IntMap::find_insert_slot(self : IntMap[V], h : UInt32) -> Int32 {
+  let mask = self.cap - 1
+  let ctrl = self.ctrl
+  for idx = h1_index(h, mask) {
+    if (ctrl.unsafe_get(idx).to_int() & 0x80) != 0 {
+      return idx
+    }
+    continue (idx + 1) & mask
+  }
+}
+
+///|
+fn can_erase_to_empty(
+  ctrl : FixedArray[Byte],
+  idx : Int32,
+  mask : Int32,
+) -> Bool {
+  ctrl.unsafe_get((idx + 1) & mask) == CTRL_EMPTY
 }

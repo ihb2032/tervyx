@@ -17,18 +17,11 @@ fn[K : Hash, V] assert_swiss_invariants(map : FlatHashMap[K, V]) -> Unit raise {
     let c = map.ctrl[i]
     if (c.to_int() & 0x80) == 0 {
       full_count += 1
-      match (map.keys_buf[i], map.vals_buf[i]) {
-        (Some(k), Some(_)) => assert_eq(c, h2_tag(hash_key(k)))
-        _ => fail("full ctrl byte without key/val")
-      }
+      assert_eq(c, h2_tag(hash_key(map.keys_buf[i])))
+    } else if c == CTRL_EMPTY {
+      empty_count += 1
     } else {
-      if c == CTRL_EMPTY {
-        empty_count += 1
-      } else {
-        assert_eq(c, CTRL_DELETED)
-      }
-      assert_true(map.keys_buf[i] is None)
-      assert_true(map.vals_buf[i] is None)
+      assert_eq(c, CTRL_DELETED)
     }
   }
   assert_eq(full_count, map.len)

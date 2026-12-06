@@ -27,6 +27,25 @@ pub fn match_byte16(
 }
 
 ///|
+/// Returns a packed 32-bit mask from a single 16-byte `V128` load of
+/// `ctrl[offset .. offset + 16]`: low 16 bits match `tag`, high 16 bits match
+/// `CTRL_EMPTY`.
+pub fn match_byte_and_empty16(
+  ctrl : FixedArray[Byte],
+  offset : Int32,
+  tag : Byte,
+) -> UInt32 {
+  let group = @simd.v128_load(ctrl, offset)
+  let eq_tag = @simd.i8x16_bitmask(
+    @simd.i8x16_eq(group, @simd.i8x16_splat(tag)),
+  ).reinterpret_as_uint()
+  let eq_empty = @simd.i8x16_bitmask(
+    @simd.i8x16_eq(group, @simd.i8x16_splat(CTRL_EMPTY)),
+  ).reinterpret_as_uint()
+  eq_tag | (eq_empty << 16)
+}
+
+///|
 /// Returns a 16-bit mask of `CTRL_EMPTY` lanes in `ctrl[offset .. offset + 16]`.
 pub fn match_empty16(ctrl : FixedArray[Byte], offset : Int32) -> UInt32 {
   match_byte16(ctrl, offset, CTRL_EMPTY)

@@ -1,18 +1,11 @@
 // ── Types & Construction ──────────────────────────────────────────────
 
 ///|
-priv struct DenseSlot {
-  mut ver : UInt32
-  // When live (odd ver): index into `keys_arr`/`vals_arr`.
-  // When free (even ver): next free slot index or -1.
-  mut pos_or_next : Int32
-}
-
-///|
 /// Generational arena map that keeps all live keys and values packed densely in
 /// contiguous arrays for cache-friendly `O(n)` iteration without scanning holes.
 ///
-/// Inspired by Rust `slotmap::DenseSlotMap`.
+/// Uses flat Structure-of-Arrays (SoA) metadata (`vers` + `pos_or_next`) with
+/// zero per-slot heap object allocation. Inspired by Rust `slotmap::DenseSlotMap`.
 ///
 /// # Example
 /// ```mbt check
@@ -26,7 +19,10 @@ priv struct DenseSlot {
 /// }
 /// ```
 pub struct DenseSlotMap[T] {
-  priv slots : Array[DenseSlot]
+  priv vers : Array[UInt32]
+  // When live (odd ver): index into `keys_arr`/`vals_arr`.
+  // When free (even ver): next free slot index or -1.
+  priv pos_or_next : Array[Int32]
   priv keys_arr : Array[Key]
   priv vals_arr : Array[T]
   priv mut free_head : Int32
@@ -38,7 +34,8 @@ pub struct DenseSlotMap[T] {
 pub fn[T] DenseSlotMap::DenseSlotMap(capacity~ : Int32 = 0) -> DenseSlotMap[T] {
   let cap = clamp_nonneg(capacity)
   DenseSlotMap::{
-    slots: Array(capacity=cap),
+    vers: Array(capacity=cap),
+    pos_or_next: Array(capacity=cap),
     keys_arr: Array(capacity=cap),
     vals_arr: Array(capacity=cap),
     free_head: -1,
@@ -68,14 +65,15 @@ pub fn[T] DenseSlotMap::insert(self : DenseSlotMap[T], value : T) -> Key {
   let dense_pos = self.vals_arr.length()
   let key = if self.free_head >= 0 {
     let idx = self.free_head
-    let slot = self.slots[idx]
-    self.free_head = slot.pos_or_next
-    slot.ver = slot.ver + 1U
-    slot.pos_or_next = dense_pos
-    Key::{ idx: idx.reinterpret_as_uint(), ver: slot.ver, }
+    self.free_head = self.pos_or_next[idx]
+    let ver = self.vers[idx] + 1U
+    self.vers[idx] = ver
+    self.pos_or_next[idx] = dense_pos
+    Key::{ idx: idx.reinterpret_as_uint(), ver, }
   } else {
-    let idx = self.slots.length()
-    self.slots.push(DenseSlot::{ ver: 1U, pos_or_next: dense_pos, })
+    let idx = self.vers.length()
+    self.vers.push(1U)
+    self.pos_or_next.push(dense_pos)
     Key::{ idx: idx.reinterpret_as_uint(), ver: 1U, }
   }
   self.keys_arr.push(key)
@@ -87,8 +85,8 @@ pub fn[T] DenseSlotMap::insert(self : DenseSlotMap[T], value : T) -> Key {
 /// Returns `true` if `key` refers to a live entry (`O(1)`).
 pub fn[T] DenseSlotMap::contains(self : DenseSlotMap[T], key : Key) -> Bool {
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.slots.length() else { false }
-  self.slots[idx].ver == key.ver
+  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { false }
+  self.vers[idx] == key.ver
 }
 
 ///|
@@ -96,10 +94,9 @@ pub fn[T] DenseSlotMap::contains(self : DenseSlotMap[T], key : Key) -> Bool {
 /// or stale.
 pub fn[T] DenseSlotMap::get(self : DenseSlotMap[T], key : Key) -> T? {
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.slots.length() else { None }
-  let slot = self.slots[idx]
-  if slot.ver == key.ver {
-    Some(self.vals_arr[slot.pos_or_next])
+  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { None }
+  if self.vers[idx] == key.ver {
+    Some(self.vals_arr[self.pos_or_next[idx]])
   } else {
     None
   }
@@ -114,10 +111,9 @@ pub fn[T] DenseSlotMap::set(
   value : T,
 ) -> Bool {
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.slots.length() else { false }
-  let slot = self.slots[idx]
-  if slot.ver == key.ver {
-    self.vals_arr[slot.pos_or_next] = value
+  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { false }
+  if self.vers[idx] == key.ver {
+    self.vals_arr[self.pos_or_next[idx]] = value
     true
   } else {
     false
@@ -133,10 +129,9 @@ pub fn[T] DenseSlotMap::update(
   f : (T) -> T raise?,
 ) -> Bool raise? {
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.slots.length() else { false }
-  let slot = self.slots[idx]
-  guard slot.ver == key.ver else { false }
-  let pos = slot.pos_or_next
+  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { false }
+  guard self.vers[idx] == key.ver else { false }
+  let pos = self.pos_or_next[idx]
   self.vals_arr[pos] = f(self.vals_arr[pos])
   true
 }
@@ -146,22 +141,21 @@ pub fn[T] DenseSlotMap::update(
 /// keeping remaining values tightly packed. Returns `None` if absent or stale.
 pub fn[T] DenseSlotMap::remove(self : DenseSlotMap[T], key : Key) -> T? {
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.slots.length() else { None }
-  let slot = self.slots[idx]
-  guard slot.ver == key.ver else { None }
-  let dense_pos = slot.pos_or_next
+  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { None }
+  guard self.vers[idx] == key.ver else { None }
+  let dense_pos = self.pos_or_next[idx]
   let last_pos = self.vals_arr.length() - 1
   let removed = self.vals_arr[dense_pos]
   if dense_pos != last_pos {
     let moved_key = self.keys_arr[last_pos]
     self.keys_arr[dense_pos] = moved_key
     self.vals_arr[dense_pos] = self.vals_arr[last_pos]
-    self.slots[moved_key.idx.reinterpret_as_int()].pos_or_next = dense_pos
+    self.pos_or_next[moved_key.idx.reinterpret_as_int()] = dense_pos
   }
   ignore(self.keys_arr.pop())
   ignore(self.vals_arr.pop())
-  slot.ver = slot.ver + 1U
-  slot.pos_or_next = self.free_head
+  self.vers[idx] = self.vers[idx] + 1U
+  self.pos_or_next[idx] = self.free_head
   self.free_head = idx
   Some(removed)
 }
@@ -171,9 +165,8 @@ pub fn[T] DenseSlotMap::remove(self : DenseSlotMap[T], key : Key) -> T? {
 pub fn[T] DenseSlotMap::clear(self : DenseSlotMap[T]) -> Unit {
   for key in self.keys_arr {
     let idx = key.idx.reinterpret_as_int()
-    let slot = self.slots[idx]
-    slot.ver = slot.ver + 1U
-    slot.pos_or_next = self.free_head
+    self.vers[idx] = self.vers[idx] + 1U
+    self.pos_or_next[idx] = self.free_head
     self.free_head = idx
   }
   self.keys_arr.clear()

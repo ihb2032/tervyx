@@ -124,8 +124,8 @@ pub fn[K] FlatHashSet::extract_if(
   dst : Array[K],
 ) -> Unit raise? {
   for i in 0..<self.inner.cap {
-    if (self.inner.ctrl.unsafe_get(i).to_int() & 0x80) == 0 &&
-      self.inner.keys_buf.unsafe_get(i) is Some(k) {
+    if (self.inner.ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
+      let k = self.inner.keys_buf[i]
       if pred(k) {
         dst.push(k)
         self.inner.erase_slot(i)

@@ -82,18 +82,17 @@ pub fn[K : Compare, V] BTreeMap::contains(
 /// Returns the value associated with `key` in `O(log n)` time, or `None` if
 /// absent.
 pub fn[K : Compare, V] BTreeMap::get(self : BTreeMap[K, V], key : K) -> V? {
-  let mut cur = self.root
-  while cur is Some(node) {
-    let (found, idx) = node.search(key)
-    if found {
-      return Some(node.vals[idx])
+  guard self.root is Some(root) else { None }
+  for node = root {
+    let pos = node.search(key)
+    if pos >= 0 {
+      return Some(node.vals.unsafe_get(pos))
     }
     if node.is_leaf() {
       return None
     }
-    cur = Some(node.children[idx])
+    continue node.children.unsafe_get(-(pos + 1))
   }
-  None
 }
 
 ///|
@@ -419,17 +418,17 @@ pub fn[K : Compare, V] BTreeMap::range(
   hi : K,
 ) -> Iter2[K, V] {
   let stack : Array[(Node[K, V], Int32)] = Array(capacity=self.height)
-  if lo.compare(hi) <= 0 {
-    let mut cur = self.root
-    while cur is Some(node) {
-      let (found, idx) = node.search(lo)
+  if lo.compare(hi) <= 0 && self.root is Some(root) {
+    for node = root {
+      let pos = node.search(lo)
+      let idx = if pos >= 0 { pos } else { -(pos + 1) }
       if idx < node.keys.length() {
         stack.push((node, idx))
       }
-      if found || node.is_leaf() {
+      if pos >= 0 || node.is_leaf() {
         break
       }
-      cur = Some(node.children[idx])
+      continue node.children.unsafe_get(idx)
     }
   }
   Iter2(

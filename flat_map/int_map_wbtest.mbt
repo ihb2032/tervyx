@@ -17,14 +17,10 @@ fn[V] assert_int_map_invariants(map : IntMap[V]) -> Unit raise {
     if (c.to_int() & 0x80) == 0 {
       full_count += 1
       assert_eq(c, h2_tag(hash_int32(map.keys_buf[i])))
-      assert_true(map.vals_buf[i] is Some(_))
+    } else if c == CTRL_EMPTY {
+      empty_count += 1
     } else {
-      if c == CTRL_EMPTY {
-        empty_count += 1
-      } else {
-        assert_eq(c, CTRL_DELETED)
-      }
-      assert_true(map.vals_buf[i] is None)
+      assert_eq(c, CTRL_DELETED)
     }
   }
   assert_eq(full_count, map.len)
