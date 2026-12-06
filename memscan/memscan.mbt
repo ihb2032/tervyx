@@ -4,7 +4,7 @@
 /// Finds the first index of `needle` in `haystack`, or `None` if absent.
 ///
 /// Runs in `O(n)` time, scanning 32 bytes per step (2x unrolled `V128` SIMD)
-/// on `wasm` / `wasm-gc` / `native` and a tight scalar loop on `js`.
+/// on `wasm` / `native` and unpacked unrolled loops on `wasm-gc` / `js`.
 ///
 /// # Example
 /// ```mbt check
@@ -88,8 +88,8 @@ pub fn count_byte(haystack : BytesView, needle : Byte) -> Int32 {
 /// them directly into `dst` (Go-style caller-buffer reuse, zero intermediate
 /// array allocation).
 ///
-/// Uses 16-byte `V128` SIMD bitmask extraction on `wasm` / `wasm-gc` / `native`
-/// and a tight scalar loop on `js`.
+/// Uses 16-byte `V128` SIMD bitmask extraction on `wasm` / `native` and an
+/// unpacked scalar loop on `wasm-gc` / `js`.
 ///
 /// # Example
 /// ```mbt check
@@ -191,7 +191,8 @@ fn bytes_match_inner(
 /// Finds the first index of `needle` inside `haystack`, or `None` if absent.
 ///
 /// Returns `Some(0)` when `needle` is empty. Uses SIMD first+last byte
-/// filtering on `wasm` / `wasm-gc` / `native`.
+/// filtering on `wasm` / `native` and unpacked 4x unrolled scanning on
+/// `wasm-gc` / `js`.
 ///
 /// # Example
 /// ```mbt check

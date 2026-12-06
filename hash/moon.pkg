@@ -1,3 +1,7 @@
 import {
   "moonbitlang/core/bench",
 } for "test"
+
+options(
+  targets: { "rapid_u64.mbt": [ "not", "js" ], "rapid_js.mbt": [ "js" ] },
+)
