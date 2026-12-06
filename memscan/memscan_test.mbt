@@ -172,15 +172,37 @@ test "SearchValues differential for exact ASCII and aliasing 8-bit sets" {
   let empty_sv = @memscan.SearchValues(b"")
   assert_eq(empty_sv.find_any(b"0123456789abcdef0123"), None)
   assert_eq(empty_sv.find_any_except(b"0123456789abcdef0123"), Some(0))
+  assert_eq(empty_sv.find_any_except(b""), None)
 
-  // All-match set for find_any_except tail.
+  // 1-byte, 2-byte, 3-byte (with duplicates), contiguous range, exact 5+ ASCII,
+  // and aliasing 5+ 8-bit sets covering every SearchValues dispatch strategy.
+  let one_sv = @memscan.SearchValues(b"aa")
   let ab_sv = @memscan.SearchValues(b"ab")
+  let three_sv = @memscan.SearchValues(b"abc")
+  let digit_sv = @memscan.SearchValues(b"0123456789")
+  let vowel_sv = @memscan.SearchValues(b"aeiouAEIOU")
+  let alias5_sv = @memscan.SearchValues(b"\x01\x82\x03\x84\x05")
   assert_eq(ab_sv.find_any_except(b"abababababababababab"), None)
   assert_eq(ab_sv.find_any_except(b"abababababababababX"), Some(18))
   assert_eq(ab_sv.find_any_except(b"abababXabababababab"), Some(6))
+  assert_eq(digit_sv.find_any(b"xxxxxxxxxxxxxxxxxxxxxxxx7yyy"), Some(24))
+  assert_eq(digit_sv.find_any(b"xxxxxxxxxxxxxxxxxxxxxxxxxxxx"), None)
+  assert_eq(digit_sv.find_any_except(b"01234567890123456789"), None)
+  assert_eq(digit_sv.find_any_except(b"012345678901234567X9"), Some(18))
+  assert_eq(digit_sv.find_any_except(b"01234X67890123456789"), Some(5))
+  assert_eq(vowel_sv.find_any(b"bcdfghjklmnpqrstvwxyzE"), Some(21))
+  assert_eq(vowel_sv.find_any(b"bcdfghjklmnpqrstvwxyz"), None)
+  assert_eq(vowel_sv.find_any_except(b"aeiouAEIOUaeiouAEIOU"), None)
+  assert_eq(vowel_sv.find_any_except(b"aeiouAEIOUaeiouAEIOX"), Some(19))
+  assert_eq(vowel_sv.find_any_except(b"aeiouXAEIOUaeiouAEIO"), Some(5))
+  assert_eq(alias5_sv.find_any(b"zzzzzzzzzzzzzzzz\x02\x81\x82z"), Some(18))
+  assert_eq(alias5_sv.find_any(b"zzzzzzzzzzzzzzzz\x02\x81zz"), None)
 
   let rng = Ref(0xABCDEF0123456789UL)
-  for sv in [json_sv, alias_sv, ab_sv] {
+  for
+    sv in [
+      json_sv, alias_sv, one_sv, ab_sv, three_sv, digit_sv, vowel_sv, alias5_sv,
+    ] {
     for len in [0, 1, 7, 15, 16, 17, 32, 48, 65] {
       let arr = FixedArray::makei(len, fn(_) {
         let r = next_rng(rng)
