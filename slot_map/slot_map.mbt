@@ -3,8 +3,9 @@
 ///|
 /// Generational arena map providing `O(1)` `insert`, `get`, `set`, and `remove`
 /// with ABA-safe `Key` handles backed by flat Structure-of-Arrays (SoA) storage
-/// (`vers`, `next_free`, and `UninitializedArray[T]` values with zero per-slot
-/// heap objects and zero `Option` boxing).
+/// (`FixedArray` `vers` / `next_free` and `UninitializedArray[T]` values with
+/// zero per-slot heap objects, zero `Array` wrapper indirection, and zero
+/// `Option` boxing).
 ///
 /// Inspired by Rust `slotmap::SlotMap`.
 ///
@@ -19,9 +20,10 @@
 /// }
 /// ```
 pub struct SlotMap[T] {
-  priv vers : Array[UInt32]
-  priv next_free : Array[Int32]
+  priv mut vers : FixedArray[UInt32]
+  priv mut next_free : FixedArray[Int32]
   priv mut vals : UninitializedArray[T]
+  priv mut slot_len : Int32
   priv mut free_head : Int32
   priv mut len : Int32
 }
@@ -45,9 +47,10 @@ fn clamp_nonneg(
 pub fn[T] SlotMap::SlotMap(capacity~ : Int32 = 0) -> SlotMap[T] {
   let cap = clamp_nonneg(capacity)
   SlotMap::{
-    vers: Array(capacity=cap),
-    next_free: Array(capacity=cap),
+    vers: FixedArray::make(cap, 0U),
+    next_free: FixedArray::make(cap, -1),
     vals: UninitializedArray::make(cap),
+    slot_len: 0,
     free_head: -1,
     len: 0,
   }
@@ -70,23 +73,28 @@ pub fn[T] SlotMap::is_empty(self : SlotMap[T]) -> Bool {
 ///|
 /// Returns the total number of allocated slots (live + reusable free slots).
 pub fn[T] SlotMap::slot_count(self : SlotMap[T]) -> Int32 {
-  self.vers.length()
+  self.slot_len
 }
 
 // ── Internal Slot Allocation ──────────────────────────────────────────
 
 ///|
-fn[T] SlotMap::ensure_vals_cap(self : SlotMap[T], needed : Int32) -> Unit {
-  let cur_cap = self.vals.length()
-  if needed <= cur_cap {
-    return
-  }
+fn[T] SlotMap::grow_slots(self : SlotMap[T]) -> Unit {
+  let cur_cap = self.vers.length()
   let new_cap = if cur_cap == 0 { 8 } else { cur_cap * 2 }
+  let new_vers = FixedArray::make(new_cap, 0U)
+  let new_next = FixedArray::make(new_cap, -1)
+  if self.slot_len > 0 {
+    self.vers.blit_to(new_vers, len=self.slot_len)
+    self.next_free.blit_to(new_next, len=self.slot_len)
+  }
   self.vals = UninitializedArray::make_and_blit(
     self.vals,
     allocate_len=new_cap,
-    len=self.vers.length(),
+    len=self.slot_len,
   )
+  self.vers = new_vers
+  self.next_free = new_next
 }
 
 ///|
@@ -100,10 +108,13 @@ fn[T] SlotMap::alloc_slot(self : SlotMap[T]) -> Key {
     self.vers.unsafe_set(idx, ver)
     Key::{ idx: idx.reinterpret_as_uint(), ver, }
   } else {
-    let idx = self.vers.length()
-    self.ensure_vals_cap(idx + 1)
-    self.vers.push(1U)
-    self.next_free.push(-1)
+    let idx = self.slot_len
+    if idx == self.vers.length() {
+      self.grow_slots()
+    }
+    self.vers.unsafe_set(idx, 1U)
+    self.next_free.unsafe_set(idx, -1)
+    self.slot_len = idx + 1
     Key::{ idx: idx.reinterpret_as_uint(), ver: 1U, }
   }
 }
@@ -136,21 +147,22 @@ pub fn[T] SlotMap::insert_with_key(
 ///|
 /// Returns `true` if `key` currently refers to a live entry (`O(1)`).
 pub fn[T] SlotMap::contains(self : SlotMap[T], key : Key) -> Bool {
-  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
-    false
-  }
-  self.vers.unsafe_get(key.idx.reinterpret_as_int()) == key.ver
+  let idx = key.idx.reinterpret_as_int()
+  key.ver != 0U &&
+  idx >= 0 &&
+  idx < self.slot_len &&
+  self.vers.unsafe_get(idx) == key.ver
 }
 
 ///|
 /// Returns the value associated with `key` in `O(1)` time, or `None` if absent
 /// or stale.
 pub fn[T] SlotMap::get(self : SlotMap[T], key : Key) -> T? {
-  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
-    None
-  }
   let idx = key.idx.reinterpret_as_int()
-  if self.vers.unsafe_get(idx) == key.ver {
+  if key.ver != 0U &&
+    idx >= 0 &&
+    idx < self.slot_len &&
+    self.vers.unsafe_get(idx) == key.ver {
     Some(self.vals[idx])
   } else {
     None
@@ -161,11 +173,11 @@ pub fn[T] SlotMap::get(self : SlotMap[T], key : Key) -> T? {
 /// Replaces the value for a live `key` in `O(1)` time. Returns `false` if
 /// absent or stale.
 pub fn[T] SlotMap::set(self : SlotMap[T], key : Key, value : T) -> Bool {
-  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
-    false
-  }
   let idx = key.idx.reinterpret_as_int()
-  if self.vers.unsafe_get(idx) == key.ver {
+  if key.ver != 0U &&
+    idx >= 0 &&
+    idx < self.slot_len &&
+    self.vers.unsafe_get(idx) == key.ver {
     self.vals[idx] = value
     true
   } else {
@@ -181,11 +193,13 @@ pub fn[T] SlotMap::update(
   key : Key,
   f : (T) -> T raise?,
 ) -> Bool raise? {
-  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
+  let idx = key.idx.reinterpret_as_int()
+  guard key.ver != 0U &&
+    idx >= 0 &&
+    idx < self.slot_len &&
+    self.vers.unsafe_get(idx) == key.ver else {
     false
   }
-  let idx = key.idx.reinterpret_as_int()
-  guard self.vers.unsafe_get(idx) == key.ver else { false }
   self.vals[idx] = f(self.vals[idx])
   true
 }
@@ -194,10 +208,8 @@ pub fn[T] SlotMap::update(
 /// Removes and returns the value associated with `key` in `O(1)` time,
 /// invalidating `key` permanently. Returns `None` if absent or stale.
 pub fn[T] SlotMap::remove(self : SlotMap[T], key : Key) -> T? {
-  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
-    None
-  }
   let idx = key.idx.reinterpret_as_int()
+  guard key.ver != 0U && idx >= 0 && idx < self.slot_len else { None }
   let ver = self.vers.unsafe_get(idx)
   guard ver == key.ver else { None }
   let removed = self.vals[idx]
@@ -215,7 +227,7 @@ pub fn[T] SlotMap::remove(self : SlotMap[T], key : Key) -> T? {
 pub fn[T] SlotMap::clear(self : SlotMap[T]) -> Unit {
   let vers = self.vers
   let next_free = self.next_free
-  for i in 0..<vers.length() {
+  for i in 0..<self.slot_len {
     let ver = vers.unsafe_get(i)
     if (ver & 1U) == 1U {
       vers.unsafe_set(i, ver + 1U)
@@ -235,7 +247,7 @@ pub fn[T] SlotMap::retain(
 ) -> Unit raise? {
   let vers = self.vers
   let next_free = self.next_free
-  for i in 0..<vers.length() {
+  for i in 0..<self.slot_len {
     let ver = vers.unsafe_get(i)
     if (ver & 1U) == 1U {
       let key = Key::{ idx: i.reinterpret_as_uint(), ver, }
@@ -260,7 +272,7 @@ pub fn[T] SlotMap::extract_if(
 ) -> Unit raise? {
   let vers = self.vers
   let next_free = self.next_free
-  for i in 0..<vers.length() {
+  for i in 0..<self.slot_len {
     let ver = vers.unsafe_get(i)
     if (ver & 1U) == 1U {
       let key = Key::{ idx: i.reinterpret_as_uint(), ver, }
@@ -283,7 +295,7 @@ pub fn[T] SlotMap::drain_into(self : SlotMap[T], dst : Array[(Key, T)]) -> Unit 
   let vers = self.vers
   let next_free = self.next_free
   let vals = self.vals
-  for i in 0..<vers.length() {
+  for i in 0..<self.slot_len {
     let ver = vers.unsafe_get(i)
     if (ver & 1U) == 1U {
       dst.push((Key::{ idx: i.reinterpret_as_uint(), ver, }, vals[i]))
@@ -302,7 +314,7 @@ pub fn[T] SlotMap::drain_into(self : SlotMap[T], dst : Array[(Key, T)]) -> Unit 
 pub fn[T] SlotMap::append_to(self : SlotMap[T], dst : Array[(Key, T)]) -> Unit {
   let vers = self.vers
   let vals = self.vals
-  for i in 0..<vers.length() {
+  for i in 0..<self.slot_len {
     let ver = vers.unsafe_get(i)
     if (ver & 1U) == 1U {
       dst.push((Key::{ idx: i.reinterpret_as_uint(), ver, }, vals[i]))
@@ -317,7 +329,7 @@ pub fn[T] SlotMap::append_to(self : SlotMap[T], dst : Array[(Key, T)]) -> Unit {
 pub fn[T] SlotMap::values(self : SlotMap[T]) -> Iter[T] {
   let vers = self.vers
   let vals = self.vals
-  let len = vers.length()
+  let len = self.slot_len
   let mut idx = 0
   Iter(
     fn() {
@@ -338,7 +350,7 @@ pub fn[T] SlotMap::values(self : SlotMap[T]) -> Iter[T] {
 /// Iterates over all live keys in slot order.
 pub fn[T] SlotMap::keys(self : SlotMap[T]) -> Iter[Key] {
   let vers = self.vers
-  let len = vers.length()
+  let len = self.slot_len
   let mut idx = 0
   Iter(
     fn() {
@@ -361,7 +373,7 @@ pub fn[T] SlotMap::keys(self : SlotMap[T]) -> Iter[Key] {
 pub fn[T] SlotMap::iter(self : SlotMap[T]) -> Iter[(Key, T)] {
   let vers = self.vers
   let vals = self.vals
-  let len = vers.length()
+  let len = self.slot_len
   let mut idx = 0
   Iter(
     fn() {

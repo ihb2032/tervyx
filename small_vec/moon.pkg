@@ -7,3 +7,10 @@ import {
 } for "test"
 
 proof_enabled = true
+
+options(
+  targets: {
+    "small_bitset.mbt": [ "not", "js" ],
+    "small_bitset_js.mbt": [ "js" ],
+  },
+)
