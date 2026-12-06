@@ -1,5 +1,3 @@
-// ── Byte & String Hashing ─────────────────────────────────────────────
-
 ///|
 fn xxh64_round(acc : UInt64, lane : UInt64) -> UInt64 {
   rotl64(acc + lane * PRIME64_2, 31) * PRIME64_1
@@ -55,8 +53,6 @@ pub fn hash_string(s : StringView, seed~ : UInt64 = DEFAULT_SEED) -> UInt64 {
   hash_string_impl(s, seed)
 }
 
-// ── Streaming Hasher ──────────────────────────────────────────────────
-
 ///|
 /// Incremental 64-bit non-cryptographic streaming hasher.
 ///
@@ -87,7 +83,7 @@ pub extend RapidHasher with Default::{default}
 ///|
 /// Creates a new `RapidHasher` initialized with `seed`.
 pub fn RapidHasher::RapidHasher(seed~ : UInt64 = DEFAULT_SEED) -> RapidHasher {
-  RapidHasher::{ state: seed + PRIME64_5, }
+  { state: seed + PRIME64_5, }
 }
 
 ///|

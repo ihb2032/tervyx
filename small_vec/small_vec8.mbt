@@ -1,4 +1,7 @@
-// ── Types & Construction ──────────────────────────────────────────────
+// SAFETY NOTE
+// When `heap` is `Some(arr)`, `arr.length() == len`; `get` and `set` check
+// `0 <= index < len` before `arr.unsafe_get` / `arr.unsafe_set`. When `heap`
+// is `None`, `0 <= len <= 8` and inline slots `0..<len` hold `Some(_)`.
 
 ///|
 /// A growable vector storing up to 8 elements inline without allocating a
@@ -38,7 +41,7 @@ pub struct SmallVec8[T] {
 pub fn[T] SmallVec8::SmallVec8(values : ArrayView[T]) -> SmallVec8[T] {
   let n = values.length()
   if n <= 8 {
-    let v : SmallVec8[T] = SmallVec8::{
+    let v = SmallVec8::{
       len: n,
       e0: None,
       e1: None,
@@ -55,7 +58,7 @@ pub fn[T] SmallVec8::SmallVec8(values : ArrayView[T]) -> SmallVec8[T] {
     }
     v
   } else {
-    SmallVec8::{
+    {
       len: n,
       e0: None,
       e1: None,
@@ -80,8 +83,6 @@ pub fn[T] SmallVec8::from_iter(iter : Iter[T]) -> SmallVec8[T] {
   v
 }
 
-// ── Inspection ────────────────────────────────────────────────────────
-
 ///|
 /// Returns the number of elements stored in this vector in `O(1)` time.
 pub fn[T] SmallVec8::length(self : SmallVec8[T]) -> Int32 {
@@ -99,8 +100,6 @@ pub fn[T] SmallVec8::is_empty(self : SmallVec8[T]) -> Bool {
 pub fn[T] SmallVec8::is_inline(self : SmallVec8[T]) -> Bool {
   self.heap is None
 }
-
-// ── Internal Inline Helpers ───────────────────────────────────────────
 
 ///|
 fn[T] SmallVec8::get_inline(self : SmallVec8[T], index : Int32) -> T? {
@@ -159,8 +158,6 @@ fn[T] SmallVec8::spill(self : SmallVec8[T], extra : T) -> Unit {
   self.heap = Some(arr)
   self.len = arr.length()
 }
-
-// ── Access & Mutation ─────────────────────────────────────────────────
 
 ///|
 /// Returns the element at `index`, or `None` if `index` is out of bounds (`O(1)`).
@@ -343,7 +340,7 @@ pub fn[T] SmallVec8::clear(self : SmallVec8[T]) -> Unit {
 /// Shortens the vector to `new_len` elements (no-op if `new_len >= length`).
 /// Negative `new_len` truncates to `0`.
 pub fn[T] SmallVec8::truncate(self : SmallVec8[T], new_len : Int32) -> Unit {
-  let target = if new_len < 0 { 0 } else { new_len }
+  let target = clamp_nonneg(new_len)
   guard target < self.len else { () }
   match self.heap {
     Some(arr) => arr.truncate(target)
@@ -405,8 +402,6 @@ pub fn[T] SmallVec8::shrink_to_inline(self : SmallVec8[T]) -> Unit {
     self.heap = None
   }
 }
-
-// ── Conversion & Iteration ────────────────────────────────────────────
 
 ///|
 /// Appends all elements in order into `dst` without allocating an intermediate
@@ -493,8 +488,6 @@ pub fn[T] SmallVec8::each(
       }
   }
 }
-
-// ── Trait Implementations ─────────────────────────────────────────────
 
 ///|
 pub impl[T] Default for SmallVec8[T] with fn default() {

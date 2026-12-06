@@ -1,7 +1,7 @@
 ///|
 test "bench_int_map_insert_1000" (b : @bench.T) {
   b.bench(fn() {
-    let m : @flat_map.IntMap[Int32] = @flat_map.IntMap([], capacity=1000)
+    let m : @flat_map.IntMap[Int32] = IntMap([], capacity=1000)
     for i in 0..<1000 {
       ignore(m.set(i, i * 2))
     }
@@ -11,7 +11,7 @@ test "bench_int_map_insert_1000" (b : @bench.T) {
 
 ///|
 test "bench_int_map_hit_1000" (b : @bench.T) {
-  let m : @flat_map.IntMap[Int32] = @flat_map.IntMap([], capacity=1000)
+  let m : @flat_map.IntMap[Int32] = IntMap([], capacity=1000)
   for i in 0..<1000 {
     ignore(m.set(i, i * 2))
   }
@@ -28,7 +28,7 @@ test "bench_int_map_hit_1000" (b : @bench.T) {
 
 ///|
 test "bench_int_map_miss_1000" (b : @bench.T) {
-  let m : @flat_map.IntMap[Int32] = @flat_map.IntMap([], capacity=1000)
+  let m : @flat_map.IntMap[Int32] = IntMap([], capacity=1000)
   for i in 0..<1000 {
     ignore(m.set(i, i * 2))
   }

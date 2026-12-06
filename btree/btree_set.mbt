@@ -1,7 +1,9 @@
-// ── Types & Construction ──────────────────────────────────────────────
-
 ///|
 /// Cache-friendly ordered set backed by `BTreeMap[K, Unit]`.
+///
+/// Note: Elements must define a consistent total order under `Compare`.
+/// Floating-point `NaN` values violate total ordering and should not be used
+/// as elements.
 ///
 /// # Example
 /// ```mbt check
@@ -12,6 +14,8 @@
 /// }
 /// ```
 pub struct BTreeSet[K] {
+  // Kept `mut` so `moonc-prove` skips emitting a Why3 record referencing the
+  // mutable `BTreeMap` struct.
   priv mut inner : BTreeMap[K, Unit]
 }
 
@@ -19,7 +23,7 @@ pub struct BTreeSet[K] {
 /// Creates a `BTreeSet` populated from `values`.
 #alias(from_array)
 pub fn[K : Compare] BTreeSet::BTreeSet(values : ArrayView[K]) -> BTreeSet[K] {
-  let set : BTreeSet[K] = BTreeSet::{ inner: BTreeMap::empty(), }
+  let set = BTreeSet::{ inner: BTreeMap::empty(), }
   for x in values {
     ignore(set.insert(x))
   }
@@ -29,14 +33,12 @@ pub fn[K : Compare] BTreeSet::BTreeSet(values : ArrayView[K]) -> BTreeSet[K] {
 ///|
 /// Creates a `BTreeSet` by collecting elements from `iter`.
 pub fn[K : Compare] BTreeSet::from_iter(iter : Iter[K]) -> BTreeSet[K] {
-  let set : BTreeSet[K] = BTreeSet::{ inner: BTreeMap::empty(), }
+  let set = BTreeSet::{ inner: BTreeMap::empty(), }
   for x in iter {
     ignore(set.insert(x))
   }
   set
 }
-
-// ── Inspection ────────────────────────────────────────────────────────
 
 ///|
 /// Returns the number of elements in the set in `O(1)` time.
@@ -49,8 +51,6 @@ pub fn[K] BTreeSet::length(self : BTreeSet[K]) -> Int32 {
 pub fn[K] BTreeSet::is_empty(self : BTreeSet[K]) -> Bool {
   self.inner.is_empty()
 }
-
-// ── Lookup & Mutation ─────────────────────────────────────────────────
 
 ///|
 /// Returns `true` if `key` is present (`O(log n)`).
@@ -144,8 +144,6 @@ pub fn[K : Compare] BTreeSet::retain(
   self.inner.retain((k, _) => pred(k))
 }
 
-// ── Set Algebra ───────────────────────────────────────────────────────
-
 ///|
 /// Returns a new set containing elements from either `self` or `other`.
 pub fn[K : Compare] BTreeSet::union(
@@ -217,8 +215,6 @@ pub fn[K : Compare] BTreeSet::is_disjoint(
   true
 }
 
-// ── Iteration & Conversion ────────────────────────────────────────────
-
 ///|
 /// Iterates over all elements in ascending order.
 pub fn[K] BTreeSet::iter(self : BTreeSet[K]) -> Iter[K] {
@@ -251,14 +247,14 @@ pub fn[K] BTreeSet::append_to(self : BTreeSet[K], dst : Array[K]) -> Unit {
 ///|
 /// Collects all elements in ascending order into an `Array[K]`.
 pub fn[K] BTreeSet::to_array(self : BTreeSet[K]) -> Array[K] {
-  self.iter().collect()
+  let out : Array[K] = Array(capacity=self.length())
+  self.append_to(out)
+  out
 }
-
-// ── Trait Implementations ─────────────────────────────────────────────
 
 ///|
 pub impl[K] Default for BTreeSet[K] with fn default() {
-  BTreeSet::{ inner: BTreeMap::empty(), }
+  { inner: BTreeMap::empty(), }
 }
 
 ///|

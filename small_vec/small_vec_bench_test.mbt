@@ -1,7 +1,7 @@
 ///|
 test "bench_small_vec4_push4_inline" (b : @bench.T) {
   b.bench(fn() {
-    let v : @small_vec.SmallVec4[Int32] = @small_vec.SmallVec4([])
+    let v : @small_vec.SmallVec4[Int32] = SmallVec4([])
     v.push(1)
     v.push(2)
     v.push(3)
@@ -25,7 +25,7 @@ test "bench_array_push4_core" (b : @bench.T) {
 ///|
 test "bench_small_vec8_push8_inline" (b : @bench.T) {
   b.bench(fn() {
-    let v : @small_vec.SmallVec8[Int32] = @small_vec.SmallVec8([])
+    let v : @small_vec.SmallVec8[Int32] = SmallVec8([])
     for i in 0..<8 {
       v.push(i)
     }

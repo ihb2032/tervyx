@@ -1,4 +1,12 @@
-// ── SwissTable Constants & Hashing Helpers ────────────────────────────
+// SAFETY NOTE
+// When `cap > 0`, `cap` is a power of two >= 16, `mask == cap - 1`,
+// `ctrl.length() == cap + GROUP_WIDTH` (the trailing 16 bytes mirror
+// `ctrl[0..<16]` for wrap-free 16-byte SIMD loads), and
+// `keys_buf.length() == vals_buf.length() == cap`. A bucket `i < cap` holds
+// initialized `keys_buf[i]` and `vals_buf[i]` if and only if
+// `(ctrl[i] & 0x80) == 0` (7-bit H2 tag). The formally proved 7/8 load cap
+// guarantees at least one `CTRL_EMPTY` slot in every non-empty table so every
+// probe loop terminates.
 
 ///|
 const GROUP_WIDTH : Int32 = 16
@@ -90,8 +98,6 @@ fn h1_index(h : UInt32, mask : Int32) -> Int32 {
   (h >> 7).reinterpret_as_int() & mask
 }
 
-// ── Types & Construction ──────────────────────────────────────────────
-
 ///|
 /// High-performance open-addressed SwissTable hash map using 16-byte control
 /// metadata probing (`V128` SIMD on `wasm`/`native`, tight scalar on
@@ -99,6 +105,10 @@ fn h1_index(h : UInt32, mask : Int32) -> Int32 {
 ///
 /// Inspired by Google Abseil `flat_hash_map`, Meta Folly `F14`, and Rust
 /// `hashbrown::HashMap`.
+///
+/// Note: Keys must satisfy consistent `Eq` and `Hash` (`a == b` implies
+/// `a.hash() == b.hash()`). Floating-point `NaN` keys violate reflexivity and
+/// should not be used as keys.
 ///
 /// # Example
 /// ```mbt check
@@ -123,7 +133,7 @@ pub struct FlatHashMap[K, V] {
 fn[K, V] FlatHashMap::empty(capacity~ : Int32 = 0) -> FlatHashMap[K, V] {
   let cap = next_pow2_cap(capacity)
   if cap == 0 {
-    FlatHashMap::{
+    {
       ctrl: FixedArray::make(0, CTRL_EMPTY),
       keys_buf: UninitializedArray::make(0),
       vals_buf: UninitializedArray::make(0),
@@ -133,7 +143,7 @@ fn[K, V] FlatHashMap::empty(capacity~ : Int32 = 0) -> FlatHashMap[K, V] {
       growth_left: 0,
     }
   } else {
-    FlatHashMap::{
+    {
       ctrl: FixedArray::make(cap + GROUP_WIDTH, CTRL_EMPTY),
       keys_buf: UninitializedArray::make(cap),
       vals_buf: UninitializedArray::make(cap),
@@ -178,8 +188,6 @@ pub fn[K : Hash + Eq, V] FlatHashMap::from_iter(
   map
 }
 
-// ── Inspection & Capacity ─────────────────────────────────────────────
-
 ///|
 /// Returns the number of entries stored in this map in `O(1)` time.
 pub fn[K, V] FlatHashMap::length(self : FlatHashMap[K, V]) -> Int32 {
@@ -197,8 +205,6 @@ pub fn[K, V] FlatHashMap::is_empty(self : FlatHashMap[K, V]) -> Bool {
 pub fn[K, V] FlatHashMap::capacity(self : FlatHashMap[K, V]) -> Int32 {
   self.cap
 }
-
-// ── Internal SwissTable Probing & Rehashing ───────────────────────────
 
 ///|
 fn[K, V] FlatHashMap::set_ctrl(
@@ -302,8 +308,6 @@ pub fn[K : Hash, V] FlatHashMap::shrink_to_fit(
     self.rehash(target_cap)
   }
 }
-
-// ── Lookup & Mutation ─────────────────────────────────────────────────
 
 ///|
 /// Returns `true` if `key` exists in this map in expected `O(1)` time.
@@ -534,8 +538,6 @@ pub fn[K, V] FlatHashMap::retain(
   }
 }
 
-// ── Iteration & Conversion ────────────────────────────────────────────
-
 ///|
 /// Iterates over all `(key, value)` pairs in bucket order.
 pub fn[K, V] FlatHashMap::iter(self : FlatHashMap[K, V]) -> Iter[(K, V)] {
@@ -624,8 +626,6 @@ pub fn[K, V] FlatHashMap::to_array(self : FlatHashMap[K, V]) -> Array[(K, V)] {
   self.append_to(out)
   out
 }
-
-// ── Trait Implementations ─────────────────────────────────────────────
 
 ///|
 pub impl[K, V] Default for FlatHashMap[K, V] with fn default() {

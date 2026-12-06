@@ -47,16 +47,16 @@ test "wb: SwissTable invariants under 100% hash collision and tombstone churn" {
   assert_swiss_invariants(map)
   // Insert 40 colliding keys (forces multiple resizes across cap=16, 32, 64).
   for i in 0..<40 {
-    assert_eq(map.set(CollideKey::{ id: i, }, i * 10), None)
+    assert_eq(map.set({ id: i, }, i * 10), None)
     assert_swiss_invariants(map)
   }
   for i in 0..<40 {
-    assert_eq(map.get(CollideKey::{ id: i, }), Some(i * 10))
+    assert_eq(map.get({ id: i, }), Some(i * 10))
   }
-  assert_eq(map.get(CollideKey::{ id: 999, }), None)
+  assert_eq(map.get({ id: 999, }), None)
   // Delete 35 keys to create tombstones, then churn inserts to force same-cap tombstone rehash.
   for i in 0..<35 {
-    assert_eq(map.remove(CollideKey::{ id: i, }), Some(i * 10))
+    assert_eq(map.remove({ id: i, }), Some(i * 10))
     assert_swiss_invariants(map)
   }
   let cap_before = map.capacity()
@@ -69,22 +69,22 @@ test "wb: SwissTable invariants under 100% hash collision and tombstone churn" {
   // Same-capacity tombstone rehash must prevent unbounded capacity growth.
   assert_eq(map.capacity(), cap_before)
   for i in 35..<40 {
-    assert_eq(map.get(CollideKey::{ id: i, }), Some(i * 10))
+    assert_eq(map.get({ id: i, }), Some(i * 10))
   }
   // Force genuine DELETED tombstones with CollideKey at cap=32 (28 contiguous
   // full slots, 4 EMPTY slots): deleting 0..20 writes CTRL_DELETED and keeps
   // growth_left == 0 with len == 8 < 14, so the next set triggers rehash(cap).
   let tomb : FlatHashMap[CollideKey, Int32] = FlatHashMap([], capacity=28)
   for i in 0..<28 {
-    assert_eq(tomb.set(CollideKey::{ id: i, }, i), None)
+    assert_eq(tomb.set({ id: i, }, i), None)
   }
   assert_eq(tomb.capacity(), 32)
   assert_eq(tomb.growth_left, 0)
   for i in 0..<20 {
-    assert_eq(tomb.remove(CollideKey::{ id: i, }), Some(i))
+    assert_eq(tomb.remove({ id: i, }), Some(i))
   }
   assert_eq(tomb.growth_left, 0)
-  assert_eq(tomb.set(CollideKey::{ id: 999, }, 999), None)
+  assert_eq(tomb.set({ id: 999, }, 999), None)
   assert_eq(tomb.capacity(), 32)
   assert_true(tomb.growth_left > 0)
   assert_swiss_invariants(tomb)
@@ -92,10 +92,10 @@ test "wb: SwissTable invariants under 100% hash collision and tombstone churn" {
   // and call reserve() with required <= max_load but > len + growth_left.
   let tomb2 : FlatHashMap[CollideKey, Int32] = FlatHashMap([], capacity=28)
   for i in 0..<28 {
-    ignore(tomb2.set(CollideKey::{ id: i, }, i))
+    ignore(tomb2.set({ id: i, }, i))
   }
   for i in 0..<20 {
-    ignore(tomb2.remove(CollideKey::{ id: i, }))
+    ignore(tomb2.remove({ id: i, }))
   }
   assert_eq(tomb2.growth_left, 0)
   tomb2.reserve(10)

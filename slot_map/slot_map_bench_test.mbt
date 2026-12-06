@@ -1,6 +1,6 @@
 ///|
 test "bench_slot_map_lookup_1000" (b : @bench.T) {
-  let sm : @slot_map.SlotMap[Int32] = @slot_map.SlotMap(capacity=1000)
+  let sm : @slot_map.SlotMap[Int32] = SlotMap(capacity=1000)
   let keys : Array[@slot_map.Key] = Array(capacity=1000)
   for i in 0..<1000 {
     keys.push(sm.insert(i))
@@ -35,9 +35,7 @@ test "bench_core_map_int_lookup_1000" (b : @bench.T) {
 
 ///|
 test "bench_dense_slot_map_iter_fragmented_1000" (b : @bench.T) {
-  let dsm : @slot_map.DenseSlotMap[Int32] = @slot_map.DenseSlotMap(
-    capacity=1000,
-  )
+  let dsm : @slot_map.DenseSlotMap[Int32] = DenseSlotMap(capacity=1000)
   let keys : Array[@slot_map.Key] = Array(capacity=1000)
   for i in 0..<1000 {
     keys.push(dsm.insert(i))
@@ -57,7 +55,7 @@ test "bench_dense_slot_map_iter_fragmented_1000" (b : @bench.T) {
 
 ///|
 test "bench_slot_map_iter_fragmented_1000" (b : @bench.T) {
-  let sm : @slot_map.SlotMap[Int32] = @slot_map.SlotMap(capacity=1000)
+  let sm : @slot_map.SlotMap[Int32] = SlotMap(capacity=1000)
   let keys : Array[@slot_map.Key] = Array(capacity=1000)
   for i in 0..<1000 {
     keys.push(sm.insert(i))

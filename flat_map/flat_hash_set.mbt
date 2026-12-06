@@ -1,7 +1,9 @@
-// ── Types & Construction ──────────────────────────────────────────────
-
 ///|
 /// High-performance open-addressed SwissTable hash set backed by `FlatHashMap`.
+///
+/// Note: Elements must satisfy consistent `Eq` and `Hash` (`a == b` implies
+/// `a.hash() == b.hash()`). Floating-point `NaN` values violate reflexivity
+/// and should not be used as elements.
 ///
 /// # Example
 /// ```mbt check
@@ -13,6 +15,8 @@
 /// }
 /// ```
 pub struct FlatHashSet[K] {
+  // Kept `mut` so `moonc-prove` skips emitting a Why3 record referencing the
+  // mutable `FlatHashMap` struct.
   priv mut inner : FlatHashMap[K, Unit]
 }
 
@@ -24,7 +28,7 @@ pub fn[K : Hash + Eq] FlatHashSet::FlatHashSet(
   values : ArrayView[K],
   capacity~ : Int32 = 0,
 ) -> FlatHashSet[K] {
-  let set : FlatHashSet[K] = FlatHashSet::{
+  let set = FlatHashSet::{
     inner: FlatHashMap::empty(capacity=max_cap(values.length(), capacity)),
   }
   for x in values {
@@ -36,14 +40,12 @@ pub fn[K : Hash + Eq] FlatHashSet::FlatHashSet(
 ///|
 /// Creates a `FlatHashSet` by collecting elements from `iter`.
 pub fn[K : Hash + Eq] FlatHashSet::from_iter(iter : Iter[K]) -> FlatHashSet[K] {
-  let set : FlatHashSet[K] = FlatHashSet::{ inner: FlatHashMap::empty(), }
+  let set = FlatHashSet::{ inner: FlatHashMap::empty(), }
   for x in iter {
     ignore(set.insert(x))
   }
   set
 }
-
-// ── Inspection & Capacity ─────────────────────────────────────────────
 
 ///|
 /// Returns the number of elements in the set in `O(1)` time.
@@ -62,8 +64,6 @@ pub fn[K] FlatHashSet::is_empty(self : FlatHashSet[K]) -> Bool {
 pub fn[K] FlatHashSet::capacity(self : FlatHashSet[K]) -> Int32 {
   self.inner.capacity()
 }
-
-// ── Lookup & Mutation ─────────────────────────────────────────────────
 
 ///|
 /// Returns `true` if `key` is present in the set in expected `O(1)` time.
@@ -141,8 +141,6 @@ pub fn[K] FlatHashSet::retain(
 ) -> Unit raise? {
   self.inner.retain((k, _) => pred(k))
 }
-
-// ── Set Algebra ───────────────────────────────────────────────────────
 
 ///|
 /// Returns a new set containing all elements present in either `self` or
@@ -229,8 +227,6 @@ pub fn[K : Hash + Eq] FlatHashSet::is_disjoint(
   true
 }
 
-// ── Iteration & Conversion ────────────────────────────────────────────
-
 ///|
 /// Iterates over all elements in bucket order.
 pub fn[K] FlatHashSet::iter(self : FlatHashSet[K]) -> Iter[K] {
@@ -241,22 +237,26 @@ pub fn[K] FlatHashSet::iter(self : FlatHashSet[K]) -> Iter[K] {
 /// Appends all elements into `dst` without allocating an intermediate array
 /// (Go-style caller-buffer reuse).
 pub fn[K] FlatHashSet::append_to(self : FlatHashSet[K], dst : Array[K]) -> Unit {
-  for k in self.iter() {
-    dst.push(k)
+  let ctrl = self.inner.ctrl
+  let keys = self.inner.keys_buf
+  for i in 0..<self.inner.cap {
+    if (ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
+      dst.push(keys[i])
+    }
   }
 }
 
 ///|
 /// Collects all elements into a fresh `Array[K]`.
 pub fn[K] FlatHashSet::to_array(self : FlatHashSet[K]) -> Array[K] {
-  self.iter().collect()
+  let out : Array[K] = Array(capacity=self.length())
+  self.append_to(out)
+  out
 }
-
-// ── Trait Implementations ─────────────────────────────────────────────
 
 ///|
 pub impl[K] Default for FlatHashSet[K] with fn default() {
-  FlatHashSet::{ inner: FlatHashMap::empty(), }
+  { inner: FlatHashMap::empty(), }
 }
 
 ///|

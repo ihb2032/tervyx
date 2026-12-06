@@ -71,7 +71,7 @@ test "IntMap edge keys (0, min/max Int32), traits, OCaml/Go/Rust APIs, and itera
 ///|
 test "IntMap 15000-step randomized differential test against Map" {
   let rng = Ref(0x11223344AABBCCDDUL)
-  let im : @flat_map.IntMap[Int32] = @flat_map.IntMap([])
+  let im : @flat_map.IntMap[Int32] = IntMap([])
   let ref_map : Map[Int32, Int32] = Map([])
   for step in 0..<15000 {
     let op = (next_rng(rng) % 12UL).to_int()
@@ -142,12 +142,12 @@ test "IntMap 15000-step randomized differential test against Map" {
 
 ///|
 test "int_map empty get_or_init and change" {
-  let m : @flat_map.IntMap[Int32] = @flat_map.IntMap([])
+  let m : @flat_map.IntMap[Int32] = IntMap([])
   m.change(1, _ => None)
   assert_eq(m.capacity(), 0)
   assert_eq(m.get_or_init(42, () => 420), 420)
   assert_eq(m.get(42), Some(420))
-  let m2 : @flat_map.IntMap[Int32] = @flat_map.IntMap([])
+  let m2 : @flat_map.IntMap[Int32] = IntMap([])
   m2.change(7, _ => Some(70))
   assert_eq(m2.get(7), Some(70))
 }

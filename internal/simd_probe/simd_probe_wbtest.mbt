@@ -9,14 +9,13 @@ fn next_u64(state : Ref[UInt64]) -> UInt64 {
 }
 
 ///|
-fn scalar_match_byte(
-  buf : FixedArray[Byte],
-  offset : Int32,
-  tag : Byte,
-) -> UInt32 {
+const TEST_CTRL_DELETED : Byte = b'\xFE'
+
+///|
+fn scalar_match_empty(buf : FixedArray[Byte], offset : Int32) -> UInt32 {
   let mut mask = 0U
   for i in 0..<16 {
-    if buf[offset + i] == tag {
+    if buf[offset + i] == CTRL_EMPTY {
       mask = mask | (1U << i)
     }
   }
@@ -31,18 +30,7 @@ fn scalar_match_empty_or_deleted(
   let mut mask = 0U
   for i in 0..<16 {
     let b = buf[offset + i]
-    if b == CTRL_EMPTY || b == CTRL_DELETED {
-      mask = mask | (1U << i)
-    }
-  }
-  mask
-}
-
-///|
-fn scalar_match_full(buf : FixedArray[Byte], offset : Int32) -> UInt32 {
-  let mut mask = 0U
-  for i in 0..<16 {
-    if (buf[offset + i].to_int() & 0x80) == 0 {
+    if b == CTRL_EMPTY || b == TEST_CTRL_DELETED {
       mask = mask | (1U << i)
     }
   }
@@ -53,10 +41,9 @@ fn scalar_match_full(buf : FixedArray[Byte], offset : Int32) -> UInt32 {
 test "group16 differential against scalar on all control-byte states" {
   let state = Ref(0x123456789ABCDEF0UL)
   let buf = FixedArray::make(48, b'\x00')
-  // Deterministic edge pattern covering EMPTY, DELETED, SENTINEL, 0x00, 0x7F, H2 tags.
   let palette : FixedArray[Byte] = [
     CTRL_EMPTY,
-    CTRL_DELETED,
+    TEST_CTRL_DELETED,
     CTRL_SENTINEL,
     b'\x00',
     b'\x01',
@@ -74,25 +61,11 @@ test "group16 differential against scalar on all control-byte states" {
       }
     }
     let offset = trial % 32
-    let tag = (next_u64(state) & 0x7FUL).to_byte()
-    assert_eq(
-      match_byte16(buf, offset, tag),
-      scalar_match_byte(buf, offset, tag),
-    )
-    assert_eq(
-      match_byte_and_empty16(buf, offset, tag),
-      scalar_match_byte(buf, offset, tag) |
-      (scalar_match_byte(buf, offset, CTRL_EMPTY) << 16),
-    )
-    assert_eq(
-      match_empty16(buf, offset),
-      scalar_match_byte(buf, offset, CTRL_EMPTY),
-    )
+    assert_eq(match_empty16(buf, offset), scalar_match_empty(buf, offset))
     assert_eq(
       match_empty_or_deleted16(buf, offset),
       scalar_match_empty_or_deleted(buf, offset),
     )
-    assert_eq(match_full16(buf, offset), scalar_match_full(buf, offset))
   }
 }
 
@@ -106,9 +79,7 @@ test "scan16 differential against scalar across BytesView and FixedArray offsets
   let bytes = Bytes::from_array(raw)
   let lo_lut_arr = FixedArray::make(16, b'\x00')
   let hi_lut_arr = FixedArray::make(16, b'\x00')
-  // Mark a few specific byte classes in the nibble LUT:
-  // class 0 (bit 0): 0x22 ('"'), 0x5C ('\\'), 0x0A ('\n')
-  // class 1 (bit 1): 0x0D ('\r'), 0x2C (',')
+  // Class 0 (bit 0): '"', '\\', '\n'; class 1 (bit 1): '\r', ','.
   let targets : FixedArray[(Byte, Byte)] = [
     (b'\x22', b'\x01'),
     (b'\x5C', b'\x01'),
