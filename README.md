@@ -1,1 +1,108 @@
-README.mbt.md
+# ihb2032/tervyx
+
+Zero-dependency, independently-importable high-performance core extension library
+for [MoonBit](https://www.moonbitlang.com/) 1.0 across `wasm`, `wasm-gc`, `js`,
+and `native`, combining battle-tested designs from C++ (Abseil / Folly / LLVM /
+Boost / C++23 `std::flat_map`), Rust (`memchr` / `slotmap` / `extract_if`), .NET
+(`SearchValues`), OCaml (Jane Street `Core` `change` / `update`), Go
+(`Append`-into-dst buffer reuse), Java (Agrona / `fastutil` unboxed `IntMap`),
+and MoonBit's native Why3/Z3 formal verification (`moon prove`).
+
+- **API Reference (GitHub Pages)**: <https://ihb2032.github.io/tervyx/>
+- **Design & Benchmark Handbook**: [docs/README.md](docs/README.md)
+- **Unified API Conventions**: [docs/api_conventions.md](docs/api_conventions.md)
+
+## Installation
+
+Add `ihb2032/tervyx` to your MoonBit project:
+
+```sh
+moon add ihb2032/tervyx
+```
+
+Import individual sub-packages in your `moon.pkg` so downstream builds pay for
+the containers and utilities you use, with zero transitive third-party
+dependencies:
+
+```moonbit nocheck
+import {
+  "ihb2032/tervyx/flat_map",
+  "ihb2032/tervyx/memscan",
+  "ihb2032/tervyx/slot_map",
+}
+```
+
+## Packages
+
+| Package | Highlights | Design & 4-Backend Benchmarks |
+| :--- | :--- | :--- |
+| `ihb2032/tervyx/hash` | 64-bit XXH64 (`hash_bytes`, `hash_string`, `mix64`) & streaming `RapidHasher` | [docs/packages/hash.md](docs/packages/hash.md) |
+| `ihb2032/tervyx/memscan` | 32-byte unrolled `V128` SIMD `find_byte`, `rfind_byte`, `find_byte2`/`3`, `find_bytes`, `is_valid_ascii`, multi-strategy `SearchValues` | [docs/packages/memscan.md](docs/packages/memscan.md) |
+| `ihb2032/tervyx/small_vec` | Inline `SmallVec4`, `SmallVec8`, fixed-cap `StaticVec`, inline-64-bit `SmallBitSet` | [docs/packages/small_vec.md](docs/packages/small_vec.md) |
+| `ihb2032/tervyx/slot_map` | `#valtype Key`, flat SoA generational `SlotMap`, `DenseSlotMap`, `SecondaryMap` | [docs/packages/slot_map.md](docs/packages/slot_map.md) |
+| `ihb2032/tervyx/flat_map` | Single-probe SwissTable `FlatHashMap` / `FlatHashSet`, unboxed `IntMap`, contiguous `SortedFlatMap` | [docs/packages/flat_map.md](docs/packages/flat_map.md) |
+| `ihb2032/tervyx/btree` | High-fanout cache-friendly `BTreeMap` & `BTreeSet` (single-traversal `change`, flat-cursor `iter`/`range`, `range_into`) | [docs/packages/btree.md](docs/packages/btree.md) |
+
+## Quick Examples
+
+```moonbit nocheck
+// SwissTable + OCaml single-lookup atomic `change` + unboxed `IntMap`
+let counts = @flat_map.IntMap([(1, 10), (2, 20)])
+counts.change(1, cur => Some(cur.unwrap_or(0) + 5))
+
+// Multi-strategy SIMD byte-set scanning (.NET SearchValues) + Go buffer reuse
+let delims = @memscan.SearchValues(b",;\r\n")
+let first = delims.find_any(b"key=value;next")
+let hits : Array[Int32] = []
+@memscan.find_all_byte_into(b"a,b,c", b',', hits)
+
+// ABA-safe generational arena
+let entities : @slot_map.SlotMap[String] = @slot_map.SlotMap()
+let hero = entities.insert("hero")
+ignore(entities.update(hero, name => name + "!"))
+```
+
+## 4-Backend Performance Highlights
+
+Measured in `--release` mode on an **AMD Ryzen 7 7840HS** (WSL2, MoonBit
+`v1.0.0-rc1+3c0520448`; see [docs/README.md](docs/README.md) and each package
+handbook for complete cross-backend tables):
+
+- **`memscan` (4096 B)**: `is_valid_ascii` reaches `95.07 ns` on `native` (~`43.1 GB/s`, **9.8×** vs scalar); `find_byte` reaches `106.59 ns` (~`38.4 GB/s`, **8.5×**); `SearchValues::find_any` runs in `191.34 ns` on `native` (**9.6×**) and `232.21 ns` on `wasm` (**14.8×**).
+- **`hash` (4096 B)**: Direct-offset XXH64 reaches `237.10 ns` on `native` (~`17.3 GB/s`, **5.57×** vs `core` 32-bit `Hasher`) and `262.76 ns` on `wasm` (~`15.6 GB/s`, **5.18×**).
+- **`flat_map`**: Single-probe unboxed `IntMap` beats `core/hashmap` on `1000`-key insert across the 4 targets (`wasm` **2.78×**, `native` **1.45×**, `wasm-gc` **1.30×**, `js` **1.03×**).
+- **`btree`**: `BTreeMap` sequential `1000`-key build beats `core/sorted_map` across the 4 targets (**2.23×–6.70×**), and flat-cursor iteration beats `core/sorted_map` on `native` (**1.31×**), `wasm` (**1.12×**), and `wasm-gc` (**1.05×**).
+- **`slot_map`**: Flat SoA `SlotMap::get` beats `core/Map` across the 4 targets (**1.63×–2.89×**), and `DenseSlotMap` fragmented iteration leads by **1.41×–7.19×**.
+- **`small_vec`**: Both `SmallVec4` and `SmallVec8` beat `Array` across the 4 targets; `SmallBitSet` inline operations beat `core/Map` by **17.8×** on `native` and **12.0×** on `wasm`.
+
+## Formal Verification & Quality Gates
+
+Core algorithmic invariants that fit `moonc-prove 1.0.0-rc1` (SwissTable `7/8`
+probe termination and doubling growth, `SmallBitSet` word/bit addressing,
+`SlotMap` `Key::null`/`is_null`/`version` contracts, B-Tree INV2 split balance,
+and `memscan` inner byte-range verification) are machine-checked by Why3 + Z3
+`4.12.6` directly on the owning packages (`memscan`, `small_vec`, `slot_map`,
+`flat_map/internal/flat_map_proof`, and `btree/internal/btree_proof`) via
+`moon prove` on Linux CI.
+
+Enable the local pre-commit hook:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+Run the local quality gate:
+
+```sh
+moon check --deny-warn
+moon fmt --check
+moon info
+moon prove
+moon test --target all
+moon coverage analyze
+moon bench --target all --release
+```
+
+## License
+
+Apache-2.0
