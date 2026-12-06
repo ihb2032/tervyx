@@ -52,7 +52,7 @@ Measured sequentially in `--release` mode on an **AMD Ryzen 7 7840HS** (16 CPUs,
 `Linux 6.18.58.1-microsoft-standard-WSL2`, MoonBit `v1.0.0-rc1+3c0520448`, full
 tables in each package handbook):
 
-- **`memscan` (4096 B)**: `find_byte` runs in `165.94 ns` on `native` (**5.6×** vs scalar `921.46 ns`, ~`24.7 GB/s`) and `177.45 ns` on `wasm` (**9.9×**); `is_valid_ascii` runs in `154.29 ns` on `native` (**6.0×**, ~`26.5 GB/s`).
+- **`memscan` (4096 B)**: `find_byte` runs in `106.59 ns` on `native` (**8.5×** vs scalar `907.13 ns`, ~`38.4 GB/s`) and `145.50 ns` on `wasm` (**11.7×**); `is_valid_ascii` runs in `95.07 ns` on `native` (**9.8×**, ~`43.1 GB/s`); `SearchValues::find_any` runs in `191.34 ns` on `native` (**9.6×**) and `232.21 ns` on `wasm` (**14.8×**).
 - **`hash`**: `hash_bytes(4096 B)` runs in `381.18 ns` on `native` (**3.4×** vs `core` 32-bit `Hasher` at `1.31 µs`, ~`10.7 GB/s`) and `659.94 ns` on `wasm` (**2.0×**); `hash_string(64)` is **1.7×–2.4×** faster on `wasm`, `wasm-gc`, and `native`.
 - **`small_vec`**: `SmallBitSet` inline operations run in `16.94 ns` on `native` (**24.9×** vs `core/Map` integer set at `422.62 ns`) and `92.34 ns` on `wasm` (**11.2×**); `SmallVec4` beats `Array` across `wasm`, `wasm-gc`, `js`, and `native`.
 - **`slot_map`**: Flat SoA `SlotMap::get(1000)` beats `core/Map` across `wasm`, `wasm-gc`, `js`, and `native` (**1.53×–3.04×**, down to `786.64 ns` on `native`); `DenseSlotMap` fragmented iteration beats `core/Map` across the 4 targets (**1.41×–7.41×**).

@@ -134,12 +134,20 @@ test "scan16 differential against scalar across BytesView and FixedArray offsets
       let b1 = raw[slice_start + off]
       let b2 = raw[slice_start + off + 7]
       let b3 = raw[slice_start + off + 15]
+      let b4 = raw[slice_start + off + 3]
       let s1 = splat_byte(b1)
       let s2 = splat_byte(b2)
       let s3 = splat_byte(b3)
+      let s4 = splat_byte(b4)
+      let lo_splat = splat_byte(b'0')
+      let limit_splat = splat_byte(
+        ((b'9'.to_int() - b'0'.to_int() + 1) ^ 0x80).to_byte(),
+      )
       let mut exp1 = 0U
       let mut exp2 = 0U
       let mut exp3 = 0U
+      let mut exp4 = 0U
+      let mut exp_rng = 0U
       let mut exp_hi = 0U
       let mut exp_lut = 0U
       for k in 0..<16 {
@@ -153,6 +161,12 @@ test "scan16 differential against scalar across BytesView and FixedArray offsets
         if cur == b1 || cur == b2 || cur == b3 {
           exp3 = exp3 | (1U << k)
         }
+        if cur == b1 || cur == b2 || cur == b3 || cur == b4 {
+          exp4 = exp4 | (1U << k)
+        }
+        if cur >= b'0' && cur <= b'9' {
+          exp_rng = exp_rng | (1U << k)
+        }
         if (cur.to_int() & 0x80) != 0 {
           exp_hi = exp_hi | (1U << k)
         }
@@ -163,8 +177,15 @@ test "scan16 differential against scalar across BytesView and FixedArray offsets
         }
       }
       assert_eq(match_eq_mask(v_view, s1), exp1)
+      assert_eq(
+        high_bit_mask(v128_or(match_eq(v_view, s1), match_eq(v_view, s2))),
+        exp2,
+      )
+      assert_eq(match_both_eq_mask(v_view, s1, v_view, s1), exp1)
       assert_eq(match_eq2_mask(v_view, s1, s2), exp2)
       assert_eq(match_eq3_mask(v_view, s1, s2, s3), exp3)
+      assert_eq(match_eq4_mask(v_view, s1, s2, s3, s4), exp4)
+      assert_eq(match_range_mask(v_view, lo_splat, limit_splat), exp_rng)
       assert_eq(high_bit_mask(v_view), exp_hi)
       assert_eq(match_nibble_lut_mask(v_view, lo_lut, hi_lut), exp_lut)
     }

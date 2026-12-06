@@ -20,9 +20,10 @@ provides portable SIMD-accelerated scanning primitives:
 - **Per-target compilation split**:
   - `wasm`, `wasm-gc`, `native`: compile `memscan/memscan_simd.mbt`, delegating 16-byte loads, comparisons, and bitmask extraction to `internal/simd_probe` (`V128`) with a tight scalar tail for trailing `< 16` bytes.
   - `js`: compiles `memscan/memscan_js.mbt` (zero `V128` dependency) using tight scalar loops and a 256-byte table for `SearchValues`.
-- **Nibble-LUT SIMD & native SSSE3 caveat**:
-  - `find_byte`, `rfind_byte`, `find_byte2`/`3`, `is_valid_ascii`, and `find_bytes` rely on baseline SSE2/Wasm-SIMD instructions (`pcmpeqb` + `pmovmskb`) and reach **~24–26 GB/s** on `native` and **~23 GB/s** on `wasm`.
-  - `SearchValues::find_any` uses `i8x16_swizzle` (`pshufb`), which requires **SSSE3** on x86_64. On `wasm` (**9.6×**), `wasm-gc` (**2.26×**), `js` (**1.43×**), and SSSE3-enabled `native` toolchains (**~9.7×** on Linux CI), it accelerates strongly; when the local `native` C compiler builds with baseline `-march=x86-64` without `-mssse3` (as in the local WSL2 table below), `i8x16_swizzle` falls back to a 16-lane scalar helper (`19.02 µs`). Pass `-mssse3` / `-march=native` in native C flags if `SearchValues` is on a native hot path.
+- **Multi-strategy `SearchValues` (baseline SSE2/Wasm-SIMD first, nibble-LUT fallback)**:
+  - `find_byte`, `is_valid_ascii`, `find_bytes`, and `SearchValues` (for 0 bytes, 1–4 unique bytes, and contiguous byte ranges `[lo..=hi]`) rely exclusively on baseline SSE2 / Wasm-SIMD / NEON instructions (`i8x16_eq`, `i8x16_sub`, `i8x16_lt_s`, `i8x16_bitmask`) with **zero SSSE3 `i8x16_swizzle` dependency**, reaching **38.4 GB/s** on `find_byte`, **43.1 GB/s** on `is_valid_ascii`, and **21.4 GB/s** on 4-byte `SearchValues` even under default `-march=x86-64` native builds.
+  - `find_byte` and `is_valid_ascii` unroll 2× (32 bytes per iteration) with a single combined `i8x16_bitmask` check per 32 bytes; `find_bytes` fuses first+last byte comparisons into one `i8x16_bitmask`.
+  - General `>= 5`-byte non-range sets fall back to 4-bit nibble-LUT (`i8x16_swizzle`, full speed on Wasm/Wasm-GC/ARM64 and SSSE3-enabled native builds).
 
 ## 3. Invariants & Formal Verification
 
@@ -37,17 +38,16 @@ MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/memscan --target a
 
 | Benchmark (4096 B input) | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_find_byte_4096_simd` | `177.45 ns` | `1.32 µs` | `1.88 µs` | `165.94 ns` |
-| `bench_find_byte_4096_scalar` | `1.76 µs` | `2.11 µs` | `1.88 µs` | `921.46 ns` |
-| `bench_is_valid_ascii_4096_simd` | `183.57 ns` | `1.28 µs` | `1.87 µs` | `154.29 ns` |
-| `bench_is_valid_ascii_4096_scalar` | `1.79 µs` | `2.04 µs` | `1.88 µs` | `920.30 ns` |
-| `bench_search_values_4096_simd` | `354.40 ns` | `1.34 µs` | `2.35 µs` | `19.02 µs`* |
-| `bench_search_values_4096_scalar` | `3.39 µs` | `3.03 µs` | `3.37 µs` | `1.79 µs` |
-| `bench_find_bytes_4096_simd` | `474.09 ns` | `4.13 µs` | `2.91 µs` | `257.93 ns` |
-
-*\*Default WSL2 `native` C flags omit `-mssse3`, causing `i8x16_swizzle` to run via scalar fallback; with SSSE3 enabled (e.g. GitHub Actions `ubuntu-latest`), `bench_search_values_4096_simd` runs in `209.21 ns` (~**9.7×** faster than scalar).*
+| `bench_find_byte_4096_simd` | `145.50 ns` | `1.28 µs` | `1.85 µs` | `106.59 ns` |
+| `bench_find_byte_4096_scalar` | `1.70 µs` | `2.06 µs` | `1.86 µs` | `907.13 ns` |
+| `bench_is_valid_ascii_4096_simd` | `129.83 ns` | `1.29 µs` | `1.84 µs` | `95.07 ns` |
+| `bench_is_valid_ascii_4096_scalar` | `1.78 µs` | `2.04 µs` | `1.86 µs` | `934.20 ns` |
+| `bench_search_values_4096_simd` | `232.21 ns` | `1.31 µs` | `2.35 µs` | `191.34 ns` |
+| `bench_search_values_4096_scalar` | `3.43 µs` | `3.14 µs` | `3.40 µs` | `1.83 µs` |
+| `bench_find_bytes_4096_simd` | `444.07 ns` | `4.37 µs` | `2.91 µs` | `213.40 ns` |
 
 ### Takeaways & Guidance
 
-- **`find_byte` & `is_valid_ascii`**: **9.8×–9.9×** faster on `wasm`, **5.6×–6.0×** on `native` (~`25–26.5 GB/s`), **1.6×** on `wasm-gc`, and on par on `js`.
-- **`SearchValues::find_any`**: **9.6×** faster on `wasm`, **2.26×** on `wasm-gc`, and **1.43×** on `js` (enable `-mssse3` on native x86_64 builds for ~`10×` native throughput).
+- **`find_byte`**: **11.7×** faster on `wasm`, **8.5×** on `native` (~`38.4 GB/s`), and **1.61×** on `wasm-gc`.
+- **`is_valid_ascii`**: **13.7×** faster on `wasm`, **9.8×** on `native` (~`43.1 GB/s`), and **1.58×** on `wasm-gc`.
+- **`SearchValues::find_any`**: **14.8×** faster on `wasm`, **9.6×** on `native` (~`21.4 GB/s`, zero SSSE3 required), **2.40×** on `wasm-gc`, and **1.45×** on `js`.

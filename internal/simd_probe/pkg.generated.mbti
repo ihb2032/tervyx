@@ -16,6 +16,8 @@ pub fn load_bytes_view16(BytesView, Int32) -> V128
 
 pub fn load_fixed16(FixedArray[Byte], Int32) -> V128
 
+pub fn match_both_eq_mask(V128, V128, V128, V128) -> UInt32
+
 pub fn match_byte16(FixedArray[Byte], Int32, Byte) -> UInt32
 
 pub fn match_byte_and_empty16(FixedArray[Byte], Int32, Byte) -> UInt32
@@ -24,9 +26,13 @@ pub fn match_empty16(FixedArray[Byte], Int32) -> UInt32
 
 pub fn match_empty_or_deleted16(FixedArray[Byte], Int32) -> UInt32
 
+pub fn match_eq(V128, V128) -> V128
+
 pub fn match_eq2_mask(V128, V128, V128) -> UInt32
 
 pub fn match_eq3_mask(V128, V128, V128, V128) -> UInt32
+
+pub fn match_eq4_mask(V128, V128, V128, V128, V128) -> UInt32
 
 pub fn match_eq_mask(V128, V128) -> UInt32
 
@@ -34,7 +40,11 @@ pub fn match_full16(FixedArray[Byte], Int32) -> UInt32
 
 pub fn match_nibble_lut_mask(V128, V128, V128) -> UInt32
 
+pub fn match_range_mask(V128, V128, V128) -> UInt32
+
 pub fn splat_byte(Byte) -> V128
+
+pub fn v128_or(V128, V128) -> V128
 
 // Errors
 
