@@ -1,5 +1,4 @@
 import {
-  "ihb2032/tervyx/btree/internal/btree_proof",
   "moonbitlang/core/debug",
 }
 
@@ -7,3 +6,5 @@ import {
   "moonbitlang/core/bench",
   "moonbitlang/core/sorted_map",
 } for "test"
+
+proof_enabled = true

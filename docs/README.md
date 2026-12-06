@@ -38,12 +38,12 @@ verification, and same-machine 4-backend `--release` benchmarks:
 | `ihb2032/tervyx/memscan` | `V128` byte scanning, `find_bytes`, `is_valid_ascii`, `SearchValues` | Direct contract on `bytes_match_inner` in `memscan/memscan.mbt` | [packages/memscan.md](packages/memscan.md) |
 | `ihb2032/tervyx/small_vec` | `SmallVec4`, `SmallVec8`, `StaticVec`, `SmallBitSet` | Direct contracts on `bitset_words_for`, `bitset_addr`, `clamp_nonneg` in `small_vec/small_bitset.mbt` | [packages/small_vec.md](packages/small_vec.md) |
 | `ihb2032/tervyx/slot_map` | `#valtype Key`, `SlotMap`, `DenseSlotMap`, `SecondaryMap` | Direct contracts on `Key::null`/`is_null`/`version` (`slot_map/key.mbt`) & `clamp_nonneg` | [packages/slot_map.md](packages/slot_map.md) |
-| `ihb2032/tervyx/flat_map` | `FlatHashMap`, `FlatHashSet`, `IntMap`, `SortedFlatMap` | `flat_map/internal/flat_map_proof`: `7/8` load & doubling-growth termination | [packages/flat_map.md](packages/flat_map.md) |
-| `ihb2032/tervyx/btree` | `BTreeMap`, `BTreeSet` (min degree 8, 7..15 keys/node) | `btree/internal/btree_proof`: INV2 overfull-node split balance | [packages/btree.md](packages/btree.md) |
+| `ihb2032/tervyx/flat_map` | `FlatHashMap`, `FlatHashSet`, `IntMap`, `SortedFlatMap` | Direct contracts on `max_load_for`, `next_pow2_cap`, `max_cap`, `sorted_lower_bound`, `sorted_upper_bound`, `sorted_search` + `flat_map/proof.mbtp` | [packages/flat_map.md](packages/flat_map.md) |
+| `ihb2032/tervyx/btree` | `BTreeMap`, `BTreeSet` (min degree 8, 7..15 keys/node) | Direct contracts on `search_keys` (`K : Compare` binary search) and `btree_split_counts` + `btree/proof.mbtp` | [packages/btree.md](packages/btree.md) |
 
-> **Scope note on `moonc-prove 1.0.0-rc1`**: Contracts (`where { proof_require / proof_ensure }`) are written directly on live production functions rather than parallel shadow copies. Three current toolchain boundaries shape what can be contracted directly today:
+> **Scope note on `moonc-prove 1.0.0-rc1`**: Contracts (`where { proof_require / proof_ensure }`) live directly on live production functions in each owning package (`proof_enabled = true` + colocated `proof.mbtp`, zero separate shadow proof sub-packages). Current toolchain boundaries shape what can be contracted directly today:
 > 1. Structs with `mut` fields are not yet supported inside contracted functions (`[4207]`).
-> 2. Mutable `Array[T]` is not yet modeled in `moonbit_builtin_prelude.mlw`, and immutable structs referencing `Array` or `mut`-field structs (`FlatHashSet`, `SortedFlatMap`, `Node`, `BTreeSet`) trigger an out-of-order WhyML type-declaration issue — so `flat_map` and `btree` isolate their verified production helpers in package-private sub-packages (`flat_map/internal/flat_map_proof` and `btree/internal/btree_proof`).
+> 2. Mutable `Array[T]` is not yet modeled in `moonbit_builtin_prelude.mlw`, whereas `FixedArray[T]` is first-class — so `BTreeMap` nodes and `SortedFlatMap` use flat `FixedArray` buffers to verify their generic `K : Compare` binary searches directly.
 > 3. `V128` SIMD intrinsics do not yet have a Why3 theory.
 
 ## 4-Backend Benchmark Highlights (WSL2 Local)
@@ -56,8 +56,8 @@ tables in each package handbook):
 - **`hash`**: Direct-offset `hash_bytes(4096 B)` runs in `237.10 ns` on `native` (**5.57×** vs `core` 32-bit `Hasher` at `1.32 µs`, ~`17.3 GB/s`), `262.76 ns` on `wasm` (**5.18×**, ~`15.6 GB/s`), and `1.35 µs` on `wasm-gc` (**1.21×**); `hash_string(64)` is **1.77×–2.64×** faster on `wasm`, `wasm-gc`, and `native`.
 - **`small_vec`**: `SmallBitSet` inline operations run in `19.85 ns` on `native` (**17.8×** vs `core/Map` integer set) and `81.68 ns` on `wasm` (**12.0×**); both `SmallVec4` and `SmallVec8` beat `Array` across `wasm`, `wasm-gc`, `js`, and `native`.
 - **`slot_map`**: Flat SoA `SlotMap::get(1000)` beats `core/Map` across `wasm`, `wasm-gc`, `js`, and `native` (**1.63×–2.89×**, down to `812.74 ns` on `native`); `DenseSlotMap` fragmented iteration beats `core/Map` across the 4 targets (**1.41×–7.19×**).
-- **`flat_map`**: Single-probe unboxed `IntMap` beats `core/hashmap` on insert across the 4 targets (`wasm` **2.78×**, `native` **1.45×**, `wasm-gc` **1.30×**, `js` **1.03×**), on `js` hit (`3.03 µs` vs `4.06 µs`, **1.34×**) and miss (`2.70 µs` vs `2.90 µs`), and on `wasm` miss (`6.35 µs` vs `11.88 µs`, **1.87×**).
-- **`btree`**: `BTreeMap` sequential insert (1000 keys) beats `core/sorted_map` across the 4 targets (**2.23×–6.70×**); parallel flat-cursor iteration beats `core/sorted_map` on `native` (`10.03 µs` vs `13.09 µs`, **1.31×**), `wasm` (**1.12×**), and `wasm-gc` (**1.05×**); `wasm` lookup (`23.65 µs`) is **2.32×** faster.
+- **`flat_map`**: Single-probe unboxed `IntMap` beats `core/hashmap` on insert across the 4 targets (`wasm` **2.95×**, `native` **1.33×**, `wasm-gc` **1.13×**, `js` **1.10×**), on `js` hit (`2.99 µs` vs `4.20 µs`, **1.40×**) and miss (`2.62 µs` vs `2.98 µs`, **1.14×**), and on `wasm` miss (`6.12 µs` vs `11.52 µs`, **1.88×**).
+- **`btree`**: `BTreeMap` sequential insert (1000 keys) beats `core/sorted_map` across the 4 targets (**2.08×–8.10×**, down to `29.73 µs` on `native` and `57.93 µs` on `wasm`); parallel flat-cursor iteration beats `core/sorted_map` on `native` (`10.01 µs` vs `13.41 µs`, **1.34×**), `wasm` (**1.17×**), and `wasm-gc` (**1.05×**).
 
 ## Reproducing Verification & Benchmarks
 

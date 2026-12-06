@@ -13,7 +13,7 @@
 /// }
 /// ```
 pub struct FlatHashSet[K] {
-  priv inner : FlatHashMap[K, Unit]
+  priv mut inner : FlatHashMap[K, Unit]
 }
 
 ///|
@@ -24,13 +24,8 @@ pub fn[K : Hash + Eq] FlatHashSet::FlatHashSet(
   values : ArrayView[K],
   capacity~ : Int32 = 0,
 ) -> FlatHashSet[K] {
-  let target = if values.length() > capacity {
-    values.length()
-  } else {
-    capacity
-  }
   let set : FlatHashSet[K] = FlatHashSet::{
-    inner: FlatHashMap::empty(capacity=target),
+    inner: FlatHashMap::empty(capacity=max_cap(values.length(), capacity)),
   }
   for x in values {
     ignore(set.insert(x))
@@ -102,7 +97,11 @@ pub fn[K : Hash + Eq] FlatHashSet::remove(
 ///|
 /// Removes all elements while keeping allocated capacity.
 pub fn[K] FlatHashSet::clear(self : FlatHashSet[K]) -> Unit {
-  self.inner.clear()
+  if self.inner.cap == 0 {
+    self.inner = FlatHashMap::empty()
+  } else {
+    self.inner.clear()
+  }
 }
 
 ///|

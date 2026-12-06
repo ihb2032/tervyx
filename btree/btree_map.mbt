@@ -18,11 +18,12 @@ pub struct BTreeMap[K, V] {
   priv mut root : Node[K, V]?
   priv mut len : Int32
   priv mut height : Int32
+  priv mut pending_split : SplitNode[K, V]?
 }
 
 ///|
 fn[K, V] BTreeMap::empty() -> BTreeMap[K, V] {
-  BTreeMap::{ root: None, len: 0, height: 0, }
+  BTreeMap::{ root: None, len: 0, height: 0, pending_split: None, }
 }
 
 ///|
@@ -105,33 +106,23 @@ pub fn[K : Compare, V] BTreeMap::set(
 ) -> V? {
   match self.root {
     None => {
-      let leaf = Node::new_leaf()
-      leaf.keys.push(key)
-      leaf.vals.push(value)
+      let leaf = Node::new_leaf_with(key, value)
       self.root = Some(leaf)
       self.len = 1
       self.height = 1
       None
     }
-    Some(root) =>
-      match root.insert_rec(key, value) {
-        Updated(prev) => Some(prev)
-        Inserted => {
-          self.len += 1
-          None
-        }
-        Split(mk, mv, right) => {
-          let new_root = Node::new_internal()
-          new_root.keys.push(mk)
-          new_root.vals.push(mv)
-          new_root.children.push(root)
-          new_root.children.push(right)
-          self.root = Some(new_root)
-          self.len += 1
-          self.height += 1
-          None
-        }
+    Some(root) => {
+      let prev = root.insert_rec(self, key, value)
+      if self.pending_split is Some(sp) {
+        self.pending_split = None
+        self.root = Some(
+          Node::new_internal_with(sp.key, sp.val, root, sp.right),
+        )
+        self.height += 1
       }
+      prev
+    }
   }
 }
 
@@ -140,12 +131,12 @@ fn[K, V] BTreeMap::collapse_root_if_empty(
   self : BTreeMap[K, V],
   root : Node[K, V],
 ) -> Unit {
-  if root.keys.is_empty() {
+  if root.len == 0 {
     if root.is_leaf() {
       self.root = None
       self.height = 0
     } else {
-      self.root = Some(root.children[0])
+      self.root = Some(root.children.unsafe_get(0))
       self.height -= 1
     }
   }
@@ -196,32 +187,23 @@ pub fn[K : Compare, V] BTreeMap::change(
   match self.root {
     None =>
       if f(None) is Some(val) {
-        let leaf = Node::new_leaf()
-        leaf.keys.push(key)
-        leaf.vals.push(val)
+        let leaf = Node::new_leaf_with(key, val)
         self.root = Some(leaf)
         self.len = 1
         self.height = 1
       }
-    Some(root) =>
-      match root.change_rec(key, f) {
-        Unchanged => ()
-        Inserted => self.len += 1
-        Removed => {
-          self.len -= 1
-          self.collapse_root_if_empty(root)
-        }
-        Split(mk, mv, right) => {
-          let new_root = Node::new_internal()
-          new_root.keys.push(mk)
-          new_root.vals.push(mv)
-          new_root.children.push(root)
-          new_root.children.push(right)
-          self.root = Some(new_root)
-          self.len += 1
-          self.height += 1
-        }
+    Some(root) => {
+      let removed = root.change_rec(self, key, f)
+      if removed {
+        self.collapse_root_if_empty(root)
+      } else if self.pending_split is Some(sp) {
+        self.pending_split = None
+        self.root = Some(
+          Node::new_internal_with(sp.key, sp.val, root, sp.right),
+        )
+        self.height += 1
       }
+    }
   }
 }
 
@@ -274,10 +256,10 @@ pub fn[K, V] BTreeMap::max(self : BTreeMap[K, V]) -> (K, V)? {
   guard self.root is Some(root) else { None }
   for node = root {
     if node.is_leaf() {
-      let last = node.keys.length() - 1
+      let last = node.len - 1
       return Some((node.keys.unsafe_get(last), node.vals.unsafe_get(last)))
     }
-    continue node.children.unsafe_get(node.children.length() - 1)
+    continue node.children.unsafe_get(node.len)
   }
 }
 
@@ -391,7 +373,7 @@ pub fn[K, V] BTreeMap::iter(self : BTreeMap[K, V]) -> Iter[(K, V)] {
       let idx = idxs.unsafe_get(top)
       let pair = (node.keys.unsafe_get(idx), node.vals.unsafe_get(idx))
       let next_idx = idx + 1
-      if next_idx < node.keys.length() {
+      if next_idx < node.len {
         idxs.unsafe_set(top, next_idx)
       } else {
         ignore(nodes.pop())
@@ -427,7 +409,7 @@ pub fn[K : Compare, V] BTreeMap::range(
     for node = root {
       let pos = node.search(lo)
       let idx = if pos >= 0 { pos } else { -(pos + 1) }
-      if idx < node.keys.length() {
+      if idx < node.len {
         nodes.push(node)
         idxs.push(idx)
       }
@@ -451,7 +433,7 @@ pub fn[K : Compare, V] BTreeMap::range(
       }
       let pair = (k, node.vals.unsafe_get(idx))
       let next_idx = idx + 1
-      if next_idx < node.keys.length() {
+      if next_idx < node.len {
         idxs.unsafe_set(top, next_idx)
       } else {
         ignore(nodes.pop())

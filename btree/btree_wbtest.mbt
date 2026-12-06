@@ -6,8 +6,9 @@ fn[K : Compare, V] verify_node(
   hi : K?,
 ) -> (Int32, Int32) raise {
   // Returns (subtree_key_count, subtree_height).
-  let n = node.keys.length()
-  assert_eq(node.vals.length(), n)
+  let n = node.len
+  assert_eq(node.keys.length(), NODE_CAP)
+  assert_eq(node.vals.length(), NODE_CAP)
   assert_true(n <= MAX_KEYS)
   if is_root {
     assert_true(n >= 1)
@@ -29,7 +30,7 @@ fn[K : Compare, V] verify_node(
   if node.is_leaf() {
     (n, 1)
   } else {
-    assert_eq(node.children.length(), n + 1)
+    assert_eq(node.children.length(), CHILDREN_CAP)
     let mut total = n
     let mut expected_h = 0
     for i in 0..<=n {
@@ -131,7 +132,10 @@ test "wb: B-Tree structural invariants under single-traversal change()" {
   assert_btree_invariants(tree)
   // Delete internal separator keys directly at the root via change().
   if tree.root is Some(r) {
-    let root_keys = r.keys.copy()
+    let root_keys : Array[Int32] = Array(capacity=r.len)
+    for i in 0..<r.len {
+      root_keys.push(r.keys[i])
+    }
     for rk in root_keys {
       tree.change(rk, _ => None)
       assert_btree_invariants(tree)

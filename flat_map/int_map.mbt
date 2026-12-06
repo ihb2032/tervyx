@@ -74,12 +74,9 @@ pub fn[V] IntMap::IntMap(
   entries : ArrayView[(Int32, V)],
   capacity~ : Int32 = 0,
 ) -> IntMap[V] {
-  let target = if entries.length() > capacity {
-    entries.length()
-  } else {
-    capacity
-  }
-  let map : IntMap[V] = IntMap::empty(capacity=target)
+  let map : IntMap[V] = IntMap::empty(
+    capacity=max_cap(entries.length(), capacity),
+  )
   for pair in entries {
     let (k, v) = pair
     ignore(map.set(k, v))

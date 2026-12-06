@@ -327,4 +327,24 @@ test "FlatHashMap/FlatHashSet/SortedFlatMap OCaml change/update, Go append_to/ra
   assert_eq(rbuf, [(2, 22), (5, 50)])
   sm.append_to(rbuf)
   assert_eq(rbuf, [(2, 22), (5, 50), (2, 22), (5, 50)])
+
+  // Edge cases: negative capacity clamp, empty FlatHashSet::clear, removing
+  // last SortedFlatMap element, and equal-length inequality comparison.
+  let neg_sm : @flat_map.SortedFlatMap[Int32, Int32] = @flat_map.SortedFlatMap(
+    [],
+    capacity=-5,
+  )
+  assert_true(neg_sm.is_empty())
+  ignore(neg_sm.set(1, 10))
+  assert_eq(neg_sm.remove(1), Some(10))
+  assert_true(neg_sm.is_empty())
+  let empty_set : @flat_map.FlatHashSet[Int32] = @flat_map.FlatHashSet([])
+  empty_set.clear()
+  assert_true(empty_set.is_empty())
+  assert_false(
+    @flat_map.SortedFlatMap([(1, 10)]) == @flat_map.SortedFlatMap([(1, 20)]),
+  )
+  assert_false(
+    @flat_map.SortedFlatMap([(1, 10)]) == @flat_map.SortedFlatMap([(2, 10)]),
+  )
 }

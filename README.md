@@ -70,20 +70,21 @@ handbook for complete cross-backend tables):
 
 - **`memscan` (4096 B)**: `is_valid_ascii` reaches `95.07 ns` on `native` (~`43.1 GB/s`, **9.8×** vs scalar); `find_byte` reaches `106.59 ns` (~`38.4 GB/s`, **8.5×**); `SearchValues::find_any` runs in `191.34 ns` on `native` (**9.6×**) and `232.21 ns` on `wasm` (**14.8×**).
 - **`hash` (4096 B)**: Direct-offset XXH64 reaches `237.10 ns` on `native` (~`17.3 GB/s`, **5.57×** vs `core` 32-bit `Hasher`) and `262.76 ns` on `wasm` (~`15.6 GB/s`, **5.18×**).
-- **`flat_map`**: Single-probe unboxed `IntMap` beats `core/hashmap` on `1000`-key insert across the 4 targets (`wasm` **2.78×**, `native` **1.45×**, `wasm-gc` **1.30×**, `js` **1.03×**).
-- **`btree`**: `BTreeMap` sequential `1000`-key build beats `core/sorted_map` across the 4 targets (**2.23×–6.70×**), and flat-cursor iteration beats `core/sorted_map` on `native` (**1.31×**), `wasm` (**1.12×**), and `wasm-gc` (**1.05×**).
+- **`flat_map`**: Single-probe unboxed `IntMap` beats `core/hashmap` on `1000`-key insert across the 4 targets (`wasm` **2.95×**, `native` **1.33×**, `wasm-gc` **1.13×**, `js` **1.10×**).
+- **`btree`**: `BTreeMap` sequential `1000`-key build beats `core/sorted_map` across the 4 targets (**2.08×–8.10×**), and flat-cursor iteration beats `core/sorted_map` on `native` (**1.34×**), `wasm` (**1.17×**), and `wasm-gc` (**1.05×**).
 - **`slot_map`**: Flat SoA `SlotMap::get` beats `core/Map` across the 4 targets (**1.63×–2.89×**), and `DenseSlotMap` fragmented iteration leads by **1.41×–7.19×**.
 - **`small_vec`**: Both `SmallVec4` and `SmallVec8` beat `Array` across the 4 targets; `SmallBitSet` inline operations beat `core/Map` by **17.8×** on `native` and **12.0×** on `wasm`.
 
 ## Formal Verification & Quality Gates
 
-Core algorithmic invariants that fit `moonc-prove 1.0.0-rc1` (SwissTable `7/8`
-probe termination and doubling growth, `SmallBitSet` word/bit addressing,
+Core algorithmic invariants that fit `moonc-prove 1.0.0-rc1` (generic
+`K : Compare` binary search in `BTreeMap` nodes and `SortedFlatMap`, SwissTable
+`7/8` probe termination and doubling growth, `SmallBitSet` word/bit addressing,
 `SlotMap` `Key::null`/`is_null`/`version` contracts, B-Tree INV2 split balance,
 and `memscan` inner byte-range verification) are machine-checked by Why3 + Z3
-`4.12.6` directly on the owning packages (`memscan`, `small_vec`, `slot_map`,
-`flat_map/internal/flat_map_proof`, and `btree/internal/btree_proof`) via
-`moon prove` on Linux CI.
+`4.12.6` directly inside the owning packages (`memscan`, `small_vec`,
+`slot_map`, `flat_map`, and `btree`, each with `proof_enabled = true` and a
+colocated `proof.mbtp`) via `moon prove` on Linux CI (17 proved goals).
 
 Enable the local pre-commit hook:
 
