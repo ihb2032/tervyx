@@ -72,12 +72,12 @@ fn max_cap(
 
 ///|
 fn[K : Hash] hash_key(key : K) -> UInt32 {
-  // Pure 32-bit Murmur3 finalizer (fmix32): runs natively in 32-bit ints across
-  // all four backends including JS (zero UInt64 emulation overhead).
-  let mut h = key.hash().reinterpret_as_uint()
-  h = (h ^ (h >> 16)) * 0x85EBCA6BU
-  h = (h ^ (h >> 13)) * 0xC2B2AE35U
-  h ^ (h >> 16)
+  // Single-multiply 32-bit Fibonacci/bijection mixer: mixes all 32 bits from
+  // `key.hash()` into both H1 (upper bits) and H2 (low 7 bits) natively in
+  // 32-bit registers across wasm, wasm-gc, js, and native.
+  let h = key.hash().reinterpret_as_uint()
+  let m = (h ^ (h >> 16)) * 0x45D9F3BU
+  m ^ (m >> 16)
 }
 
 ///|
@@ -114,6 +114,7 @@ pub struct FlatHashMap[K, V] {
   priv mut keys_buf : UninitializedArray[K]
   priv mut vals_buf : UninitializedArray[V]
   priv mut cap : Int32
+  priv mut mask : Int32
   priv mut len : Int32
   priv mut growth_left : Int32
 }
@@ -127,6 +128,7 @@ fn[K, V] FlatHashMap::empty(capacity~ : Int32 = 0) -> FlatHashMap[K, V] {
       keys_buf: UninitializedArray::make(0),
       vals_buf: UninitializedArray::make(0),
       cap: 0,
+      mask: 0,
       len: 0,
       growth_left: 0,
     }
@@ -136,6 +138,7 @@ fn[K, V] FlatHashMap::empty(capacity~ : Int32 = 0) -> FlatHashMap[K, V] {
       keys_buf: UninitializedArray::make(cap),
       vals_buf: UninitializedArray::make(cap),
       cap,
+      mask: cap - 1,
       len: 0,
       growth_left: max_load_for(cap),
     }
@@ -222,6 +225,7 @@ fn[K : Hash, V] FlatHashMap::rehash(
   self.keys_buf = UninitializedArray::make(new_cap)
   self.vals_buf = UninitializedArray::make(new_cap)
   self.cap = new_cap
+  self.mask = new_cap - 1
   self.growth_left = max_load_for(new_cap) - self.len
   for i in 0..<old_cap {
     if (old_ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
@@ -253,8 +257,7 @@ fn[K : Hash, V] FlatHashMap::ensure_space_for_insert(
 
 ///|
 fn[K, V] FlatHashMap::erase_slot(self : FlatHashMap[K, V], idx : Int32) -> Unit {
-  let mask = self.cap - 1
-  if can_erase_to_empty(self.ctrl, idx, mask) {
+  if can_erase_to_empty(self.ctrl, idx, self.mask) {
     self.set_ctrl(idx, CTRL_EMPTY)
     self.growth_left += 1
   } else {
@@ -291,6 +294,7 @@ pub fn[K : Hash, V] FlatHashMap::shrink_to_fit(
     self.keys_buf = UninitializedArray::make(0)
     self.vals_buf = UninitializedArray::make(0)
     self.cap = 0
+    self.mask = 0
     self.growth_left = 0
   }
   let target_cap = next_pow2_cap(self.len)
