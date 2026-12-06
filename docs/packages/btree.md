@@ -18,11 +18,12 @@ and contiguous range scans:
 
 ## 2. MoonBit Data Layout & Multi-Backend Tradeoffs
 
-- **Node layout**: Each `Node[K, V]` holds three contiguous `Array` buffers (`keys`, `vals`, `children`; empty `children` marks a leaf). Leaf nodes preallocate 15 key/value slots; internal nodes also preallocate 16 child slots. Because MoonBit's `Array` is backed by `UninitializedArray`, keys and values carry zero `Option` wrapping.
-- **Allocation-free tree descent**: `Node::search` uses `keys.unsafe_get(mid)` inside its bounds-verified binary search and returns an unboxed `Int32`. Both `BTreeMap::get` and `BTreeMap::range` descend directly via `for node = root; ; { ... continue node.children.unsafe_get(idx) }` without allocating `(Bool, Int32)` tuples or `Some(node)` wrappers at each tree level.
+- **Node layout**: Each `Node[K, V]` holds three contiguous `Array` buffers (`keys`, `vals`, `children`; empty `children` marks a leaf). Leaf nodes preallocate `MAX_KEYS + 1` (`16`) key/value slots and internal nodes also preallocate `MAX_KEYS + 2` (`17`) child slots, eliminating pre-split buffer reallocations when the 16th entry triggers `split_overfull`. Sequential appends (`idx == keys.length()`) take the zero-shift `push` fast path. Because MoonBit's `Array` is backed by `UninitializedArray`, keys and values carry zero `Option` wrapping.
+- **Allocation-free descent & flat cursor iteration**: `Node::search` uses `keys.unsafe_get(mid)` inside its bounds-verified binary search and returns an unboxed `Int32`. `BTreeMap::get`, `BTreeMap::min`, `BTreeMap::max`, and `BTreeMap::range` descend directly via `for node = root` loops without allocating `(Bool, Int32)` tuples or `Some(node)` wrappers. `BTreeMap::iter` and `BTreeMap::range` maintain two parallel flat cursor stacks (`nodes : Array[Node[K, V]]`, `idxs : Array[Int32]`) and increment `idxs` in place, eliminating per-element cursor tuple allocation across iteration and bulk exports (`append_to`, `to_array`, `range_into`).
 - **Backend tradeoffs**:
-  - **Sequential / bulk insertion**: `BTreeMap` outperforms `core/sorted_map` across the 4 backends (**1.53×–4.41×**) due to ~10× fewer heap node allocations and zero red-black rotations.
-  - **Random point lookup (`n = 1000`)**: On `wasm`, `BTreeMap` is **2.55× faster** than `core/sorted_map` (`26.59 µs` vs `67.70 µs`). On `wasm-gc`, `js`, and `native`, `core/sorted_map`'s direct binary-tree pointer traversal remains ~1.6×–2.2× faster at `n = 1000`, whereas `BTreeMap` excels on insertion throughput, lower object count, single-traversal `change`, and contiguous range queries (`range_into`).
+  - **Sequential / bulk insertion**: `BTreeMap` outperforms `core/sorted_map` across the 4 backends (**2.23×–6.70×**) due to ~10× fewer heap node allocations, zero pre-split reallocations, and zero red-black rotations.
+  - **In-order iteration (`n = 1000`)**: Parallel flat cursor arrays make `BTreeMap::iter2` beat `core/sorted_map` on `native` (**1.31×**), `wasm` (**1.12×**), and `wasm-gc` (**1.05×**), while cutting `range` scan latency by up to **1.93×**.
+  - **Random point lookup (`n = 1000`)**: On `wasm`, `BTreeMap` is **2.32× faster** than `core/sorted_map` (`23.65 µs` vs `54.81 µs`). On `wasm-gc`, `js`, and `native`, `core/sorted_map`'s direct binary-tree pointer traversal remains ~1.7×–2.1× faster at `n = 1000`, whereas `BTreeMap` excels on insertion throughput, lower object count, iteration, single-traversal `change`, and contiguous range queries (`range_into`).
 
 ## 3. Structural Invariants, Tests & Formal Verification
 
@@ -44,16 +45,17 @@ MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/btree --target all
 
 | Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_btree_insert_seq_1000` | `109.16 µs` | `44.16 µs` | `59.62 µs` | `50.20 µs` |
-| `bench_core_sorted_map_insert_seq_1000` | `481.82 µs` | `70.80 µs` | `91.06 µs` | `116.97 µs` |
-| `bench_btree_lookup_1000` | `26.59 µs` | `17.19 µs` | `20.70 µs` | `17.12 µs` |
-| `bench_core_sorted_map_lookup_1000` | `67.70 µs` | `7.67 µs` | `9.85 µs` | `10.41 µs` |
-| `bench_btree_iter_1000` | `50.10 µs` | `11.53 µs` | `14.41 µs` | `20.59 µs` |
-| `bench_core_sorted_map_iter_1000` | `40.91 µs` | `8.76 µs` | `9.99 µs` | `14.46 µs` |
-| `bench_btree_range_200_of_1000` | `11.05 µs` | `2.72 µs` | `2.92 µs` | `4.09 µs` |
+| `bench_btree_insert_seq_1000` | `72.33 µs` | `32.75 µs` | `42.49 µs` | `34.80 µs` |
+| `bench_core_sorted_map_insert_seq_1000` | `484.70 µs` | `73.10 µs` | `95.73 µs` | `116.11 µs` |
+| `bench_btree_lookup_1000` | `23.65 µs` | `15.22 µs` | `20.59 µs` | `16.61 µs` |
+| `bench_core_sorted_map_lookup_1000` | `54.81 µs` | `7.32 µs` | `9.51 µs` | `9.86 µs` |
+| `bench_btree_iter_1000` | `35.53 µs` | `8.16 µs` | `11.96 µs` | `10.03 µs` |
+| `bench_core_sorted_map_iter_1000` | `39.82 µs` | `8.56 µs` | `10.48 µs` | `13.09 µs` |
+| `bench_btree_range_200_of_1000` | `7.55 µs` | `1.71 µs` | `2.49 µs` | `2.12 µs` |
 
 ### Takeaways & Guidance
 
-- **Write-heavy / sequential builds**: `BTreeMap` beats `core/sorted_map` across the 4 backends — **`wasm` 4.41×**, **`native` 2.33×**, **`wasm-gc` 1.60×**, **`js` 1.53×**.
-- **Wasm lookup**: `BTreeMap` is **2.55×** faster than `core/sorted_map` on `wasm`.
+- **Write-heavy / sequential builds**: `BTreeMap` beats `core/sorted_map` across the 4 backends — **`wasm` 6.70×**, **`native` 3.34×**, **`js` 2.25×**, **`wasm-gc` 2.23×**.
+- **Ordered iteration & range scans**: `BTreeMap::iter2` beats `core/sorted_map` on **`native` 1.31×**, **`wasm` 1.12×**, and **`wasm-gc` 1.05×**; 200-entry `range` scans finish in `1.71 µs` (`wasm-gc`) and `2.12 µs` (`native`).
+- **Wasm lookup**: `BTreeMap` is **2.32×** faster than `core/sorted_map` on `wasm`.
 - **Range scans & atomic mutations**: Prefer `BTreeMap` / `BTreeSet` when `range`/`range_into`, `pop_min`/`pop_max`, or single-traversal `change`/`update` matter; for small read-only ordered maps (`<= 256` keys), consider [`SortedFlatMap`](flat_map.md).

@@ -36,6 +36,33 @@ fn[K : Eq, V] FlatHashMap::find_slot(
 }
 
 ///|
+fn[K : Eq, V] FlatHashMap::find_or_prepare_insert(
+  self : FlatHashMap[K, V],
+  key : K,
+  h : UInt32,
+) -> Int32 {
+  let mask = self.cap - 1
+  let tag = h2_tag(h)
+  let ctrl = self.ctrl
+  let keys = self.keys_buf
+  let mut first_avail = -1
+  for idx = h1_index(h, mask) {
+    let c = ctrl.unsafe_get(idx)
+    if c == tag {
+      if keys[idx] == key {
+        return idx
+      }
+    } else if c == CTRL_EMPTY {
+      let dst = if first_avail >= 0 { first_avail } else { idx }
+      return -(dst + 1)
+    } else if c == CTRL_DELETED && first_avail < 0 {
+      first_avail = idx
+    }
+    continue (idx + 1) & mask
+  }
+}
+
+///|
 fn[K, V] FlatHashMap::find_insert_slot(
   self : FlatHashMap[K, V],
   h : UInt32,
@@ -65,6 +92,33 @@ fn[V] IntMap::find_slot(self : IntMap[V], key : Int32, h : UInt32) -> Int32 {
       }
     } else if c == CTRL_EMPTY {
       return -1
+    }
+    continue (idx + 1) & mask
+  }
+}
+
+///|
+fn[V] IntMap::find_or_prepare_insert(
+  self : IntMap[V],
+  key : Int32,
+  h : UInt32,
+) -> Int32 {
+  let mask = self.cap - 1
+  let tag = h2_tag(h)
+  let ctrl = self.ctrl
+  let keys = self.keys_buf
+  let mut first_avail = -1
+  for idx = h1_index(h, mask) {
+    let c = ctrl.unsafe_get(idx)
+    if c == tag {
+      if keys.unsafe_get(idx) == key {
+        return idx
+      }
+    } else if c == CTRL_EMPTY {
+      let dst = if first_avail >= 0 { first_avail } else { idx }
+      return -(dst + 1)
+    } else if c == CTRL_DELETED && first_avail < 0 {
+      first_avail = idx
     }
     continue (idx + 1) & mask
   }

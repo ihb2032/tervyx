@@ -139,3 +139,15 @@ test "IntMap 15000-step randomized differential test against Map" {
     }
   }
 }
+
+///|
+test "int_map empty get_or_init and change" {
+  let m : @flat_map.IntMap[Int32] = @flat_map.IntMap([])
+  m.change(1, _ => None)
+  assert_eq(m.capacity(), 0)
+  assert_eq(m.get_or_init(42, () => 420), 420)
+  assert_eq(m.get(42), Some(420))
+  let m2 : @flat_map.IntMap[Int32] = @flat_map.IntMap([])
+  m2.change(7, _ => Some(70))
+  assert_eq(m2.get(7), Some(70))
+}
