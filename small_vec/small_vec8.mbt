@@ -39,7 +39,7 @@ pub fn[T] SmallVec8::SmallVec8(values : ArrayView[T]) -> SmallVec8[T] {
   let n = values.length()
   if n <= 8 {
     let v : SmallVec8[T] = SmallVec8::{
-      len: 0,
+      len: n,
       e0: None,
       e1: None,
       e2: None,
@@ -50,8 +50,8 @@ pub fn[T] SmallVec8::SmallVec8(values : ArrayView[T]) -> SmallVec8[T] {
       e7: None,
       heap: None,
     }
-    for x in values {
-      v.push(x)
+    for i in 0..<n {
+      v.set_inline(i, Some(values.unsafe_get(i)))
     }
     v
   } else {
@@ -167,8 +167,18 @@ fn[T] SmallVec8::spill(self : SmallVec8[T], extra : T) -> Unit {
 pub fn[T] SmallVec8::get(self : SmallVec8[T], index : Int32) -> T? {
   guard index >= 0 && index < self.len else { None }
   match self.heap {
-    Some(arr) => Some(arr[index])
-    None => self.get_inline(index)
+    Some(arr) => Some(arr.unsafe_get(index))
+    None =>
+      match index {
+        0 => self.e0
+        1 => self.e1
+        2 => self.e2
+        3 => self.e3
+        4 => self.e4
+        5 => self.e5
+        6 => self.e6
+        _ => self.e7
+      }
   }
 }
 
@@ -178,7 +188,7 @@ pub fn[T] SmallVec8::get(self : SmallVec8[T], index : Int32) -> T? {
 pub fn[T] SmallVec8::set(self : SmallVec8[T], index : Int32, value : T) -> Bool {
   guard index >= 0 && index < self.len else { false }
   match self.heap {
-    Some(arr) => arr[index] = value
+    Some(arr) => arr.unsafe_set(index, value)
     None => self.set_inline(index, Some(value))
   }
   true
@@ -193,13 +203,24 @@ pub fn[T] SmallVec8::push(self : SmallVec8[T], value : T) -> Unit {
       arr.push(value)
       self.len += 1
     }
-    None =>
-      if self.len < 8 {
-        self.set_inline(self.len, Some(value))
-        self.len += 1
+    None => {
+      let n = self.len
+      if n < 8 {
+        match n {
+          0 => self.e0 = Some(value)
+          1 => self.e1 = Some(value)
+          2 => self.e2 = Some(value)
+          3 => self.e3 = Some(value)
+          4 => self.e4 = Some(value)
+          5 => self.e5 = Some(value)
+          6 => self.e6 = Some(value)
+          _ => self.e7 = Some(value)
+        }
+        self.len = n + 1
       } else {
         self.spill(value)
       }
+    }
   }
 }
 

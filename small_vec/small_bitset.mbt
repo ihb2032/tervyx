@@ -134,18 +134,17 @@ fn SmallBitSet::word_at(self : SmallBitSet, w : Int32) -> UInt64 {
 /// present or `bit < 0`.
 pub fn SmallBitSet::insert(self : SmallBitSet, bit : Int32) -> Bool {
   guard bit >= 0 else { false }
-  let word = bit >> 6
-  let mask = 1UL << (bit & 63)
-  if self.heap is None && word == 0 {
+  if bit < 64 && self.heap is None {
     let prev = self.inline_bits
-    let next = prev | mask
+    let next = prev | (1UL << bit)
     self.inline_bits = next
     next != prev
   } else {
+    let word = bit >> 6
     let arr = self.ensure_word(word)
-    let prev = arr[word]
-    let next = prev | mask
-    arr[word] = next
+    let prev = arr.unsafe_get(word)
+    let next = prev | (1UL << (bit & 63))
+    arr.unsafe_set(word, next)
     next != prev
   }
 }
@@ -155,27 +154,27 @@ pub fn SmallBitSet::insert(self : SmallBitSet, bit : Int32) -> Bool {
 /// previously set.
 pub fn SmallBitSet::remove(self : SmallBitSet, bit : Int32) -> Bool {
   guard bit >= 0 else { false }
-  let word = bit >> 6
-  let mask = 1UL << (bit & 63)
   match self.heap {
     None =>
-      if word == 0 {
+      if bit < 64 {
         let prev = self.inline_bits
-        let next = prev & mask.lnot()
+        let next = prev & (1UL << bit).lnot()
         self.inline_bits = next
         next != prev
       } else {
         false
       }
-    Some(arr) =>
+    Some(arr) => {
+      let word = bit >> 6
       if word < arr.length() {
-        let prev = arr[word]
-        let next = prev & mask.lnot()
-        arr[word] = next
+        let prev = arr.unsafe_get(word)
+        let next = prev & (1UL << (bit & 63)).lnot()
+        arr.unsafe_set(word, next)
         next != prev
       } else {
         false
       }
+    }
   }
 }
 
@@ -183,11 +182,12 @@ pub fn SmallBitSet::remove(self : SmallBitSet, bit : Int32) -> Bool {
 /// Returns `true` if `bit` is present in the set in `O(1)` time.
 pub fn SmallBitSet::contains(self : SmallBitSet, bit : Int32) -> Bool {
   guard bit >= 0 else { false }
-  let word = bit >> 6
-  let mask = 1UL << (bit & 63)
   match self.heap {
-    None => word == 0 && (self.inline_bits & mask) != 0UL
-    Some(arr) => word < arr.length() && (arr[word] & mask) != 0UL
+    None => bit < 64 && (self.inline_bits & (1UL << bit)) != 0UL
+    Some(arr) => {
+      let word = bit >> 6
+      word < arr.length() && (arr.unsafe_get(word) & (1UL << (bit & 63))) != 0UL
+    }
   }
 }
 

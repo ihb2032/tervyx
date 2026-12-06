@@ -18,7 +18,7 @@ package:
 
 ## 2. MoonBit Data Layout & Multi-Backend Tradeoffs
 
-- **Zero-copy loads**: `@hash.hash_bytes` consumes 32-byte stripes and 8/4/1-byte tails directly via MoonBit `BytesView` bitstring pattern matching (`u64le`/`u32le`) without allocating scratch buffers. `@hash.hash_string` packs 4 UTF-16 code units per 64-bit lane directly from `StringView` without UTF-8 transcoding.
+- **Zero-slice direct-offset loads**: `@hash.hash_bytes` unpacks the underlying `Bytes` buffer and `start_offset` once (`data.data()`, `data.start_offset()`) and advances a raw `Int32` cursor with `Bytes::unsafe_read_uint64_le` / `Bytes::unsafe_read_uint32_le` / `Bytes::unsafe_get`, eliminating per-stripe `BytesView` slicing allocations and repeated offset additions across the 4 targets. `@hash.hash_string` similarly unpacks `StringView::data()` and `start_offset()` once and packs 4 UTF-16 code units per 64-bit lane without UTF-8 transcoding.
 - **64-bit arithmetic caveat on `js`**: MoonBit `UInt64` compiles to native 64-bit register ops on `wasm`, `wasm-gc`, and `native`, whereas `js` emulates `UInt64` as two 32-bit halves. On `js`, 64-bit hashing is slower than 32-bit hashing; when targeting `js` for hash-table indexing without 64-bit fingerprint requirements, prefer 32-bit hashing (for example, `flat_map` uses pure 32-bit `fmix32`).
 
 ## 3. Invariants & Verification
@@ -34,15 +34,15 @@ MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/hash --target all 
 
 | Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_hash_bytes_64_tervyx` | `40.88 ns` | `42.12 ns` | `604.08 ns` | `16.30 ns` |
-| `bench_hash_bytes_64_core` | `34.32 ns` | `33.04 ns` | `39.71 ns` | `18.28 ns` |
-| `bench_hash_bytes_4096_tervyx` | `659.94 ns` | `1.68 µs` | `18.89 µs` | `381.18 ns` |
-| `bench_hash_bytes_4096_core` | `1.35 µs` | `1.65 µs` | `2.10 µs` | `1.31 µs` |
-| `bench_hash_string_64_tervyx` | `52.67 ns` | `39.29 ns` | `1.19 µs` | `31.50 ns` |
-| `bench_hash_string_64_core` | `90.61 ns` | `89.68 ns` | `81.29 ns` | `76.36 ns` |
+| `bench_hash_bytes_64_tervyx` | `37.06 ns` | `35.87 ns` | `599.67 ns` | `16.38 ns` |
+| `bench_hash_bytes_64_core` | `33.97 ns` | `33.33 ns` | `40.90 ns` | `18.26 ns` |
+| `bench_hash_bytes_4096_tervyx` | `262.76 ns` | `1.35 µs` | `19.13 µs` | `237.10 ns` |
+| `bench_hash_bytes_4096_core` | `1.36 µs` | `1.64 µs` | `2.10 µs` | `1.32 µs` |
+| `bench_hash_string_64_tervyx` | `52.37 ns` | `35.40 ns` | `1.15 µs` | `29.23 ns` |
+| `bench_hash_string_64_core` | `92.69 ns` | `85.41 ns` | `81.01 ns` | `77.28 ns` |
 
 ### Takeaways & Guidance
 
-- **4096 B buffers**: `381.18 ns` on `native` (~`10.7 GB/s`, **3.44×** faster than `core` 32-bit `Hasher`) and `659.94 ns` on `wasm` (**2.05×** faster); `wasm-gc` matches `core` while producing 64-bit hashes.
-- **64-char strings**: **2.42×** faster on `native`, **2.28×** on `wasm-gc`, and **1.72×** on `wasm`.
+- **4096 B buffers**: Direct-offset `unsafe_read_uint64_le` achieves **`237.10 ns`** on `native` (~`17.3 GB/s`, **5.57×** faster than `core` 32-bit `Hasher`), **`262.76 ns`** on `wasm` (~`15.6 GB/s`, **5.18×** faster), and **`1.35 µs`** on `wasm-gc` (**1.21×** faster while producing 64-bit hashes).
+- **64-char strings**: **2.64×** faster on `native`, **2.41×** on `wasm-gc`, and **1.77×** on `wasm`.
 - **JS target**: Choose 32-bit hashing on JS hot paths unless 64-bit collision resistance or cross-backend XXH64 compatibility is required.

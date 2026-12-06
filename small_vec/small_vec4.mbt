@@ -46,15 +46,15 @@ pub fn[T] SmallVec4::SmallVec4(values : ArrayView[T]) -> SmallVec4[T] {
   let n = values.length()
   if n <= 4 {
     let v : SmallVec4[T] = SmallVec4::{
-      len: 0,
+      len: n,
       e0: None,
       e1: None,
       e2: None,
       e3: None,
       heap: None,
     }
-    for x in values {
-      v.push(x)
+    for i in 0..<n {
+      v.set_inline(i, Some(values.unsafe_get(i)))
     }
     v
   } else {
@@ -154,8 +154,14 @@ fn[T] SmallVec4::spill(self : SmallVec4[T], extra : T) -> Unit {
 pub fn[T] SmallVec4::get(self : SmallVec4[T], index : Int32) -> T? {
   guard index >= 0 && index < self.len else { None }
   match self.heap {
-    Some(arr) => Some(arr[index])
-    None => self.get_inline(index)
+    Some(arr) => Some(arr.unsafe_get(index))
+    None =>
+      match index {
+        0 => self.e0
+        1 => self.e1
+        2 => self.e2
+        _ => self.e3
+      }
   }
 }
 
@@ -165,7 +171,7 @@ pub fn[T] SmallVec4::get(self : SmallVec4[T], index : Int32) -> T? {
 pub fn[T] SmallVec4::set(self : SmallVec4[T], index : Int32, value : T) -> Bool {
   guard index >= 0 && index < self.len else { false }
   match self.heap {
-    Some(arr) => arr[index] = value
+    Some(arr) => arr.unsafe_set(index, value)
     None => self.set_inline(index, Some(value))
   }
   true
@@ -180,13 +186,20 @@ pub fn[T] SmallVec4::push(self : SmallVec4[T], value : T) -> Unit {
       arr.push(value)
       self.len += 1
     }
-    None =>
-      if self.len < 4 {
-        self.set_inline(self.len, Some(value))
-        self.len += 1
+    None => {
+      let n = self.len
+      if n < 4 {
+        match n {
+          0 => self.e0 = Some(value)
+          1 => self.e1 = Some(value)
+          2 => self.e2 = Some(value)
+          _ => self.e3 = Some(value)
+        }
+        self.len = n + 1
       } else {
         self.spill(value)
       }
+    }
   }
 }
 
