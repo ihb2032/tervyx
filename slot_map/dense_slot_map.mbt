@@ -65,10 +65,10 @@ pub fn[T] DenseSlotMap::insert(self : DenseSlotMap[T], value : T) -> Key {
   let dense_pos = self.vals_arr.length()
   let key = if self.free_head >= 0 {
     let idx = self.free_head
-    self.free_head = self.pos_or_next[idx]
-    let ver = self.vers[idx] + 1U
-    self.vers[idx] = ver
-    self.pos_or_next[idx] = dense_pos
+    self.free_head = self.pos_or_next.unsafe_get(idx)
+    let ver = self.vers.unsafe_get(idx) + 1U
+    self.vers.unsafe_set(idx, ver)
+    self.pos_or_next.unsafe_set(idx, dense_pos)
     Key::{ idx: idx.reinterpret_as_uint(), ver, }
   } else {
     let idx = self.vers.length()
@@ -84,19 +84,22 @@ pub fn[T] DenseSlotMap::insert(self : DenseSlotMap[T], value : T) -> Key {
 ///|
 /// Returns `true` if `key` refers to a live entry (`O(1)`).
 pub fn[T] DenseSlotMap::contains(self : DenseSlotMap[T], key : Key) -> Bool {
-  let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { false }
-  self.vers[idx] == key.ver
+  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
+    false
+  }
+  self.vers.unsafe_get(key.idx.reinterpret_as_int()) == key.ver
 }
 
 ///|
 /// Returns the value associated with `key` in `O(1)` time, or `None` if absent
 /// or stale.
 pub fn[T] DenseSlotMap::get(self : DenseSlotMap[T], key : Key) -> T? {
+  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
+    None
+  }
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { None }
-  if self.vers[idx] == key.ver {
-    Some(self.vals_arr[self.pos_or_next[idx]])
+  if self.vers.unsafe_get(idx) == key.ver {
+    Some(self.vals_arr.unsafe_get(self.pos_or_next.unsafe_get(idx)))
   } else {
     None
   }
@@ -110,10 +113,12 @@ pub fn[T] DenseSlotMap::set(
   key : Key,
   value : T,
 ) -> Bool {
+  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
+    false
+  }
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { false }
-  if self.vers[idx] == key.ver {
-    self.vals_arr[self.pos_or_next[idx]] = value
+  if self.vers.unsafe_get(idx) == key.ver {
+    self.vals_arr.unsafe_set(self.pos_or_next.unsafe_get(idx), value)
     true
   } else {
     false
@@ -128,11 +133,13 @@ pub fn[T] DenseSlotMap::update(
   key : Key,
   f : (T) -> T raise?,
 ) -> Bool raise? {
+  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
+    false
+  }
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { false }
-  guard self.vers[idx] == key.ver else { false }
-  let pos = self.pos_or_next[idx]
-  self.vals_arr[pos] = f(self.vals_arr[pos])
+  guard self.vers.unsafe_get(idx) == key.ver else { false }
+  let pos = self.pos_or_next.unsafe_get(idx)
+  self.vals_arr.unsafe_set(pos, f(self.vals_arr.unsafe_get(pos)))
   true
 }
 
@@ -140,22 +147,25 @@ pub fn[T] DenseSlotMap::update(
 /// Removes and returns the value for `key` in `O(1)` time via dense swap-remove,
 /// keeping remaining values tightly packed. Returns `None` if absent or stale.
 pub fn[T] DenseSlotMap::remove(self : DenseSlotMap[T], key : Key) -> T? {
+  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
+    None
+  }
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { None }
-  guard self.vers[idx] == key.ver else { None }
-  let dense_pos = self.pos_or_next[idx]
+  let ver = self.vers.unsafe_get(idx)
+  guard ver == key.ver else { None }
+  let dense_pos = self.pos_or_next.unsafe_get(idx)
   let last_pos = self.vals_arr.length() - 1
-  let removed = self.vals_arr[dense_pos]
+  let removed = self.vals_arr.unsafe_get(dense_pos)
   if dense_pos != last_pos {
-    let moved_key = self.keys_arr[last_pos]
-    self.keys_arr[dense_pos] = moved_key
-    self.vals_arr[dense_pos] = self.vals_arr[last_pos]
-    self.pos_or_next[moved_key.idx.reinterpret_as_int()] = dense_pos
+    let moved_key = self.keys_arr.unsafe_get(last_pos)
+    self.keys_arr.unsafe_set(dense_pos, moved_key)
+    self.vals_arr.unsafe_set(dense_pos, self.vals_arr.unsafe_get(last_pos))
+    self.pos_or_next.unsafe_set(moved_key.idx.reinterpret_as_int(), dense_pos)
   }
   ignore(self.keys_arr.pop())
   ignore(self.vals_arr.pop())
-  self.vers[idx] = self.vers[idx] + 1U
-  self.pos_or_next[idx] = self.free_head
+  self.vers.unsafe_set(idx, ver + 1U)
+  self.pos_or_next.unsafe_set(idx, self.free_head)
   self.free_head = idx
   Some(removed)
 }
@@ -163,10 +173,12 @@ pub fn[T] DenseSlotMap::remove(self : DenseSlotMap[T], key : Key) -> T? {
 ///|
 /// Removes all live entries in `O(n)` time and invalidates all outstanding keys.
 pub fn[T] DenseSlotMap::clear(self : DenseSlotMap[T]) -> Unit {
+  let vers = self.vers
+  let pos_or_next = self.pos_or_next
   for key in self.keys_arr {
     let idx = key.idx.reinterpret_as_int()
-    self.vers[idx] = self.vers[idx] + 1U
-    self.pos_or_next[idx] = self.free_head
+    vers.unsafe_set(idx, vers.unsafe_get(idx) + 1U)
+    pos_or_next.unsafe_set(idx, self.free_head)
     self.free_head = idx
   }
   self.keys_arr.clear()
@@ -181,8 +193,8 @@ pub fn[T] DenseSlotMap::retain(
 ) -> Unit raise? {
   let mut i = 0
   while i < self.vals_arr.length() {
-    let key = self.keys_arr[i]
-    let val = self.vals_arr[i]
+    let key = self.keys_arr.unsafe_get(i)
+    let val = self.vals_arr.unsafe_get(i)
     if pred(key, val) {
       i += 1
     } else {
@@ -201,8 +213,8 @@ pub fn[T] DenseSlotMap::extract_if(
 ) -> Unit raise? {
   let mut i = 0
   while i < self.vals_arr.length() {
-    let key = self.keys_arr[i]
-    let val = self.vals_arr[i]
+    let key = self.keys_arr.unsafe_get(i)
+    let val = self.vals_arr.unsafe_get(i)
     if pred(key, val) {
       dst.push((key, val))
       ignore(self.remove(key))
@@ -219,8 +231,10 @@ pub fn[T] DenseSlotMap::drain_into(
   self : DenseSlotMap[T],
   dst : Array[(Key, T)],
 ) -> Unit {
-  for i in 0..<self.vals_arr.length() {
-    dst.push((self.keys_arr[i], self.vals_arr[i]))
+  let keys = self.keys_arr
+  let vals = self.vals_arr
+  for i in 0..<vals.length() {
+    dst.push((keys.unsafe_get(i), vals.unsafe_get(i)))
   }
   self.clear()
 }
@@ -232,8 +246,10 @@ pub fn[T] DenseSlotMap::append_to(
   self : DenseSlotMap[T],
   dst : Array[(Key, T)],
 ) -> Unit {
-  for i in 0..<self.vals_arr.length() {
-    dst.push((self.keys_arr[i], self.vals_arr[i]))
+  let keys = self.keys_arr
+  let vals = self.vals_arr
+  for i in 0..<vals.length() {
+    dst.push((keys.unsafe_get(i), vals.unsafe_get(i)))
   }
 }
 

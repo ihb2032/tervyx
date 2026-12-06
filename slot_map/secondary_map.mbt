@@ -87,7 +87,7 @@ pub fn[T] SecondaryMap::set(self : SecondaryMap[T], key : Key, value : T) -> T? 
   guard key.ver != 0U else { None }
   let idx = key.idx.reinterpret_as_int()
   self.ensure_slot(idx)
-  let cur_ver = self.vers[idx]
+  let cur_ver = self.vers.unsafe_get(idx)
   if cur_ver == key.ver {
     let prev = self.vals[idx]
     self.vals[idx] = value
@@ -96,7 +96,7 @@ pub fn[T] SecondaryMap::set(self : SecondaryMap[T], key : Key, value : T) -> T? 
     if cur_ver == 0U {
       self.len += 1
     }
-    self.vers[idx] = key.ver
+    self.vers.unsafe_set(idx, key.ver)
     self.vals[idx] = value
     None
   }
@@ -110,9 +110,11 @@ pub fn[T] SecondaryMap::update(
   key : Key,
   f : (T) -> T raise?,
 ) -> Bool raise? {
+  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
+    false
+  }
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { false }
-  guard self.vers[idx] == key.ver else { false }
+  guard self.vers.unsafe_get(idx) == key.ver else { false }
   self.vals[idx] = f(self.vals[idx])
   true
 }
@@ -120,18 +122,21 @@ pub fn[T] SecondaryMap::update(
 ///|
 /// Returns `true` if `key` is present with matching version (`O(1)`).
 pub fn[T] SecondaryMap::contains(self : SecondaryMap[T], key : Key) -> Bool {
-  let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { false }
-  self.vers[idx] == key.ver
+  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
+    false
+  }
+  self.vers.unsafe_get(key.idx.reinterpret_as_int()) == key.ver
 }
 
 ///|
 /// Returns the value stored for `key` in `O(1)` time, or `None` if absent or
 /// version-mismatched.
 pub fn[T] SecondaryMap::get(self : SecondaryMap[T], key : Key) -> T? {
+  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
+    None
+  }
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { None }
-  if self.vers[idx] == key.ver {
+  if self.vers.unsafe_get(idx) == key.ver {
     Some(self.vals[idx])
   } else {
     None
@@ -142,11 +147,13 @@ pub fn[T] SecondaryMap::get(self : SecondaryMap[T], key : Key) -> T? {
 /// Removes and returns the value stored for `key` in `O(1)` time, or `None` if
 /// absent or stale.
 pub fn[T] SecondaryMap::remove(self : SecondaryMap[T], key : Key) -> T? {
+  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
+    None
+  }
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { None }
-  guard self.vers[idx] == key.ver else { None }
+  guard self.vers.unsafe_get(idx) == key.ver else { None }
   let prev = self.vals[idx]
-  self.vers[idx] = 0U
+  self.vers.unsafe_set(idx, 0U)
   self.len -= 1
   Some(prev)
 }
@@ -154,8 +161,9 @@ pub fn[T] SecondaryMap::remove(self : SecondaryMap[T], key : Key) -> T? {
 ///|
 /// Removes all entries from this secondary map.
 pub fn[T] SecondaryMap::clear(self : SecondaryMap[T]) -> Unit {
-  for i in 0..<self.vers.length() {
-    self.vers[i] = 0U
+  let vers = self.vers
+  for i in 0..<vers.length() {
+    vers.unsafe_set(i, 0U)
   }
   self.vals = UninitializedArray::make(self.vals.length())
   self.len = 0
@@ -167,12 +175,13 @@ pub fn[T] SecondaryMap::retain(
   self : SecondaryMap[T],
   pred : (Key, T) -> Bool raise?,
 ) -> Unit raise? {
-  for i in 0..<self.vers.length() {
-    let ver = self.vers[i]
+  let vers = self.vers
+  for i in 0..<vers.length() {
+    let ver = vers.unsafe_get(i)
     if ver != 0U {
       let key = Key::{ idx: i.reinterpret_as_uint(), ver, }
       if !pred(key, self.vals[i]) {
-        self.vers[i] = 0U
+        vers.unsafe_set(i, 0U)
         self.len -= 1
       }
     }
@@ -187,14 +196,15 @@ pub fn[T] SecondaryMap::extract_if(
   pred : (Key, T) -> Bool raise?,
   dst : Array[(Key, T)],
 ) -> Unit raise? {
-  for i in 0..<self.vers.length() {
-    let ver = self.vers[i]
+  let vers = self.vers
+  for i in 0..<vers.length() {
+    let ver = vers.unsafe_get(i)
     if ver != 0U {
       let key = Key::{ idx: i.reinterpret_as_uint(), ver, }
       let v = self.vals[i]
       if pred(key, v) {
         dst.push((key, v))
-        self.vers[i] = 0U
+        vers.unsafe_set(i, 0U)
         self.len -= 1
       }
     }
@@ -208,11 +218,13 @@ pub fn[T] SecondaryMap::drain_into(
   self : SecondaryMap[T],
   dst : Array[(Key, T)],
 ) -> Unit {
-  for i in 0..<self.vers.length() {
-    let ver = self.vers[i]
+  let vers = self.vers
+  let vals = self.vals
+  for i in 0..<vers.length() {
+    let ver = vers.unsafe_get(i)
     if ver != 0U {
-      dst.push((Key::{ idx: i.reinterpret_as_uint(), ver, }, self.vals[i]))
-      self.vers[i] = 0U
+      dst.push((Key::{ idx: i.reinterpret_as_uint(), ver, }, vals[i]))
+      vers.unsafe_set(i, 0U)
     }
   }
   self.vals = UninitializedArray::make(self.vals.length())
@@ -226,8 +238,13 @@ pub fn[T] SecondaryMap::append_to(
   self : SecondaryMap[T],
   dst : Array[(Key, T)],
 ) -> Unit {
-  for k, v in self.iter2() {
-    dst.push((k, v))
+  let vers = self.vers
+  let vals = self.vals
+  for i in 0..<vers.length() {
+    let ver = vers.unsafe_get(i)
+    if ver != 0U {
+      dst.push((Key::{ idx: i.reinterpret_as_uint(), ver, }, vals[i]))
+    }
   }
 }
 
@@ -236,28 +253,63 @@ pub fn[T] SecondaryMap::append_to(
 ///|
 /// Iterates over all stored keys in slot order.
 pub fn[T] SecondaryMap::keys(self : SecondaryMap[T]) -> Iter[Key] {
-  self.iter().map(pair => pair.0)
+  let vers = self.vers
+  let len = vers.length()
+  let mut idx = 0
+  Iter(
+    fn() {
+      while idx < len {
+        let cur = idx
+        idx += 1
+        let ver = vers.unsafe_get(cur)
+        if ver != 0U {
+          return Some(Key::{ idx: cur.reinterpret_as_uint(), ver, })
+        }
+      }
+      None
+    },
+    size_hint=self.len,
+  )
 }
 
 ///|
 /// Iterates over all stored values in slot order.
 pub fn[T] SecondaryMap::values(self : SecondaryMap[T]) -> Iter[T] {
-  self.iter().map(pair => pair.1)
+  let vers = self.vers
+  let vals = self.vals
+  let len = vers.length()
+  let mut idx = 0
+  Iter(
+    fn() {
+      while idx < len {
+        let cur = idx
+        idx += 1
+        if vers.unsafe_get(cur) != 0U {
+          return Some(vals[cur])
+        }
+      }
+      None
+    },
+    size_hint=self.len,
+  )
 }
 
 ///|
 /// Iterates over all stored `(Key, T)` pairs in slot order.
 pub fn[T] SecondaryMap::iter(self : SecondaryMap[T]) -> Iter[(Key, T)] {
+  let vers = self.vers
+  let vals = self.vals
+  let len = vers.length()
   let mut idx = 0
   Iter(
     fn() {
-      while idx < self.vers.length() {
+      while idx < len {
         let cur = idx
         idx += 1
-        let ver = self.vers[cur]
+        let ver = vers.unsafe_get(cur)
         if ver != 0U {
           return Some(
-            (Key::{ idx: cur.reinterpret_as_uint(), ver, }, self.vals[cur]),
+            (Key::{ idx: cur.reinterpret_as_uint(), ver, }, vals[cur]),
           )
         }
       }

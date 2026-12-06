@@ -59,6 +59,9 @@ test "SmallVec4 ownership boundary, inline/spill transitions, traits, and iterat
 
   // Insert causing inline -> heap spill at len == 4.
   let sv4 = @small_vec.SmallVec4([1, 2, 3, 4])
+  for i in 0..<4 {
+    assert_eq(sv4.get(i), Some(i + 1))
+  }
   assert_true(sv4.insert(2, 99))
   assert_false(sv4.is_inline())
   assert_eq(sv4.to_array(), [1, 2, 99, 3, 4])
@@ -159,6 +162,9 @@ test "SmallVec8 ownership boundary and differential test (4000 steps)" {
   let sv8 = @small_vec.SmallVec8(src)
   src[0] = -1
   assert_true(sv8.is_inline())
+  for i in 0..<8 {
+    assert_eq(sv8.get(i), Some(i + 1))
+  }
   assert_eq(sv8.to_array(), [1, 2, 3, 4, 5, 6, 7, 8])
   assert_true(sv8.insert(3, 99))
   assert_false(sv8.is_inline())

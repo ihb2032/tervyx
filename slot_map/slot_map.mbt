@@ -90,21 +90,21 @@ fn[T] SlotMap::ensure_vals_cap(self : SlotMap[T], needed : Int32) -> Unit {
 }
 
 ///|
-fn[T] SlotMap::alloc_slot(self : SlotMap[T]) -> (Int32, UInt32) {
+fn[T] SlotMap::alloc_slot(self : SlotMap[T]) -> Key {
   if self.free_head >= 0 {
     let idx = self.free_head
-    self.free_head = self.next_free[idx]
-    self.next_free[idx] = -1
+    self.free_head = self.next_free.unsafe_get(idx)
+    self.next_free.unsafe_set(idx, -1)
     // Free slots hold an even version; incrementing yields an odd, non-zero live version.
-    let ver = self.vers[idx] + 1U
-    self.vers[idx] = ver
-    (idx, ver)
+    let ver = self.vers.unsafe_get(idx) + 1U
+    self.vers.unsafe_set(idx, ver)
+    Key::{ idx: idx.reinterpret_as_uint(), ver, }
   } else {
     let idx = self.vers.length()
     self.ensure_vals_cap(idx + 1)
     self.vers.push(1U)
     self.next_free.push(-1)
-    (idx, 1U)
+    Key::{ idx: idx.reinterpret_as_uint(), ver: 1U, }
   }
 }
 
@@ -113,10 +113,10 @@ fn[T] SlotMap::alloc_slot(self : SlotMap[T]) -> (Int32, UInt32) {
 ///|
 /// Inserts `value` in amortized `O(1)` time and returns its generational `Key`.
 pub fn[T] SlotMap::insert(self : SlotMap[T], value : T) -> Key {
-  let (idx, ver) = self.alloc_slot()
-  self.vals[idx] = value
+  let key = self.alloc_slot()
+  self.vals[key.idx.reinterpret_as_int()] = value
   self.len += 1
-  Key::{ idx: idx.reinterpret_as_uint(), ver, }
+  key
 }
 
 ///|
@@ -126,10 +126,9 @@ pub fn[T] SlotMap::insert_with_key(
   self : SlotMap[T],
   f : (Key) -> T raise?,
 ) -> Key raise? {
-  let (idx, ver) = self.alloc_slot()
-  let key = Key::{ idx: idx.reinterpret_as_uint(), ver, }
+  let key = self.alloc_slot()
   let val = f(key)
-  self.vals[idx] = val
+  self.vals[key.idx.reinterpret_as_int()] = val
   self.len += 1
   key
 }
@@ -137,18 +136,21 @@ pub fn[T] SlotMap::insert_with_key(
 ///|
 /// Returns `true` if `key` currently refers to a live entry (`O(1)`).
 pub fn[T] SlotMap::contains(self : SlotMap[T], key : Key) -> Bool {
-  let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { false }
-  self.vers[idx] == key.ver
+  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
+    false
+  }
+  self.vers.unsafe_get(key.idx.reinterpret_as_int()) == key.ver
 }
 
 ///|
 /// Returns the value associated with `key` in `O(1)` time, or `None` if absent
 /// or stale.
 pub fn[T] SlotMap::get(self : SlotMap[T], key : Key) -> T? {
+  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
+    None
+  }
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { None }
-  if self.vers[idx] == key.ver {
+  if self.vers.unsafe_get(idx) == key.ver {
     Some(self.vals[idx])
   } else {
     None
@@ -159,9 +161,11 @@ pub fn[T] SlotMap::get(self : SlotMap[T], key : Key) -> T? {
 /// Replaces the value for a live `key` in `O(1)` time. Returns `false` if
 /// absent or stale.
 pub fn[T] SlotMap::set(self : SlotMap[T], key : Key, value : T) -> Bool {
+  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
+    false
+  }
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { false }
-  if self.vers[idx] == key.ver {
+  if self.vers.unsafe_get(idx) == key.ver {
     self.vals[idx] = value
     true
   } else {
@@ -177,9 +181,11 @@ pub fn[T] SlotMap::update(
   key : Key,
   f : (T) -> T raise?,
 ) -> Bool raise? {
+  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
+    false
+  }
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { false }
-  guard self.vers[idx] == key.ver else { false }
+  guard self.vers.unsafe_get(idx) == key.ver else { false }
   self.vals[idx] = f(self.vals[idx])
   true
 }
@@ -188,13 +194,16 @@ pub fn[T] SlotMap::update(
 /// Removes and returns the value associated with `key` in `O(1)` time,
 /// invalidating `key` permanently. Returns `None` if absent or stale.
 pub fn[T] SlotMap::remove(self : SlotMap[T], key : Key) -> T? {
+  guard key.ver != 0U && key.idx < self.vers.length().reinterpret_as_uint() else {
+    None
+  }
   let idx = key.idx.reinterpret_as_int()
-  guard key.ver != 0U && idx >= 0 && idx < self.vers.length() else { None }
-  guard self.vers[idx] == key.ver else { None }
+  let ver = self.vers.unsafe_get(idx)
+  guard ver == key.ver else { None }
   let removed = self.vals[idx]
   // Advance to even (free) version so old keys can never match again.
-  self.vers[idx] = self.vers[idx] + 1U
-  self.next_free[idx] = self.free_head
+  self.vers.unsafe_set(idx, ver + 1U)
+  self.next_free.unsafe_set(idx, self.free_head)
   self.free_head = idx
   self.len -= 1
   Some(removed)
@@ -204,11 +213,13 @@ pub fn[T] SlotMap::remove(self : SlotMap[T], key : Key) -> T? {
 /// Removes all live entries in `O(slot_count)` time while advancing their
 /// versions so existing keys remain permanently invalidated.
 pub fn[T] SlotMap::clear(self : SlotMap[T]) -> Unit {
-  for i in 0..<self.vers.length() {
-    let ver = self.vers[i]
+  let vers = self.vers
+  let next_free = self.next_free
+  for i in 0..<vers.length() {
+    let ver = vers.unsafe_get(i)
     if (ver & 1U) == 1U {
-      self.vers[i] = ver + 1U
-      self.next_free[i] = self.free_head
+      vers.unsafe_set(i, ver + 1U)
+      next_free.unsafe_set(i, self.free_head)
       self.free_head = i
     }
   }
@@ -222,13 +233,15 @@ pub fn[T] SlotMap::retain(
   self : SlotMap[T],
   pred : (Key, T) -> Bool raise?,
 ) -> Unit raise? {
-  for i in 0..<self.vers.length() {
-    let ver = self.vers[i]
+  let vers = self.vers
+  let next_free = self.next_free
+  for i in 0..<vers.length() {
+    let ver = vers.unsafe_get(i)
     if (ver & 1U) == 1U {
       let key = Key::{ idx: i.reinterpret_as_uint(), ver, }
       if !pred(key, self.vals[i]) {
-        self.vers[i] = ver + 1U
-        self.next_free[i] = self.free_head
+        vers.unsafe_set(i, ver + 1U)
+        next_free.unsafe_set(i, self.free_head)
         self.free_head = i
         self.len -= 1
       }
@@ -245,15 +258,17 @@ pub fn[T] SlotMap::extract_if(
   pred : (Key, T) -> Bool raise?,
   dst : Array[(Key, T)],
 ) -> Unit raise? {
-  for i in 0..<self.vers.length() {
-    let ver = self.vers[i]
+  let vers = self.vers
+  let next_free = self.next_free
+  for i in 0..<vers.length() {
+    let ver = vers.unsafe_get(i)
     if (ver & 1U) == 1U {
       let key = Key::{ idx: i.reinterpret_as_uint(), ver, }
       let v = self.vals[i]
       if pred(key, v) {
         dst.push((key, v))
-        self.vers[i] = ver + 1U
-        self.next_free[i] = self.free_head
+        vers.unsafe_set(i, ver + 1U)
+        next_free.unsafe_set(i, self.free_head)
         self.free_head = i
         self.len -= 1
       }
@@ -265,12 +280,15 @@ pub fn[T] SlotMap::extract_if(
 /// Removes all live entries, invalidating their keys, and appends every
 /// `(key, value)` pair into `dst` (Go-style caller-buffer reuse).
 pub fn[T] SlotMap::drain_into(self : SlotMap[T], dst : Array[(Key, T)]) -> Unit {
-  for i in 0..<self.vers.length() {
-    let ver = self.vers[i]
+  let vers = self.vers
+  let next_free = self.next_free
+  let vals = self.vals
+  for i in 0..<vers.length() {
+    let ver = vers.unsafe_get(i)
     if (ver & 1U) == 1U {
-      dst.push((Key::{ idx: i.reinterpret_as_uint(), ver, }, self.vals[i]))
-      self.vers[i] = ver + 1U
-      self.next_free[i] = self.free_head
+      dst.push((Key::{ idx: i.reinterpret_as_uint(), ver, }, vals[i]))
+      vers.unsafe_set(i, ver + 1U)
+      next_free.unsafe_set(i, self.free_head)
       self.free_head = i
     }
   }
@@ -282,8 +300,13 @@ pub fn[T] SlotMap::drain_into(self : SlotMap[T], dst : Array[(Key, T)]) -> Unit 
 /// Appends all live `(key, value)` pairs into `dst` without allocating an
 /// intermediate array (Go-style caller-buffer reuse).
 pub fn[T] SlotMap::append_to(self : SlotMap[T], dst : Array[(Key, T)]) -> Unit {
-  for k, v in self.iter2() {
-    dst.push((k, v))
+  let vers = self.vers
+  let vals = self.vals
+  for i in 0..<vers.length() {
+    let ver = vers.unsafe_get(i)
+    if (ver & 1U) == 1U {
+      dst.push((Key::{ idx: i.reinterpret_as_uint(), ver, }, vals[i]))
+    }
   }
 }
 
@@ -292,14 +315,17 @@ pub fn[T] SlotMap::append_to(self : SlotMap[T], dst : Array[(Key, T)]) -> Unit {
 ///|
 /// Iterates over all live values in slot order.
 pub fn[T] SlotMap::values(self : SlotMap[T]) -> Iter[T] {
+  let vers = self.vers
+  let vals = self.vals
+  let len = vers.length()
   let mut idx = 0
   Iter(
     fn() {
-      while idx < self.vers.length() {
+      while idx < len {
         let cur = idx
         idx += 1
-        if (self.vers[cur] & 1U) == 1U {
-          return Some(self.vals[cur])
+        if (vers.unsafe_get(cur) & 1U) == 1U {
+          return Some(vals[cur])
         }
       }
       None
@@ -311,13 +337,15 @@ pub fn[T] SlotMap::values(self : SlotMap[T]) -> Iter[T] {
 ///|
 /// Iterates over all live keys in slot order.
 pub fn[T] SlotMap::keys(self : SlotMap[T]) -> Iter[Key] {
+  let vers = self.vers
+  let len = vers.length()
   let mut idx = 0
   Iter(
     fn() {
-      while idx < self.vers.length() {
+      while idx < len {
         let cur = idx
         idx += 1
-        let ver = self.vers[cur]
+        let ver = vers.unsafe_get(cur)
         if (ver & 1U) == 1U {
           return Some(Key::{ idx: cur.reinterpret_as_uint(), ver, })
         }
@@ -331,16 +359,19 @@ pub fn[T] SlotMap::keys(self : SlotMap[T]) -> Iter[Key] {
 ///|
 /// Iterates over all live `(Key, T)` pairs in slot order.
 pub fn[T] SlotMap::iter(self : SlotMap[T]) -> Iter[(Key, T)] {
+  let vers = self.vers
+  let vals = self.vals
+  let len = vers.length()
   let mut idx = 0
   Iter(
     fn() {
-      while idx < self.vers.length() {
+      while idx < len {
         let cur = idx
         idx += 1
-        let ver = self.vers[cur]
+        let ver = vers.unsafe_get(cur)
         if (ver & 1U) == 1U {
           return Some(
-            (Key::{ idx: cur.reinterpret_as_uint(), ver, }, self.vals[cur]),
+            (Key::{ idx: cur.reinterpret_as_uint(), ver, }, vals[cur]),
           )
         }
       }

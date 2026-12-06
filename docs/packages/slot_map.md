@@ -26,7 +26,7 @@ each lookup, while raw array indices suffer silent ABA aliasing on reuse.
   - `DenseSlotMap[T]` stores `vers : Array[UInt32]`, `pos_or_next : Array[Int32]`, `keys_arr : Array[Key]`, and `vals_arr : Array[T]`.
   - `SecondaryMap[T]` stores `vers : Array[UInt32]` and `vals : UninitializedArray[T]`.
   - On `clear()` and `drain_into()`, `SlotMap` and `SecondaryMap` replace `vals` with a fresh `UninitializedArray::make(...)` so cleared objects become immediately GC-eligible.
-- **Odd/even generation encoding**: Live slots hold odd non-zero versions (`1U, 3U, 5U, ...`), free slots hold even versions, and `Key::null()` uses `ver == 0U`. Deleting a slot increments `ver` to an even value; reusing increments it to a strictly greater odd value, rejecting stale handles in one `UInt32` comparison.
+- **Odd/even generation encoding & single-comparison bounds checks**: Live slots hold odd non-zero versions (`1U, 3U, 5U, ...`), free slots hold even versions, and `Key::null()` uses `ver == 0U`. `SlotMap::alloc_slot` returns `#valtype Key` directly (zero `(Int32, UInt32)` tuple allocation on insert), and `get`/`set`/`contains`/`update`/`remove` across `SlotMap`, `DenseSlotMap`, and `SecondaryMap` combine `idx >= 0 && idx < len` into one unsigned check `key.idx < vers.length().reinterpret_as_uint()` before unchecked indexing. Iterators (`values`, `keys`, `iter`) hoist backing references and use dedicated loops so `SecondaryMap::keys` / `SecondaryMap::values` avoid `(Key, T)` tuple allocation.
 - **`SlotMap` vs `DenseSlotMap`**:
   - Prefer `SlotMap` for lowest point-lookup latency (`get`/`set`/`update`) when fragmentation is modest.
   - Prefer `DenseSlotMap` when iteration over heavily fragmented tables dominates.
@@ -45,13 +45,13 @@ MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/slot_map --target 
 
 | Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_slot_map_lookup_1000` | `2.71 µs` | `2.01 µs` | `2.74 µs` | `786.64 ns` |
-| `bench_core_map_int_lookup_1000` | `5.50 µs` | `4.51 µs` | `4.19 µs` | `2.39 µs` |
-| `bench_dense_slot_map_iter_fragmented_1000` | `1.95 µs` | `1.82 µs` | `1.44 µs` | `812.65 ns` |
-| `bench_slot_map_iter_fragmented_1000` | `4.29 µs` | `2.23 µs` | `2.68 µs` | `1.61 µs` |
-| `bench_core_map_iter_fragmented_1000` | `14.45 µs` | `2.57 µs` | `2.54 µs` | `3.99 µs` |
+| `bench_slot_map_lookup_1000` | `2.17 µs` | `1.56 µs` | `2.69 µs` | `812.74 ns` |
+| `bench_core_map_int_lookup_1000` | `5.40 µs` | `3.52 µs` | `4.39 µs` | `2.35 µs` |
+| `bench_dense_slot_map_iter_fragmented_1000` | `1.91 µs` | `1.75 µs` | `1.44 µs` | `812.03 ns` |
+| `bench_slot_map_iter_fragmented_1000` | `3.12 µs` | `1.98 µs` | `2.76 µs` | `1.16 µs` |
+| `bench_core_map_iter_fragmented_1000` | `13.73 µs` | `2.46 µs` | `2.83 µs` | `4.05 µs` |
 
 ### Takeaways & Guidance
 
-- **1000 random lookups**: `SlotMap` outperforms `core/Map[Int32, V]` across the 4 backends — **`native` 3.04×**, **`wasm-gc` 2.24×**, **`wasm` 2.03×**, **`js` 1.53×**.
-- **Fragmented iteration (90% deleted)**: `DenseSlotMap` is fastest across the 4 backends — **`wasm` 7.41×**, **`native` 4.91×**, **`js` 1.76×**, **`wasm-gc` 1.41×** vs `core/Map`.
+- **1000 random lookups**: `SlotMap` outperforms `core/Map[Int32, V]` across the 4 backends — **`native` 2.89×**, **`wasm` 2.49×**, **`wasm-gc` 2.26×**, **`js` 1.63×**.
+- **Fragmented iteration (50% deleted)**: `DenseSlotMap` is fastest across the 4 backends — **`wasm` 7.19×**, **`native` 4.99×**, **`js` 1.97×**, **`wasm-gc` 1.41×** vs `core/Map`; `SlotMap` hoisted-bounds iteration also beats `core/Map` on `wasm` (**4.40×**), `native` (**3.49×**), and `wasm-gc` (**1.24×**).
