@@ -72,8 +72,8 @@ handbook for complete cross-backend tables):
 - **`hash` (4096 B)**: Direct-offset XXH64 reaches `255.85 ns` on `wasm` (~`16.0 GB/s`, **5.28×** vs `core` 32-bit `Hasher`), `312.57 ns` on `native` (~`13.1 GB/s`, **4.19×**), `1.40 µs` on `wasm-gc` (**1.18×**), and `4.41 µs` on `js` (**4.34×** faster via zero-`BigInt` 32-bit `(lo, hi)` XXH64).
 - **`flat_map`**: Single-probe unboxed `IntMap` beats `core/hashmap` across the 4 targets on both `1000`-key insert (`wasm` **2.94×**, `native` **1.47×**, `wasm-gc` **1.22×**, `js` **1.06×**) and hit (`native` `1.99 µs`, `js` `2.73 µs`, `wasm-gc` `3.15 µs`, `wasm` `5.22 µs`); `SortedFlatMap` (`n = 128`) beats `core/sorted_map` on `wasm` (**1.73×**) and `native` (**1.27×**).
 - **`btree`**: `BTreeMap` sequential `1000`-key build beats `core/sorted_map` across the 4 targets (**2.11×–8.49×**), borrowed tail-recursive lookup reaches `17.78 µs` on `wasm` (**3.29×** vs `core/sorted_map`) and `9.62 µs` on `wasm-gc`, and flat-cursor iteration beats `core/sorted_map` on `native` (**1.39×**), `wasm` (**1.09×**), and `wasm-gc` (**1.05×**).
-- **`slot_map`**: Flat SoA `SlotMap::get` beats `core/Map` across the 4 targets (**1.63×–2.89×**), and `DenseSlotMap` fragmented iteration leads by **1.41×–7.19×**.
-- **`small_vec`**: Both `SmallVec4` and `SmallVec8` beat `Array` across the 4 targets; `SmallBitSet` inline operations beat `core/Map` by **17.8×** on `native` and **12.0×** on `wasm`.
+- **`slot_map`**: Flat `FixedArray` SoA `SlotMap::get` beats `core/Map` across the 4 targets (**1.52×–3.46×**, down to `732.22 ns` on `native`), and `DenseSlotMap` fragmented iteration leads by **1.40×–7.18×**.
+- **`small_vec`**: Both `SmallVec4` and `SmallVec8` beat `Array` across the 4 targets; `SmallBitSet` inline operations beat `core/Map` by **24.7×** on `js` (`18.63 ns` via zero-`BigInt` 32-bit split), **23.5×** on `native` (`18.14 ns`), **11.2×** on `wasm`, and **7.92×** on `wasm-gc`.
 
 ## Formal Verification & Quality Gates
 

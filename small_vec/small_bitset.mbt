@@ -21,42 +21,6 @@ pub struct SmallBitSet {
 }
 
 ///|
-fn clamp_nonneg(
-  capacity : Int32,
-) -> Int32 where {
-  proof_ensure: res => res >= 0 && (capacity >= 0 → res == capacity),
-} {
-  if capacity < 0 {
-    0
-  } else {
-    capacity
-  }
-}
-
-///|
-fn bitset_words_for(
-  capacity : Int32,
-) -> Int32 where {
-  proof_ensure: words => bitset_words_ok(capacity, words),
-} {
-  if capacity <= 64 {
-    0
-  } else {
-    (capacity + 63) / 64
-  }
-}
-
-///|
-fn bitset_addr(
-  bit : Int32,
-) -> (Int32, Int32) where {
-  proof_require: bit >= 0,
-  proof_ensure: res => bitset_addr_ok(bit, res),
-} {
-  (bit / 64, bit % 64)
-}
-
-///|
 /// Creates an empty `SmallBitSet` pre-sized for at least `capacity` bits.
 ///
 /// Stays in zero-allocation inline mode when `capacity <= 64`.
@@ -133,13 +97,13 @@ fn SmallBitSet::word_at(self : SmallBitSet, w : Int32) -> UInt64 {
 /// Returns `true` if the bit was not previously set, or `false` if already
 /// present or `bit < 0`.
 pub fn SmallBitSet::insert(self : SmallBitSet, bit : Int32) -> Bool {
-  guard bit >= 0 else { false }
-  if bit < 64 && self.heap is None {
+  if bit.reinterpret_as_uint() < 64U && self.heap is None {
     let prev = self.inline_bits
     let next = prev | (1UL << bit)
     self.inline_bits = next
     next != prev
   } else {
+    guard bit >= 0 else { false }
     let word = bit >> 6
     let arr = self.ensure_word(word)
     let prev = arr.unsafe_get(word)
@@ -391,7 +355,9 @@ pub fn SmallBitSet::append_to(self : SmallBitSet, dst : Array[Int32]) -> Unit {
 ///|
 /// Collects all set bit indices in ascending order into an `Array[Int32]`.
 pub fn SmallBitSet::to_array(self : SmallBitSet) -> Array[Int32] {
-  self.iter().collect()
+  let out : Array[Int32] = Array(capacity=self.length())
+  self.append_to(out)
+  out
 }
 
 // ── Trait Implementations ─────────────────────────────────────────────
