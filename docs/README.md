@@ -1,64 +1,76 @@
-# Tervyx 设计与基准手册
+# Tervyx Design & Benchmark Handbook
 
-`ihb2032/tervyx` 是面向 [MoonBit](https://www.moonbitlang.com/) 1.0 的零第三方依赖高性能核心扩展库。库内 6 个公开子包彼此独立导入，覆盖 `wasm`、`wasm-gc`、`js`、`native` 四个编译目标，并在各子包内部就近提供 Why3/Z3 形式化验证（`moon prove`）作为 CI 门禁。
+`ihb2032/tervyx` is a zero-third-party-dependency, high-performance core
+extension library for [MoonBit](https://www.moonbitlang.com/) 1.0. Its 6 public
+sub-packages can be imported independently, target `wasm`, `wasm-gc`, `js`, and
+`native`, and include colocated Why3/Z3 formal verification (`moon prove`) as a
+CI gate.
 
-## 跨语言设计吸收图谱
+## Cross-Language Design Atlas
 
-每个子包在立项时都横向对比了主流系统语言与函数式语言生态的经典实现，吸收其最契合 MoonBit 内存模型与多后端特性的核心机制：
+Each sub-package synthesizes proven ideas from systems and functional language
+ecosystems, adapted to MoonBit's memory model and 4 compilation targets:
 
-| 来源生态 | 吸收的设计长处 | 落地模块与代表 API |
+| Source Ecosystem | Adopted Strengths | Packages & Representative APIs |
 | :--- | :--- | :--- |
-| **C++** (Abseil / Folly / LLVM / Boost / C++23) | SwissTable 16 字节控制元数据 + `7/8` 负载、高扇出 B-Tree、双平行数组 `std::flat_map`、内联小向量 `SmallVector`、固定上限 `static_vector` | [`flat_map`](packages/flat_map.md)、[`btree`](packages/btree.md)、[`small_vec`](packages/small_vec.md) |
-| **Rust** (`memchr` / `slotmap` / `std`) | SIMD 首尾字节过滤扫描、64-bit `#valtype` 代数句柄（防 ABA）与稠密/辅助映射、`extract_if` 条件摘除 | [`memscan`](packages/memscan.md)、[`slot_map`](packages/slot_map.md)、全容器 `extract_if` |
-| **.NET** (`System.Buffers.SearchValues`) | 预编译 256 字节 / 4-bit Nibble-LUT SIMD 字节集合匹配 | [`memscan`](packages/memscan.md) (`@memscan.SearchValues`) |
-| **OCaml** (Jane Street `Core`) | 单次查找原子态转换 `change(k, (V?) -> V?)` 与 `update(k, (V?) -> V)` | [`flat_map`](packages/flat_map.md)、[`btree`](packages/btree.md)、[`slot_map`](packages/slot_map.md) |
-| **Go** (`Append`-into-dst) | 调用方缓冲区复用的零中间分配写入接口 `append_to` / `drain_into` / `range_into` / `find_all_byte_into` | 全容器与 [`memscan`](packages/memscan.md) |
-| **Java** (Agrona / `fastutil`) | 原始键类型特化，消除泛型 `Option` 装箱与 `Hash`/`Eq` 虚派发 | [`flat_map`](packages/flat_map.md) (`@flat_map.IntMap`) |
-| **MoonBit + Why3/Z3** | 块式结构、`#valtype`、`V128` 分层、各子包就近 `moon prove` 定理证明 | `memscan` / `small_vec` / `slot_map` / `flat_map` / `btree` |
+| **C++** (Abseil / Folly / LLVM / Boost / C++23) | SwissTable 16-byte control metadata + `7/8` load factor, high-fanout B-Tree, dual contiguous arrays (`std::flat_map`), inline `SmallVector`, fixed-cap `static_vector` | [`flat_map`](packages/flat_map.md), [`btree`](packages/btree.md), [`small_vec`](packages/small_vec.md) |
+| **Rust** (`memchr` / `slotmap` / `std`) | SIMD first+last byte substring filtering, 64-bit `#valtype` generational handles (ABA protection) with dense & secondary arenas, `extract_if` conditional removal | [`memscan`](packages/memscan.md), [`slot_map`](packages/slot_map.md), `extract_if` across containers |
+| **.NET** (`System.Buffers.SearchValues`) | Precompiled 256-byte lookup table & 4-bit nibble-LUT SIMD byte-set matching | [`memscan`](packages/memscan.md) (`@memscan.SearchValues`) |
+| **OCaml** (Jane Street `Core`) | Single-lookup atomic state transitions `change(k, (V?) -> V?)` and `update(k, (V?) -> V)` | [`flat_map`](packages/flat_map.md), [`btree`](packages/btree.md), [`slot_map`](packages/slot_map.md) |
+| **Go** (`Append`-into-dst) | Caller-buffer reuse without intermediate allocations (`append_to`, `drain_into`, `range_into`, `find_all_byte_into`) | Containers & [`memscan`](packages/memscan.md) |
+| **Java** (Agrona / `fastutil` / `Arrays`) | Primitive-specialized unboxed `IntMap` avoiding `Option` boxing & trait dispatch; unboxed `Int32` binary-search encoding (`>= 0` hit, `-(slot + 1)` miss) | [`flat_map`](packages/flat_map.md) (`@flat_map.IntMap`), [`btree`](packages/btree.md) |
+| **MoonBit 1.0 + Why3/Z3** | `UninitializedArray[T]` zero-`Option` backing storage, `#valtype`, `V128` SIMD layering, colocated `moon prove` contracts | `memscan`, `small_vec`, `slot_map`, `flat_map`, `btree` |
 
-## 文档索引
+## Documentation Index
 
-- **统一 API 命名与语义规范**：[api_conventions.md](api_conventions.md) — 唯一权威的容器与扫描器动词词表、trait 约束与所有权边界说明。
-- **在线 HTML API 参考**：<https://ihb2032.github.io/tervyx/>（由 `moon doc` 从源码 docstring 自动生成并随 `main` 自动部署）。
+- **Unified API Conventions**: [api_conventions.md](api_conventions.md) — single authoritative vocabulary for container & scanner verbs, trait implementations, and ownership boundaries.
+- **Generated HTML API Reference**: <https://ihb2032.github.io/tervyx/> (built by `moon doc` from source docstrings and deployed automatically on pushes to `main`).
 
-## 子包设计与基准报告
+## Package Handbooks
 
-每个子包拥有单一权威文档，合并记录选型取舍、MoonBit 多后端布局、形式化验证不变量以及同机四后端 `--release` 基准数据：
+Each public package has a single authoritative handbook combining cross-language
+design tradeoffs, MoonBit multi-backend data layout, colocated Why3/Z3 formal
+verification, and same-machine 4-backend `--release` benchmarks:
 
-| 子包 | 核心类型 / 能力 | 形式化验证（`moon prove`） | 设计与基准报告 |
+| Package | Core Types & Capabilities | Formal Verification (`moon prove`) | Handbook |
 | :--- | :--- | :--- | :--- |
-| `ihb2032/tervyx/hash` | `RapidHasher`、64-bit XXH64 (`hash_bytes`/`hash_string`/`mix64`) | 确定性跨后端位宽对齐与雪崩测试 | [packages/hash.md](packages/hash.md) |
-| `ihb2032/tervyx/memscan` | `V128` 字节扫描、`find_bytes`、`is_valid_ascii`、`SearchValues` | `memscan/memscan.mbt` 中 `bytes_match_inner` 直接契约证明 | [packages/memscan.md](packages/memscan.md) |
-| `ihb2032/tervyx/small_vec` | `SmallVec4`、`SmallVec8`、`StaticVec`、`SmallBitSet` | `small_vec/small_bitset.mbt` 中位址/字长与容量截断直接证明 | [packages/small_vec.md](packages/small_vec.md) |
-| `ihb2032/tervyx/slot_map` | `#valtype Key`、`SlotMap`、`DenseSlotMap`、`SecondaryMap` | `slot_map/key.mbt` (`Key::null`/`is_null`/`version`) 与容量截断直接证明 | [packages/slot_map.md](packages/slot_map.md) |
-| `ihb2032/tervyx/flat_map` | `FlatHashMap`、`FlatHashSet`、`IntMap`、`SortedFlatMap` | `flat_map/internal/flat_map_proof` 中 `7/8` 负载与扩容终止证明 | [packages/flat_map.md](packages/flat_map.md) |
-| `ihb2032/tervyx/btree` | `BTreeMap`、`BTreeSet`（最小度 8，每节点 7..15 键） | `btree/internal/btree_proof` 中节点分裂 INV2 平衡证明 | [packages/btree.md](packages/btree.md) |
+| `ihb2032/tervyx/hash` | `RapidHasher`, 64-bit XXH64 (`hash_bytes`, `hash_string`, `mix64`) | Cross-backend bit-exact vectors & avalanche tests | [packages/hash.md](packages/hash.md) |
+| `ihb2032/tervyx/memscan` | `V128` byte scanning, `find_bytes`, `is_valid_ascii`, `SearchValues` | Direct contract on `bytes_match_inner` in `memscan/memscan.mbt` | [packages/memscan.md](packages/memscan.md) |
+| `ihb2032/tervyx/small_vec` | `SmallVec4`, `SmallVec8`, `StaticVec`, `SmallBitSet` | Direct contracts on `bitset_words_for`, `bitset_addr`, `clamp_nonneg` in `small_vec/small_bitset.mbt` | [packages/small_vec.md](packages/small_vec.md) |
+| `ihb2032/tervyx/slot_map` | `#valtype Key`, `SlotMap`, `DenseSlotMap`, `SecondaryMap` | Direct contracts on `Key::null`/`is_null`/`version` (`slot_map/key.mbt`) & `clamp_nonneg` | [packages/slot_map.md](packages/slot_map.md) |
+| `ihb2032/tervyx/flat_map` | `FlatHashMap`, `FlatHashSet`, `IntMap`, `SortedFlatMap` | `flat_map/internal/flat_map_proof`: `7/8` load & doubling-growth termination | [packages/flat_map.md](packages/flat_map.md) |
+| `ihb2032/tervyx/btree` | `BTreeMap`, `BTreeSet` (min degree 8, 7..15 keys/node) | `btree/internal/btree_proof`: INV2 overfull-node split balance | [packages/btree.md](packages/btree.md) |
 
-> **关于 `moonc-prove 1.0.0-rc1` 边界的说明**：本库严格只在**实际被生产代码调用的函数本身**上编写 `where { proof_require / proof_ensure }` 契约，不写平行影子副本。当前工具链存在三项已知边界：① 不支持在带契约函数中操作含 `mut` 字段的 `struct`（`[4207]`）；② 内置 Why3 前置库尚未建模可变 `Array[T]`，且包内存在持有 `Array`/`mut` 结构体的不可变 `struct` 时会产生 WhyML 前向声明顺序错误（故 `flat_map` 与 `btree` 暂放于各自包内私有子包 `internal/*_proof`）；③ `V128` SIMD 尚无 Why3 理论模型。后续工具链放开限制后，契约将直接上移至各容器方法本身。
+> **Scope note on `moonc-prove 1.0.0-rc1`**: Contracts (`where { proof_require / proof_ensure }`) are written directly on live production functions rather than parallel shadow copies. Three current toolchain boundaries shape what can be contracted directly today:
+> 1. Structs with `mut` fields are not yet supported inside contracted functions (`[4207]`).
+> 2. Mutable `Array[T]` is not yet modeled in `moonbit_builtin_prelude.mlw`, and immutable structs referencing `Array` or `mut`-field structs (`FlatHashSet`, `SortedFlatMap`, `Node`, `BTreeSet`) trigger an out-of-order WhyML type-declaration issue — so `flat_map` and `btree` isolate their verified production helpers in package-private sub-packages (`flat_map/internal/flat_map_proof` and `btree/internal/btree_proof`).
+> 3. `V128` SIMD intrinsics do not yet have a Why3 theory.
 
-## 四后端关键实测亮点
+## 4-Backend Benchmark Highlights (WSL2 Local)
 
-以下摘要均取自同一台 GitHub Actions `ubuntu-latest` (x86_64) 机器上的 `moon bench --target all --release`（MoonBit `1.0.0-rc1+3c0520448`，完整数据与基线对比见各子包报告）：
+Measured sequentially in `--release` mode on an **AMD Ryzen 7 7840HS** (16 CPUs,
+`Linux 6.18.58.1-microsoft-standard-WSL2`, MoonBit `v1.0.0-rc1+3c0520448`, full
+tables in each package handbook):
 
-- **`memscan`（4096 B）**：`find_byte` 在 `native` 为 `258.73 ns`（相对标量 `1.30 µs` 加速 **5.0×**），`wasm` 为 `254.12 ns`（加速 **9.4×**）；`SearchValues::find_any` 在 `native` 为 `262.62 ns`（相对标量 `2.60 µs` 加速 **9.9×**）。
-- **`hash`**：`hash_bytes(4096 B)` 在 `native` 为 `456.58 ns`（相对 `core` 32-bit `Hasher` 的 `1.90 µs` 加速 **4.2×**，约 `9.0 GB/s`）；`hash_string(64)` 在 `native` 加速 **2.6×**。
-- **`small_vec`**：`SmallBitSet` 内联位操作在 `native` 为 `30.01 ns`（相对 `core/Map` 集合模拟的 `613.63 ns` 加速 **20.4×**），在 `wasm` 加速 **13.2×**。
-- **`slot_map`**：`SlotMap::get(1000)` 在四个后端均快于 `core/Map`（**1.56×–2.50×**）；`DenseSlotMap` 碎片化遍历在四个后端均快于 `core/Map`（**1.56×–7.45×**）。
-- **`flat_map`**：`IntMap` 在 `native` 的 1000 次插入为 `10.48 µs`（快于 `core/hashmap` `1.41×`），命中查询为 `3.77 µs`（快于 `FlatHashMap` `1.61×`）；`FlatHashMap` 在 `wasm` 的 1000 次插入为 `18.96 µs`（快于 `core/hashmap` `2.30×`）。
-- **`btree`**：`BTreeMap` 1000 键顺序插入在四个后端均快于 `core/sorted_map`（**1.40×–2.26×**）。
+- **`memscan` (4096 B)**: `find_byte` runs in `165.94 ns` on `native` (**5.6×** vs scalar `921.46 ns`, ~`24.7 GB/s`) and `177.45 ns` on `wasm` (**9.9×**); `is_valid_ascii` runs in `154.29 ns` on `native` (**6.0×**, ~`26.5 GB/s`).
+- **`hash`**: `hash_bytes(4096 B)` runs in `381.18 ns` on `native` (**3.4×** vs `core` 32-bit `Hasher` at `1.31 µs`, ~`10.7 GB/s`) and `659.94 ns` on `wasm` (**2.0×**); `hash_string(64)` is **1.7×–2.4×** faster on `wasm`, `wasm-gc`, and `native`.
+- **`small_vec`**: `SmallBitSet` inline operations run in `16.94 ns` on `native` (**24.9×** vs `core/Map` integer set at `422.62 ns`) and `92.34 ns` on `wasm` (**11.2×**); `SmallVec4` beats `Array` across `wasm`, `wasm-gc`, `js`, and `native`.
+- **`slot_map`**: Flat SoA `SlotMap::get(1000)` beats `core/Map` across `wasm`, `wasm-gc`, `js`, and `native` (**1.53×–3.04×**, down to `786.64 ns` on `native`); `DenseSlotMap` fragmented iteration beats `core/Map` across the 4 targets (**1.41×–7.41×**).
+- **`flat_map`**: Unboxed `IntMap` beats `core/hashmap` on `js` hit (`3.04 µs` vs `4.31 µs`, **1.42×**) and miss (`2.69 µs` vs `2.95 µs`, **1.10×**), on `wasm` insert (`13.20 µs` vs `29.54 µs`, **2.24×**) and miss (`6.61 µs` vs `11.64 µs`, **1.76×**), and on `native` insert (`6.93 µs` vs `9.86 µs`, **1.42×**).
+- **`btree`**: `BTreeMap` sequential insert (1000 keys) beats `core/sorted_map` across `wasm`, `wasm-gc`, `js`, and `native` (**1.53×–4.41×**); `wasm` lookup (`26.59 µs`) is **2.55×** faster than `core/sorted_map` (`67.70 µs`).
 
-## 复现基准与验证命令
+## Reproducing Verification & Benchmarks
 
 ```sh
-# 四后端单元测试
+# Cross-backend unit tests
 moon test --target all
 
-# Why3/Z3 形式化验证（需安装 Z3 4.12.6，Linux / WSL2）
+# Why3/Z3 formal verification (requires Z3 4.12.6 on Linux / WSL2)
 moon prove
 
-# 100% 行覆盖率分析
+# Line coverage verification
 moon test --enable-coverage && moon coverage analyze
 
-# 四后端 release 基准测试
+# 4-backend release benchmarks
 moon bench --target all --release
 ```
