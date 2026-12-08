@@ -1,24 +1,44 @@
 # `ihb2032/tervyx/cache`
 
-Bounded high-hit-rate caching primitives, starting with `TinyLfuSketch` — a
-cache-line-blocked 4-bit Count-Min frequency sketch with periodic halving aging
-modeled after Java Caffeine's `FrequencySketch` (W-TinyLFU).
+Bounded high-hit-rate caching primitives and frequency sketches:
+
+- **`LruCache[K, V]`** + **`#valtype CacheStats`**: fixed-capacity
+  Least-Recently-Used cache backed by flat Structure-of-Arrays (`UninitializedArray`
+  keys/values + `FixedArray` intrusive `prev`/`next` links) and a fixed
+  `<= 50%`-load open-addressing index with tombstone-free backward-shift
+  deletion, zero per-entry heap allocations after construction, zero-`BigInt`
+  split-`Int32` stats counters on `js`, OCaml `change` / `update`, and Go-style
+  `append_to` / `drain_into`.
+- **`TinyLfuSketch`**: cache-line-blocked 4-bit Count-Min frequency sketch with
+  periodic SWAR halving aging modeled after Java Caffeine's `FrequencySketch`
+  (W-TinyLFU), with a bit-exact zero-`BigInt` `js` backend.
 
 See [docs/packages/cache.md](../docs/packages/cache.md) for memory layout,
 Why3/Z3 formal verification, and 4-backend benchmarks.
 
-## How It Works
-
-- **Cache-line-blocked 4-row layout**: `TinyLfuSketch` packs 4 independent
-  hash rows into a single 32-byte (4 × 64-bit word) cache block per key
-  (`wasm`, `wasm-gc`, `native`), or 8 contiguous zero-`BigInt` 32-bit words on
-  `js` with identical bit-exact estimates across targets.
-- **4-bit saturating counters & periodic halving**: each counter saturates at
-  `15`. When `add_count()` reaches `sample_size()` (`10 * capacity()`),
-  `reset_halve()` halves counters in place via 4× unrolled SWAR bit masking so
-  historical spikes decay naturally as access patterns shift.
-
 ## Usage
+
+### Fixed-Capacity LRU Cache (`LruCache`)
+
+```mbt check
+///|
+test {
+  let lru : @cache.LruCache[String, Int32] = LruCache(2)
+  assert_eq(lru.set("a", 1), None)
+  assert_eq(lru.set("b", 2), None)
+  // Promoting "a" makes "b" the eviction victim.
+  assert_eq(lru.get("a"), Some(1))
+  assert_eq(lru.set_evicting("c", 3), Some(("b", 2)))
+  assert_eq(lru.peek("b"), None)
+  assert_eq(lru.to_array(), [("c", 3), ("a", 1)])
+
+  // Single-lookup OCaml-style `update` & `CacheStats`.
+  lru.update("a", cur => cur.unwrap_or(0) + 10)
+  assert_eq(lru.peek("a"), Some(11))
+  assert_eq(lru.stats().hits(), 1L)
+  assert_eq(lru.stats().evictions(), 1L)
+}
+```
 
 ### Frequency Admission & Aging (`TinyLfuSketch`)
 

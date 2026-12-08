@@ -57,3 +57,45 @@ predicate min4_ok(
 predicate halved_size_ok(cur_size : Int32, res : Int32) {
   0 <= res && res <= cur_size / 2
 }
+
+///|
+predicate cache_cap_clamped(capacity : Int32, res : Int32) {
+  if capacity <= 0 {
+    res == 0
+  } else {
+    if capacity > 134217728 {
+      res == 134217728
+    } else {
+      res == capacity
+    }
+  }
+}
+
+///|
+fn cache_index_measure(cur : Int32, target : Int32) -> Int32 {
+  if cur >= target {
+    0
+  } else {
+    target - cur
+  }
+}
+
+///|
+predicate cache_index_cap_ok(max_cap : Int32, res : Int32) {
+  if max_cap <= 0 {
+    res == 0
+  } else {
+    res >= 16 && res >= max_cap * 2 && res <= 536870912
+  }
+}
+
+///|
+predicate probe_dist_ok(slot : Int32, home : Int32, cap : Int32, dist : Int32) {
+  0 <= dist &&
+  dist < cap &&
+  (if slot >= home {
+    dist == slot - home
+  } else {
+    dist == slot - home + cap
+  })
+}

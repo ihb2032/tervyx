@@ -10,6 +10,49 @@ import {
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub struct CacheStats {
+  // private fields
+}
+pub fn CacheStats::evictions(Self) -> Int64
+pub fn CacheStats::hit_rate(Self) -> Double
+pub fn CacheStats::hits(Self) -> Int64
+pub fn CacheStats::misses(Self) -> Int64
+pub impl Default for CacheStats
+
+pub struct LruCache[K, V] {
+  // private fields
+}
+pub fn[K, V] LruCache::LruCache(Int32) -> Self[K, V]
+pub fn[K, V] LruCache::append_to(Self[K, V], Array[(K, V)]) -> Unit
+pub fn[K, V] LruCache::capacity(Self[K, V]) -> Int32
+pub fn[K : Eq + Hash, V] LruCache::change(Self[K, V], K, (V?) -> V? raise?) -> Unit raise?
+pub fn[K, V] LruCache::clear(Self[K, V]) -> Unit
+pub fn[K : Eq + Hash, V] LruCache::contains(Self[K, V], K) -> Bool
+pub fn[K, V] LruCache::drain_into(Self[K, V], Array[(K, V)]) -> Unit
+pub fn[K : Eq + Hash, V] LruCache::get(Self[K, V], K) -> V?
+pub fn[K : Eq + Hash, V] LruCache::get_or_init(Self[K, V], K, () -> V raise?) -> V raise?
+pub fn[K, V] LruCache::is_empty(Self[K, V]) -> Bool
+pub fn[K, V] LruCache::is_full(Self[K, V]) -> Bool
+pub fn[K, V] LruCache::iter(Self[K, V]) -> Iter[(K, V)]
+pub fn[K, V] LruCache::iter2(Self[K, V]) -> Iter2[K, V]
+pub fn[K, V] LruCache::keys(Self[K, V]) -> Iter[K]
+pub fn[K, V] LruCache::length(Self[K, V]) -> Int32
+pub fn[K : Eq + Hash, V] LruCache::peek(Self[K, V], K) -> V?
+pub fn[K, V] LruCache::peek_lru(Self[K, V]) -> (K, V)?
+pub fn[K, V] LruCache::peek_mru(Self[K, V]) -> (K, V)?
+pub fn[K, V] LruCache::pop_lru(Self[K, V]) -> (K, V)?
+pub fn[K : Eq + Hash, V] LruCache::remove(Self[K, V], K) -> V?
+pub fn[K, V] LruCache::reset_stats(Self[K, V]) -> Unit
+pub fn[K : Eq + Hash, V] LruCache::set(Self[K, V], K, V) -> V?
+pub fn[K : Eq + Hash, V] LruCache::set_evicting(Self[K, V], K, V) -> (K, V)?
+pub fn[K, V] LruCache::stats(Self[K, V]) -> CacheStats
+pub fn[K, V] LruCache::to_array(Self[K, V]) -> Array[(K, V)]
+pub fn[K : Eq + Hash, V] LruCache::update(Self[K, V], K, (V?) -> V raise?) -> Unit raise?
+pub fn[K, V] LruCache::values(Self[K, V]) -> Iter[V]
+pub impl[K : Eq, V : Eq] Eq for LruCache[K, V]
+pub impl[K : @debug.Debug, V : @debug.Debug] @debug.Debug for LruCache[K, V]
+
 pub struct TinyLfuSketch {
   // private fields
 }
