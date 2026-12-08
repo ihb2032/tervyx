@@ -1,0 +1,59 @@
+///|
+predicate sketch_cap_clamped(capacity : Int32, res : Int32) {
+  if capacity <= 8 {
+    res == 8
+  } else {
+    if capacity > 67108864 {
+      res == 67108864
+    } else {
+      res == capacity
+    }
+  }
+}
+
+///|
+fn sketch_grow_measure(cur : Int32, target : Int32) -> Int32 {
+  if cur >= target {
+    0
+  } else {
+    target - cur
+  }
+}
+
+///|
+predicate sketch_words_ok(capacity : Int32, words : Int32) {
+  if capacity <= 8 {
+    words == 8
+  } else {
+    if capacity > 67108864 {
+      words == 67108864
+    } else {
+      words >= capacity && words <= 67108864
+    }
+  }
+}
+
+///|
+predicate sketch_sample_ok(words : Int32, sample : Int32) {
+  sample == words * 10 && sample >= 80 && sample <= 671088640
+}
+
+///|
+predicate min4_ok(
+  a : Int32,
+  b : Int32,
+  c : Int32,
+  d : Int32,
+  res : Int32,
+) {
+  res <= a &&
+  res <= b &&
+  res <= c &&
+  res <= d &&
+  (res == a || res == b || res == c || res == d)
+}
+
+///|
+predicate halved_size_ok(cur_size : Int32, res : Int32) {
+  0 <= res && res <= cur_size / 2
+}
