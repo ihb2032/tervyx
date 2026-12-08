@@ -1,5 +1,5 @@
-// Formally verified capacity, power-of-two sizing, and contiguous-segment
-// arithmetic shared across all backends.
+// Formally verified capacity, power-of-two sizing, contiguous-segment, and
+// slice-range arithmetic shared across all backends.
 
 ///|
 /// Maximum supported logical capacity (`2^29`), chosen so `phys_cap <= 2^29`
@@ -81,6 +81,58 @@ fn ring_first_len(
       len
     } else {
       tail_space
+    }
+  }
+}
+
+///|
+/// Clamps a caller-supplied `(offset, requested)` slice against a buffer of
+/// length `buf_len`, guaranteeing `0 <= res` and `offset + res <= buf_len`.
+#inline
+fn clamp_range_len(
+  buf_len : Int32,
+  offset : Int32,
+  requested : Int32,
+) -> Int32 where {
+  proof_require: buf_len >= 0,
+  proof_ensure: res => range_len_ok(buf_len, offset, requested, res),
+} {
+  if offset < 0 || offset >= buf_len || requested <= 0 {
+    0
+  } else {
+    let avail = buf_len - offset
+    if requested <= avail {
+      requested
+    } else {
+      avail
+    }
+  }
+}
+
+///|
+/// Computes the total number of bytes discarded when appending `src_len` bytes
+/// with sliding-window overwrite into a ring of logical capacity `max_cap`
+/// currently holding `cur_len` bytes.
+#inline
+fn ring_overwrite_drop(
+  cur_len : Int32,
+  max_cap : Int32,
+  src_len : Int32,
+) -> Int32 where {
+  proof_require: max_cap >= 0,
+  proof_require: cur_len >= 0,
+  proof_require: cur_len <= max_cap,
+  proof_require: src_len >= 0,
+  proof_ensure: dropped => overwrite_drop_ok(cur_len, max_cap, src_len, dropped),
+} {
+  if src_len >= max_cap {
+    cur_len + (src_len - max_cap)
+  } else {
+    let avail = max_cap - cur_len
+    if src_len <= avail {
+      0
+    } else {
+      src_len - avail
     }
   }
 }

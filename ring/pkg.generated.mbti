@@ -2,6 +2,7 @@
 package "ihb2032/tervyx/ring"
 
 import {
+  "ihb2032/tervyx/memscan",
   "moonbitlang/core/debug",
 }
 
@@ -10,6 +11,41 @@ import {
 // Errors
 
 // Types and methods
+pub struct ByteRing {
+  // private fields
+}
+pub fn ByteRing::ByteRing(Int32) -> Self
+pub fn ByteRing::append_to(Self, Array[Byte]) -> Unit
+pub fn ByteRing::capacity(Self) -> Int32
+pub fn ByteRing::clear(Self) -> Unit
+pub fn ByteRing::count_byte(Self, Byte) -> Int32
+pub fn ByteRing::drain_into(Self, Array[Byte]) -> Unit
+pub fn ByteRing::find_any(Self, @memscan.SearchValues) -> Int32?
+pub fn ByteRing::find_byte(Self, Byte) -> Int32?
+pub fn ByteRing::find_byte2(Self, Byte, Byte) -> Int32?
+pub fn ByteRing::from_bytes(BytesView, capacity? : Int32) -> Self
+pub fn ByteRing::is_empty(Self) -> Bool
+pub fn ByteRing::is_full(Self) -> Bool
+pub fn ByteRing::is_valid_ascii(Self) -> Bool
+pub fn ByteRing::iter(Self) -> Iter[Byte]
+pub fn ByteRing::length(Self) -> Int32
+pub fn ByteRing::peek_byte(Self, Int32) -> Byte?
+pub fn ByteRing::peek_into(Self, FixedArray[Byte], offset? : Int32, len? : Int32) -> Int32
+pub fn ByteRing::read_byte(Self) -> Byte?
+pub fn ByteRing::read_bytes(Self, Int32) -> Bytes
+pub fn ByteRing::read_into(Self, FixedArray[Byte], offset? : Int32, len? : Int32) -> Int32
+pub fn ByteRing::read_until(Self, Byte) -> Bytes?
+pub fn ByteRing::read_until_into(Self, Byte, Array[Byte]) -> Bool
+pub fn ByteRing::remaining_capacity(Self) -> Int32
+pub fn ByteRing::skip(Self, Int32) -> Int32
+pub fn ByteRing::to_bytes(Self) -> Bytes
+pub fn ByteRing::try_write_byte(Self, Byte) -> Bool
+pub fn ByteRing::write_bytes(Self, BytesView) -> Int32
+pub fn ByteRing::write_overwrite(Self, BytesView) -> Int32
+pub fn ByteRing::write_overwrite_byte(Self, Byte) -> Byte?
+pub impl Eq for ByteRing
+pub impl @debug.Debug for ByteRing
+
 pub struct RingBuf[T] {
   // private fields
 }

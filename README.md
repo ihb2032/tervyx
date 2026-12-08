@@ -42,7 +42,7 @@ import {
 | `ihb2032/tervyx/slot_map` | `#valtype Key`, flat SoA generational `SlotMap`, `DenseSlotMap`, `SecondaryMap` | [docs/packages/slot_map.md](docs/packages/slot_map.md) |
 | `ihb2032/tervyx/flat_map` | Single-probe SwissTable `FlatHashMap` / `FlatHashSet`, unboxed `IntMap`, contiguous `SortedFlatMap` | [docs/packages/flat_map.md](docs/packages/flat_map.md) |
 | `ihb2032/tervyx/btree` | High-fanout cache-friendly `BTreeMap` & `BTreeSet` (single-traversal `change`, flat-cursor `iter`/`range`, `range_into`) | [docs/packages/btree.md](docs/packages/btree.md) |
-| `ihb2032/tervyx/ring` | Fixed-capacity monotonic `head`/`tail` `RingBuf` (back-pressure `try_push_*`, sliding-window `push_overwrite`, zero-copy `as_views`) | [docs/packages/ring.md](docs/packages/ring.md) |
+| `ihb2032/tervyx/ring` | Fixed-capacity monotonic `head`/`tail` `RingBuf` & streaming `ByteRing` (two-segment blits, cross-wrap `@memscan` `read_until` framing) | [docs/packages/ring.md](docs/packages/ring.md) |
 
 ## Quick Examples
 
@@ -75,7 +75,7 @@ handbook for complete cross-backend tables):
 - **`btree`**: `BTreeMap` sequential `1000`-key build beats `core/sorted_map` across the 4 targets (**2.11×–8.49×**), borrowed tail-recursive lookup reaches `17.78 µs` on `wasm` (**3.29×** vs `core/sorted_map`) and `9.62 µs` on `wasm-gc`, and flat-cursor iteration beats `core/sorted_map` on `native` (**1.39×**), `wasm` (**1.09×**), and `wasm-gc` (**1.05×**).
 - **`slot_map`**: Flat `FixedArray` SoA `SlotMap::get` beats `core/Map` across the 4 targets (**1.52×–3.46×**, down to `732.22 ns` on `native`), and `DenseSlotMap` fragmented iteration leads by **1.40×–7.18×**.
 - **`small_vec`**: Both `SmallVec4` and `SmallVec8` beat `Array` across the 4 targets; `SmallBitSet` inline operations beat `core/Map` by **24.7×** on `js` (`18.63 ns` via zero-`BigInt` 32-bit split), **23.5×** on `native` (`18.14 ns`), **11.2×** on `wasm`, and **7.92×** on `wasm-gc`.
-- **`ring`**: Monotonic `head`/`tail` `RingBuf` beats `core/deque` across the 4 targets on sliding-window `push_overwrite` (**1.12×–1.79×**, `1.00 µs` on `native`), bounded `try_push_back` + `pop_front` (**1.14×–5.33×**, `1.00 µs` on `native`), contiguous `each` (**1.18×–9.46×**), and bulk `append_to` (**1.70×–12.43×**, down to `27.99 ns` on `native`).
+- **`ring`**: Monotonic `head`/`tail` `RingBuf` beats `core/deque` across the 4 targets on sliding-window `push_overwrite` (**1.12×–1.79×**, `1.00 µs` on `native`), bounded `try_push_back` + `pop_front` (**1.14×–5.33×**, `1.00 µs` on `native`), contiguous `each` (**1.18×–9.46×**), and bulk `append_to` (**1.70×–12.43×**, `27.99 ns` on `native`); `ByteRing` beats `core/buffer` on 4 KiB streaming I/O (**1.36×–3.32×**) and scans 4 KiB across wrap boundaries in `106.07 ns` on `native` (**17.0×**) and `149.63 ns` on `wasm` (**34.9×**).
 
 ## Formal Verification & Quality Gates
 
@@ -83,11 +83,11 @@ Core algorithmic invariants that fit `moonc-prove 1.0.0-rc1` (generic
 `K : Compare` binary search in `BTreeMap` nodes and `SortedFlatMap`, SwissTable
 `7/8` probe termination and doubling growth, `SmallBitSet` word/bit addressing,
 `SlotMap` `Key::null`/`is_null`/`version` contracts, B-Tree INV2 split balance,
-`RingBuf` power-of-two sizing & contiguous-segment bounds,
+`RingBuf` & `ByteRing` power-of-two sizing, segment & slice bounds,
 and `memscan` inner byte-range verification) are machine-checked by Why3 + Z3
 `4.12.6` directly inside the owning packages (`memscan`, `small_vec`,
 `slot_map`, `flat_map`, `btree`, and `ring`, each with `proof_enabled = true` and a
-colocated `proof.mbtp`) via `moon prove` on Linux CI (21 proved goals).
+colocated `proof.mbtp`) via `moon prove` on Linux CI (23 proved goals).
 
 Enable the local pre-commit hook:
 

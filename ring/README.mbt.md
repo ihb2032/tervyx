@@ -1,32 +1,31 @@
 # `ihb2032/tervyx/ring`
 
-Fixed-capacity, non-reallocating circular buffer (`RingBuf`) combining Linux
-`kfifo` / LMAX Disruptor monotonic `head`/`tail` indices, power-of-two bitmask
-indexing, bounded back-pressure, sliding-window eviction, zero-copy dual-slice
-views, and caller-buffer bulk export.
+Fixed-capacity, non-reallocating circular buffers (`RingBuf` and `ByteRing`)
+combining Linux `kfifo` / LMAX Disruptor monotonic `head`/`tail` indices,
+power-of-two bitmask indexing, bounded back-pressure, sliding-window eviction,
+native two-segment bulk blits, and zero-copy cross-wrap `@memscan` scanning.
 
 See [docs/packages/ring.md](../docs/packages/ring.md) for memory layout,
 Why3/Z3 formal verification, and 4-backend benchmarks.
 
 ## How It Works
 
-- **Monotonic `head`/`tail` + bitmask indexing**: stores `head` and `tail` as
-  monotonic 32-bit counters over a power-of-two `UninitializedArray[T]` backing
-  buffer (`mask = phys_cap - 1`). Logical length is `tail - head` in
-  two's-complement arithmetic, so `try_push_back` updates `tail` and
-  `pop_front` updates `head` with a single field write and branchless
-  `idx & mask` addressing.
-- **Exact logical bound**: when `capacity` is not a power of two (such as `3`
-  or `100`), the backing array rounds up to the next power of two for bitmask
-  indexing while `capacity()` and eviction enforce the exact requested bound.
-- **Contiguous segment operations**: `as_views`, `append_to`, `drain_into`, and
-  `each` split the circular range via the formally proved `ring_first_len`
-  helper into at most two contiguous physical slices, delegating bulk copies to
-  native `Array::append` blits.
+- **`RingBuf[T]`**: stores monotonic 32-bit `head` and `tail` counters over a
+  power-of-two `UninitializedArray[T]` (`mask = phys_cap - 1`). Logical length
+  is `tail - head` in two's-complement arithmetic, so `try_push_back` updates
+  `tail` and `pop_front` updates `head` with a single field write and
+  branchless `idx & mask` addressing, while enforcing exact logical `capacity()`
+  bounds even for non-power-of-two capacities.
+- **`ByteRing`**: pairs the same monotonic `(head, tail)` layout over
+  `FixedArray[Byte]` with two-segment native bulk blits (`write_bytes`,
+  `write_overwrite`, `read_into`, `peek_into`, `read_bytes`, `append_to`,
+  `drain_into`) and zero-copy cross-wrap `@memscan` scanning (`find_byte`,
+  `find_byte2`, `find_any`, `count_byte`, `is_valid_ascii`, `read_until`,
+  `read_until_into`).
 
 ## Usage
 
-### Bounded Back-Pressure Queue
+### Bounded Back-Pressure Queue (`RingBuf`)
 
 ```mbt check
 ///|
@@ -44,22 +43,7 @@ test {
 }
 ```
 
-### Sliding-Window Eviction
-
-```mbt check
-///|
-test {
-  let win : @ring.RingBuf[Int32] = RingBuf(3)
-  assert_eq(win.push_overwrite(1), None)
-  assert_eq(win.push_overwrite(2), None)
-  assert_eq(win.push_overwrite(3), None)
-  assert_eq(win.push_overwrite(4), Some(1))
-  assert_eq(win.push_overwrite(5), Some(2))
-  debug_inspect(win, content="<RingBuf: [3, 4, 5]>")
-}
-```
-
-### Zero-Copy Views & Bulk Caller-Buffer Reuse
+### Sliding-Window Eviction & Zero-Copy Views (`RingBuf`)
 
 ```mbt check
 ///|
@@ -76,5 +60,28 @@ test {
   rb.drain_into(out)
   assert_eq(out, [3, 4, 5, 6])
   assert_true(rb.is_empty())
+}
+```
+
+### Streaming Framing & Cross-Wrap Scanning (`ByteRing`)
+
+```mbt check
+///|
+test {
+  let br = @ring.ByteRing(16)
+  // Advance head so the framed payload wraps around the physical boundary.
+  assert_eq(br.write_bytes(b"0123456789ab"), 12)
+  assert_eq(br.skip(12), 12)
+
+  assert_eq(br.write_bytes(b"ping\npong\n"), 10)
+  assert_eq(br.find_byte(b'\n'), Some(4))
+  assert_eq(br.count_byte(b'\n'), 2)
+  assert_true(br.is_valid_ascii())
+
+  assert_eq(br.read_until(b'\n'), Some(b"ping\n"))
+  let dst : Array[Byte] = []
+  assert_true(br.read_until_into(b'\n', dst))
+  assert_eq(Bytes::from_array(dst), b"pong\n")
+  assert_true(br.is_empty())
 }
 ```

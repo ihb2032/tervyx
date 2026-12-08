@@ -1,9 +1,11 @@
 import {
+  "ihb2032/tervyx/memscan",
   "moonbitlang/core/debug",
 }
 
 import {
   "moonbitlang/core/bench",
+  "moonbitlang/core/buffer",
   "moonbitlang/core/deque",
 } for "test"
 

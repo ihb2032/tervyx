@@ -18,6 +18,41 @@ test "ring_common verified arithmetic helpers" {
   assert_eq(ring_first_len(2, 0, 4), 0)
   assert_eq(ring_first_len(1, 2, 4), 2)
   assert_eq(ring_first_len(3, 3, 4), 1)
+
+  assert_eq(clamp_range_len(8, -1, 4), 0)
+  assert_eq(clamp_range_len(8, 8, 4), 0)
+  assert_eq(clamp_range_len(8, 2, 0), 0)
+  assert_eq(clamp_range_len(8, 2, 3), 3)
+  assert_eq(clamp_range_len(8, 6, 5), 2)
+
+  assert_eq(ring_overwrite_drop(2, 5, 2), 0)
+  assert_eq(ring_overwrite_drop(3, 5, 4), 2)
+  assert_eq(ring_overwrite_drop(3, 5, 5), 3)
+  assert_eq(ring_overwrite_drop(3, 5, 8), 6)
+  assert_eq(ring_overwrite_drop(0, 0, 4), 4)
+}
+
+///|
+test "byte_ring int32 wrap-around across INT32_MAX boundary" {
+  let br = ByteRing(5)
+  assert_eq(br.buf.length(), 8)
+  assert_eq(br.mask, 7)
+  br.head = 0x7FFF_FFFE
+  br.tail = 0x7FFF_FFFE
+
+  assert_eq(br.write_bytes(b"ab\ncd"), 5)
+  assert_true(br.is_full())
+  assert_eq(br.length(), 5)
+  assert_eq(br.to_bytes(), b"ab\ncd")
+  assert_eq(br.find_byte(b'\n'), Some(2))
+  assert_eq(br.read_until(b'\n'), Some(b"ab\n"))
+  assert_eq(br.to_bytes(), b"cd")
+  assert_eq(br.write_overwrite(b"1234"), 1)
+  assert_eq(br.to_bytes(), b"d1234")
+  let out = FixedArray::make(5, b'\x00')
+  assert_eq(br.read_into(out), 5)
+  assert_eq(Bytes::from_array(out), b"d1234")
+  assert_true(br.is_empty())
 }
 
 ///|

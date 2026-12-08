@@ -12,7 +12,7 @@ synonymous duplicates while preserving clear cross-language ergonomics.
 | Canonical constructor | `Type::Type(...)` | Follows MoonBit 1.0 canonical constructors: `@flat_map.FlatHashMap(entries, capacity~)`, `@btree.BTreeMap(entries)`, `@small_vec.SmallVec4(xs)`, `@small_vec.SmallBitSet(capacity~)`, `@slot_map.SlotMap(capacity~)`, `@memscan.SearchValues(needles)`, `@hash.RapidHasher(seed~)` |
 | View alias | `#alias(from_array)` | Retained on constructors accepting `ArrayView[...]` for zero-copy slice inputs |
 | Iterator builder | `from_iter(Iter[...]) -> Self` | Provided by unbounded collections: `FlatHashMap`, `FlatHashSet`, `IntMap`, `SortedFlatMap`, `BTreeMap`, `BTreeSet`, `SmallVec4`, `SmallVec8` |
-| Default instance | `impl Default` | Implemented by stateful public types except `StaticVec` / `RingBuf` (require an explicit fixed capacity) and `SearchValues` (requires a byte-set pattern) |
+| Default instance | `impl Default` | Implemented by stateful public types except `StaticVec` / `RingBuf` / `ByteRing` (require an explicit fixed capacity) and `SearchValues` (requires a byte-set pattern) |
 | Structured debug | `impl @debug.Debug` | Supports `debug_inspect` snapshots without redundant `Show` formatters |
 | Equality | `impl Eq` | Implemented by value-semantic containers and handle types |
 
@@ -105,5 +105,6 @@ Applies to `@slot_map.SlotMap`, `@slot_map.DenseSlotMap`, and
 
 ## 6. Scanner & Hasher Conventions
 
+- **`ring` (`ByteRing`)**: Fixed-capacity circular byte buffer sharing `length` / `capacity` / `remaining_capacity` / `is_empty` / `is_full` / `clear` / `append_to` / `drain_into` / `iter`, plus streaming verbs `try_write_byte`, `write_overwrite_byte`, `write_bytes`, `write_overwrite`, `read_byte`, `peek_byte`, `peek_into`, `read_into`, `read_bytes`, `skip`, `to_bytes`, and cross-wrap `@memscan` framing (`find_byte`, `find_byte2`, `find_any`, `count_byte`, `is_valid_ascii`, `read_until`, `read_until_into`).
 - **`memscan`**: Search functions use the `find_` / `rfind_` prefix (`find_byte`, `rfind_byte`, `find_byte2`, `find_byte3`, `find_bytes`, `find_non_ascii`, `find_all_byte_into`); `SearchValues` exposes `contains`, `find_any`, and `find_any_except`.
 - **`hash`**: One-shot functions use the `hash_` prefix (`hash_bytes`, `hash_string`, `hash_int`, `hash_int64`, `hash_uint64`) with optional `seed~ : UInt64 = DEFAULT_SEED`; streaming `RapidHasher` exposes `write_byte`, `write_bytes`, `write_int`, `write_int64`, `write_uint64`, `write_string`, and `finish`.
