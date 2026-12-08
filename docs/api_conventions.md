@@ -11,7 +11,7 @@ synonymous duplicates while preserving clear cross-language ergonomics.
 | :--- | :--- | :--- |
 | Canonical constructor | `Type::Type(...)` | Follows MoonBit 1.0 canonical constructors: `@flat_map.FlatHashMap(entries, capacity~)`, `@btree.BTreeMap(entries)`, `@small_vec.SmallVec4(xs)`, `@small_vec.SmallBitSet(capacity~)`, `@slot_map.SlotMap(capacity~)`, `@memscan.SearchValues(needles)`, `@hash.RapidHasher(seed~)` |
 | View alias | `#alias(from_array)` | Retained on constructors accepting `ArrayView[...]` for zero-copy slice inputs |
-| Iterator builder | `from_iter(Iter[...]) -> Self` | Provided by unbounded collections: `FlatHashMap`, `FlatHashSet`, `IntMap`, `SortedFlatMap`, `IndexMap`, `IndexSet`, `BTreeMap`, `BTreeSet`, `SmallVec4`, `SmallVec8` |
+| Iterator builder | `from_iter(Iter[...]) -> Self` | Provided by unbounded collections: `FlatHashMap`, `FlatHashSet`, `IntMap`, `SortedFlatMap`, `IndexMap`, `IndexSet`, `DaryHeap`, `BTreeMap`, `BTreeSet`, `SmallVec4`, `SmallVec8` |
 | Default instance | `impl Default` | Implemented by stateful public types except `StaticVec` / `RingBuf` / `ByteRing` / `LruCache` / `S3FifoCache` (require an explicit fixed capacity) and `SearchValues` (requires a byte-set pattern) |
 | Structured debug | `impl @debug.Debug` | Supports `debug_inspect` snapshots without redundant `Show` formatters |
 | Equality | `impl Eq` | Implemented by value-semantic containers and handle types |
@@ -114,6 +114,7 @@ Applies to `@slot_map.SlotMap`, `@slot_map.DenseSlotMap`, and
 
 ## 6. Scanner & Hasher Conventions
 
+- **`heap` (`DaryHeap`)**: Flat 4-ary min-heap exposing `DaryHeap(values, capacity~)` (`#alias(from_array)`), `from_iter`, `length`, `is_empty`, `capacity`, `reserve`, `shrink_to_fit`, `clear`, `peek`, `push`, `pop`, `push_pop`, `replace_top`, `retain`, `extract_if`, `each`, `iter`, `to_array`, `to_sorted_array`, `append_to`, `drain_into`, and `drain_sorted_into`.
 - **`cache` (`S3FifoCache`, `LruCache`, `TinyLfuSketch`, `CacheStats`)**:
   - `S3FifoCache` & `LruCache`: fixed-capacity bounded caches sharing Map verbs (`length`, `capacity`, `is_empty`, `is_full`, `contains`, `get`, `set`, `get_or_init`, `change`, `update`, `remove`, `clear`, `append_to`, `drain_into`, `to_array`, `iter`, `iter2`, `keys`, `values`) plus cache-specific `peek`, `set_evicting`, `stats` -> `#valtype CacheStats` (`hits`, `misses`, `evictions`, `hit_rate`), and `reset_stats`. `S3FifoCache` additionally exposes `small_length`, `main_length`, and `ghost_length`; `LruCache` exposes `pop_lru`, `peek_lru`, and `peek_mru`.
   - `TinyLfuSketch`: fixed-memory 4-bit frequency sketch exposing `increment` / `increment_hash` / `increment_hash32`, `estimate` / `estimate_hash` / `estimate_hash32`, `reset_halve`, `clear`, `capacity`, `sample_size`, and `add_count`.

@@ -1,0 +1,29 @@
+///|
+predicate dary4_parent_ok(i : Int32, p : Int32) {
+  0 <= p && p < i && p == (i - 1) / 4
+}
+
+///|
+predicate dary4_first_child_ok(i : Int32, first : Int32) {
+  first == i * 4 + 1 &&
+  first > i &&
+  (first - 1) / 4 == i &&
+  (first + 1 - 1) / 4 == i &&
+  (first + 2 - 1) / 4 == i &&
+  (first + 3 - 1) / 4 == i
+}
+
+///|
+predicate dary4_child_end_ok(first : Int32, len : Int32, hi : Int32) {
+  first <= hi && hi <= len && hi - first <= 4
+}
+
+///|
+predicate heap_next_cap_ok(cur_cap : Int32, min_needed : Int32, res : Int32) {
+  res >= min_needed && res >= cur_cap && res >= 8 && res <= 268435456
+}
+
+///|
+predicate heap_last_parent_ok(len : Int32, p : Int32) {
+  0 <= p && p < len && p * 4 + 1 < len && (p + 1) * 4 + 1 >= len
+}
