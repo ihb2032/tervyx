@@ -12,7 +12,7 @@ synonymous duplicates while preserving clear cross-language ergonomics.
 | Canonical constructor | `Type::Type(...)` | Follows MoonBit 1.0 canonical constructors: `@flat_map.FlatHashMap(entries, capacity~)`, `@btree.BTreeMap(entries)`, `@small_vec.SmallVec4(xs)`, `@small_vec.SmallBitSet(capacity~)`, `@slot_map.SlotMap(capacity~)`, `@memscan.SearchValues(needles)`, `@hash.RapidHasher(seed~)` |
 | View alias | `#alias(from_array)` | Retained on constructors accepting `ArrayView[...]` for zero-copy slice inputs |
 | Iterator builder | `from_iter(Iter[...]) -> Self` | Provided by unbounded collections: `FlatHashMap`, `FlatHashSet`, `IntMap`, `SortedFlatMap`, `BTreeMap`, `BTreeSet`, `SmallVec4`, `SmallVec8` |
-| Default instance | `impl Default` | Implemented by stateful public types except `StaticVec` (requires an explicit fixed capacity) and `SearchValues` (requires a byte-set pattern) |
+| Default instance | `impl Default` | Implemented by stateful public types except `StaticVec` / `RingBuf` (require an explicit fixed capacity) and `SearchValues` (requires a byte-set pattern) |
 | Structured debug | `impl @debug.Debug` | Supports `debug_inspect` snapshots without redundant `Show` formatters |
 | Equality | `impl Eq` | Implemented by value-semantic containers and handle types |
 
@@ -78,14 +78,14 @@ Applies to `@flat_map.FlatHashSet`, `@btree.BTreeSet`, and `@small_vec.SmallBitS
 
 ## 4. Sequence Vocabulary
 
-Applies to `@small_vec.SmallVec4`, `@small_vec.SmallVec8`, and `@small_vec.StaticVec`.
+Applies to `@small_vec.SmallVec4`, `@small_vec.SmallVec8`, `@small_vec.StaticVec`, and `@ring.RingBuf`.
 
 | Category | Method | Unified Semantics |
 | :--- | :--- | :--- |
 | Size | `length()` / `is_empty()` | Element count and emptiness check |
-| Storage state | `is_inline()` (`SmallVec4`, `SmallVec8`, `SmallBitSet`); `capacity()` / `remaining_capacity()` / `is_full()` (`StaticVec`) | Positive storage predicate `is_inline()` replaces `is_spilled` |
+| Storage state | `is_inline()` (`SmallVec4`, `SmallVec8`, `SmallBitSet`); `capacity()` / `remaining_capacity()` / `is_full()` (`StaticVec`, `RingBuf`) | Positive storage predicate `is_inline()` replaces `is_spilled` |
 | Indexed access | `get(i) -> T?` / `set(i, v) -> Bool` | Bounds-checked without panicking |
-| Mutation | `push(v)` (`SmallVec4`/`SmallVec8`) or `try_push(v) -> Bool` (`StaticVec`), `pop() -> T?`, `swap_remove(i) -> T?`, `clear()` | `SmallVec4`/`SmallVec8` also support `insert`, `remove`, `truncate`, `shrink_to_inline` |
+| Mutation | `push(v)` (`SmallVec4`/`SmallVec8`), `try_push(v) -> Bool` (`StaticVec`), `try_push_back` / `try_push_front` / `push_overwrite` / `push_overwrite_front` (`RingBuf`), `pop` / `pop_front` / `pop_back`, `swap_remove(i) -> T?`, `clear()` | `SmallVec4`/`SmallVec8` also support `insert`, `remove`, `truncate`, `shrink_to_inline`; `RingBuf` also supports `front`, `back`, `as_views`, `extract_if` |
 | Batch & iteration | `retain(pred)` / `each(f)` / `iter()` / `to_array()` / `append_to(dst)` / `drain_into(dst)` | `drain_into` moves elements in order into `dst` and empties the sequence |
 
 ## 5. Generational Arena Vocabulary

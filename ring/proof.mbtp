@@ -1,0 +1,40 @@
+///|
+predicate ring_cap_clamped(capacity : Int32, res : Int32) {
+  0 <= res &&
+  res <= 536870912 &&
+  (0 <= capacity && capacity <= 536870912 → res == capacity) &&
+  (capacity <= 0 → res == 0) &&
+  (capacity > 536870912 → res == 536870912)
+}
+
+///|
+fn ring_grow_measure(cur : Int32, cap : Int32) -> Int32 {
+  if cur >= cap {
+    0
+  } else {
+    cap - cur
+  }
+}
+
+///|
+predicate ring_phys_cap_ok(cap : Int32, phys : Int32) {
+  if cap <= 0 {
+    phys == 0
+  } else {
+    phys >= cap && phys >= 1 && phys <= 1073741824
+  }
+}
+
+///|
+predicate ring_first_len_ok(
+  head : Int32,
+  len : Int32,
+  phys_cap : Int32,
+  first : Int32,
+) {
+  0 <= first &&
+  first <= len &&
+  head + first <= phys_cap &&
+  len - first <= head &&
+  (len == 0 → first == 0)
+}
