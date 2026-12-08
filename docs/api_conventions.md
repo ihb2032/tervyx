@@ -11,7 +11,7 @@ synonymous duplicates while preserving clear cross-language ergonomics.
 | :--- | :--- | :--- |
 | Canonical constructor | `Type::Type(...)` | Follows MoonBit 1.0 canonical constructors: `@flat_map.FlatHashMap(entries, capacity~)`, `@btree.BTreeMap(entries)`, `@small_vec.SmallVec4(xs)`, `@small_vec.SmallBitSet(capacity~)`, `@slot_map.SlotMap(capacity~)`, `@memscan.SearchValues(needles)`, `@hash.RapidHasher(seed~)` |
 | View alias | `#alias(from_array)` | Retained on constructors accepting `ArrayView[...]` for zero-copy slice inputs |
-| Iterator builder | `from_iter(Iter[...]) -> Self` | Provided by unbounded collections: `FlatHashMap`, `FlatHashSet`, `IntMap`, `SortedFlatMap`, `IndexMap`, `IndexSet`, `DaryHeap`, `IndexedHeap`, `BTreeMap`, `BTreeSet`, `SmallVec4`, `SmallVec8` |
+| Iterator builder | `from_iter(Iter[...]) -> Self` | Provided by unbounded collections: `FlatHashMap`, `FlatHashSet`, `IntMap`, `IntSet`, `SortedFlatMap`, `IndexMap`, `IndexSet`, `DaryHeap`, `IndexedHeap`, `BTreeMap`, `BTreeSet`, `SmallVec4`, `SmallVec8` |
 | Default instance | `impl Default` | Implemented by stateful public types except `StaticVec` / `RingBuf` / `ByteRing` / `LruCache` / `S3FifoCache` (require an explicit fixed capacity) and `SearchValues` (requires a byte-set pattern) |
 | Structured debug | `impl @debug.Debug` | Supports `debug_inspect` snapshots without redundant `Show` formatters |
 | Equality | `impl Eq` | Implemented by value-semantic containers and handle types |
@@ -56,9 +56,9 @@ Applies to `@flat_map.SortedFlatMap` and `@btree.BTreeMap`.
 
 ### Hash Map Capacity Controls
 
-Applies to `@flat_map.FlatHashMap`, `@flat_map.IntMap`, `@flat_map.FlatHashSet`,
+Applies to `@flat_map.FlatHashMap`, `@flat_map.IntMap`, `@flat_map.IntSet`, `@flat_map.FlatHashSet`,
 `@index_map.IndexMap`, and `@index_map.IndexSet` (with `shrink_to_fit` on
-`FlatHashMap`, `IntMap`, `IndexMap`, and `IndexSet`):
+`FlatHashMap`, `IntMap`, `IntSet`, `IndexMap`, and `IndexSet`):
 
 - `capacity()`: current bucket count (`0` or a power of two `>= 16`).
 - `reserve(additional)`: ensures room for at least `additional` new entries without reallocating.
@@ -74,14 +74,14 @@ Applies to `@index_map.IndexMap` and `@index_map.IndexSet`:
 
 ## 3. Set Vocabulary
 
-Applies to `@flat_map.FlatHashSet`, `@index_map.IndexSet`, `@btree.BTreeSet`, and `@small_vec.SmallBitSet`.
+Applies to `@flat_map.FlatHashSet`, `@flat_map.IntSet`, `@index_map.IndexSet`, `@btree.BTreeSet`, and `@small_vec.SmallBitSet`.
 
 | Category | Method | Unified Semantics |
 | :--- | :--- | :--- |
 | Cardinality | `length()` / `is_empty()` | Number of elements (`SmallBitSet::length` counts set bits) and emptiness check |
 | Membership | `contains(x)` / `insert(x) -> Bool` / `remove(x) -> Bool` / `clear()` | `insert` and `remove` return whether membership changed |
 | Export | `iter()` / `to_array()` / `append_to(dst)` | Lazy iteration and caller-buffer reuse |
-| Filtering | `retain(pred)` / `extract_if(pred, dst)` | Provided by `FlatHashSet`, `IndexSet`, and `BTreeSet` |
+| Filtering | `retain(pred)` / `extract_if(pred, dst)` | Provided by `FlatHashSet`, `IntSet`, `IndexSet`, and `BTreeSet` |
 | Set algebra | General sets: `union` / `intersection` / `difference` / `is_subset` / `is_disjoint`; bitset: `union_with` / `intersect_with` / `difference_with` | General sets return new sets; `SmallBitSet` performs zero-allocation in-place wordwise operations |
 | Ordered & bit helpers | `min()` (`BTreeSet` & `SmallBitSet`); `max()` / `pop_min()` / `pop_max()` / `range()` / `range_into()` (`BTreeSet`); `is_inline()` / `toggle(bit)` / `next_one(from)` (`SmallBitSet`) | Consistent extremum and storage-mode naming |
 
