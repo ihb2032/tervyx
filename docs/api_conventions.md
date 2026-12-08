@@ -114,8 +114,9 @@ Applies to `@slot_map.SlotMap`, `@slot_map.DenseSlotMap`, and
 
 ## 6. Scanner & Hasher Conventions
 
-- **`filter` (`SplitBlockBloom`)**:
+- **`filter` (`SplitBlockBloom`, `BinaryFuse8`, `BinaryFuse16`)**:
   - `SplitBlockBloom`: Apache Parquet-compatible 256-bit Split-Block Bloom Filter exposing `SplitBlockBloom(expected_items~, fp_rate?)`, `from_blocks`, `from_bytes`, `to_bytes`, `num_blocks`, `byte_size`, `bit_size`, `is_empty`, `fill_ratio`, `insert_hash` / `contains_hash`, `insert_bytes` / `contains_bytes`, `insert_string` / `contains_string`, `insert_int` / `contains_int`, `insert_int64` / `contains_int64`, `insert_uint64` / `contains_uint64`, generic `insert` / `contains`, `union_with`, `intersect_with`, `clear`, and `copy`.
+  - `BinaryFuse8` & `BinaryFuse16`: immutable 3-wise Binary Fuse Filters exposing `from_hashes`, `from_bytes_keys`, `from_strings`, `from_ints`, `from_bytes`, `to_bytes`, `length`, `is_empty`, `byte_size`, `bits_per_key`, `contains_hash`, `contains_bytes`, `contains_string`, `contains_int`, `contains_int64`, `contains_uint64`, and generic `contains`.
 - **`heap` (`DaryHeap`, `IndexedHeap`, `TopK`)**:
   - `DaryHeap`: flat 4-ary min-heap exposing `DaryHeap(values, capacity~)` (`#alias(from_array)`), `from_iter`, `length`, `is_empty`, `capacity`, `reserve`, `shrink_to_fit`, `clear`, `peek`, `push`, `pop`, `push_pop`, `replace_top`, `retain`, `extract_if`, `each`, `iter`, `to_array`, `to_sorted_array`, `append_to`, `drain_into`, and `drain_sorted_into`.
   - `IndexedHeap`: addressable 4-ary min-priority-queue (`K -> P`) exposing `IndexedHeap(entries, capacity~)` (`#alias(from_array)`), `from_iter`, `length`, `is_empty`, `capacity`, `reserve`, `shrink_to_fit`, `clear`, `contains`, `get_priority`, `peek`, `set`, `decrease_priority`, `increase_priority`, `change_priority`, `pop`, `remove`, `each`, `iter`, `iter2`, `keys`, `priorities`, `to_array`, `append_to`, `drain_into`, and `drain_sorted_into`.

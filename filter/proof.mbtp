@@ -52,3 +52,48 @@ predicate sbbf_word_index_ok(
 predicate sbbf_block_bytes_ok(num_blocks : Int32, bytes : Int32) {
   32 <= bytes && bytes <= 1073741824 && bytes == num_blocks * 32
 }
+
+///|
+predicate bfuse_seg_count_len_ok(
+  seg_count : Int32,
+  seg_len : Int32,
+  res : Int32,
+) {
+  seg_len <= res &&
+  res == seg_count * seg_len &&
+  res <= 268435456
+}
+
+///|
+predicate bfuse_array_len_ok(
+  seg_count_len : Int32,
+  seg_len : Int32,
+  res : Int32,
+) {
+  3 * seg_len <= res &&
+  res == seg_count_len + 2 * seg_len &&
+  seg_count_len < res &&
+  res <= 268959744
+}
+
+///|
+predicate bfuse_h1_base_ok(
+  h0 : Int32,
+  seg_len : Int32,
+  seg_count_len : Int32,
+  h1 : Int32,
+) {
+  seg_len <= h1 && h1 < seg_count_len + seg_len && h1 == h0 + seg_len
+}
+
+///|
+predicate bfuse_h2_base_ok(
+  h0 : Int32,
+  seg_len : Int32,
+  seg_count_len : Int32,
+  h2 : Int32,
+) {
+  2 * seg_len <= h2 &&
+  h2 < seg_count_len + 2 * seg_len &&
+  h2 == h0 + 2 * seg_len
+}

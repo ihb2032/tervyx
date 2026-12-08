@@ -10,6 +10,52 @@ import {
 // Errors
 
 // Types and methods
+pub struct BinaryFuse16 {
+  // private fields
+}
+pub fn BinaryFuse16::bits_per_key(Self) -> Double
+pub fn BinaryFuse16::byte_size(Self) -> Int32
+pub fn[T : Hash] BinaryFuse16::contains(Self, T) -> Bool
+pub fn BinaryFuse16::contains_bytes(Self, BytesView) -> Bool
+pub fn BinaryFuse16::contains_hash(Self, UInt64) -> Bool
+pub fn BinaryFuse16::contains_int(Self, Int32) -> Bool
+pub fn BinaryFuse16::contains_int64(Self, Int64) -> Bool
+pub fn BinaryFuse16::contains_string(Self, StringView) -> Bool
+pub fn BinaryFuse16::contains_uint64(Self, UInt64) -> Bool
+pub fn BinaryFuse16::from_bytes(BytesView) -> Self?
+pub fn BinaryFuse16::from_bytes_keys(ArrayView[BytesView]) -> Self?
+pub fn BinaryFuse16::from_hashes(ArrayView[UInt64]) -> Self?
+pub fn BinaryFuse16::from_ints(ArrayView[Int32]) -> Self?
+pub fn BinaryFuse16::from_strings(ArrayView[StringView]) -> Self?
+pub fn BinaryFuse16::is_empty(Self) -> Bool
+pub fn BinaryFuse16::length(Self) -> Int32
+pub fn BinaryFuse16::to_bytes(Self) -> Bytes
+pub impl Eq for BinaryFuse16
+pub impl @debug.Debug for BinaryFuse16
+
+pub struct BinaryFuse8 {
+  // private fields
+}
+pub fn BinaryFuse8::bits_per_key(Self) -> Double
+pub fn BinaryFuse8::byte_size(Self) -> Int32
+pub fn[T : Hash] BinaryFuse8::contains(Self, T) -> Bool
+pub fn BinaryFuse8::contains_bytes(Self, BytesView) -> Bool
+pub fn BinaryFuse8::contains_hash(Self, UInt64) -> Bool
+pub fn BinaryFuse8::contains_int(Self, Int32) -> Bool
+pub fn BinaryFuse8::contains_int64(Self, Int64) -> Bool
+pub fn BinaryFuse8::contains_string(Self, StringView) -> Bool
+pub fn BinaryFuse8::contains_uint64(Self, UInt64) -> Bool
+pub fn BinaryFuse8::from_bytes(BytesView) -> Self?
+pub fn BinaryFuse8::from_bytes_keys(ArrayView[BytesView]) -> Self?
+pub fn BinaryFuse8::from_hashes(ArrayView[UInt64]) -> Self?
+pub fn BinaryFuse8::from_ints(ArrayView[Int32]) -> Self?
+pub fn BinaryFuse8::from_strings(ArrayView[StringView]) -> Self?
+pub fn BinaryFuse8::is_empty(Self) -> Bool
+pub fn BinaryFuse8::length(Self) -> Int32
+pub fn BinaryFuse8::to_bytes(Self) -> Bytes
+pub impl Eq for BinaryFuse8
+pub impl @debug.Debug for BinaryFuse8
+
 pub struct SplitBlockBloom {
   // private fields
 }

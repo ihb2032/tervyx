@@ -113,3 +113,83 @@ fn sbbf_block_bytes(
 } {
   num_blocks * 32
 }
+
+///|
+/// Maximum segment length (`2^18 = 262,144`) used by 3-wise Binary Fuse filters.
+const BFUSE_MAX_SEG_LEN : Int32 = 262144
+
+///|
+/// Maximum `seg_count * seg_len` (`2^28 = 268,435,456`), keeping
+/// `(seg_count + 2) * seg_len <= 268,959,744` and `2 * array_len` free of
+/// signed 32-bit overflow.
+const BFUSE_MAX_SEG_COUNT_LEN : Int32 = 268435456
+
+///|
+/// Computes `seg_count * seg_len`, proving it stays within
+/// `[seg_len, BFUSE_MAX_SEG_COUNT_LEN]` without signed 32-bit overflow.
+#inline
+fn bfuse_seg_count_len(
+  seg_count : Int32,
+  seg_len : Int32,
+) -> Int32 where {
+  proof_require: 4 <= seg_len && seg_len <= BFUSE_MAX_SEG_LEN,
+  proof_require: 1 <= seg_count &&
+  seg_count * seg_len <= BFUSE_MAX_SEG_COUNT_LEN,
+  proof_ensure: res => bfuse_seg_count_len_ok(seg_count, seg_len, res),
+} {
+  seg_count * seg_len
+}
+
+///|
+/// Computes the total Binary Fuse fingerprint array length
+/// `seg_count_len + 2 * seg_len`, proving `array_len >= 3 * seg_len` and
+/// `seg_count_len < array_len` without overflow.
+#inline
+fn bfuse_array_len(
+  seg_count_len : Int32,
+  seg_len : Int32,
+) -> Int32 where {
+  proof_require: 4 <= seg_len && seg_len <= BFUSE_MAX_SEG_LEN,
+  proof_require: seg_len <= seg_count_len &&
+  seg_count_len <= BFUSE_MAX_SEG_COUNT_LEN,
+  proof_ensure: res => bfuse_array_len_ok(seg_count_len, seg_len, res),
+} {
+  seg_count_len + seg_len * 2
+}
+
+///|
+/// Computes the aligned base slot `h0 + seg_len` for the second 3-wise Binary
+/// Fuse segment, proving it lies strictly in `[seg_len, seg_count_len + seg_len)`.
+#inline
+fn bfuse_h1_base(
+  h0 : Int32,
+  seg_len : Int32,
+  seg_count_len : Int32,
+) -> Int32 where {
+  proof_require: 4 <= seg_len && seg_len <= BFUSE_MAX_SEG_LEN,
+  proof_require: seg_len <= seg_count_len &&
+  seg_count_len <= BFUSE_MAX_SEG_COUNT_LEN,
+  proof_require: 0 <= h0 && h0 < seg_count_len,
+  proof_ensure: h1 => bfuse_h1_base_ok(h0, seg_len, seg_count_len, h1),
+} {
+  h0 + seg_len
+}
+
+///|
+/// Computes the aligned base slot `h0 + 2 * seg_len` for the third 3-wise
+/// Binary Fuse segment, proving it lies strictly in
+/// `[2 * seg_len, seg_count_len + 2 * seg_len)`.
+#inline
+fn bfuse_h2_base(
+  h0 : Int32,
+  seg_len : Int32,
+  seg_count_len : Int32,
+) -> Int32 where {
+  proof_require: 4 <= seg_len && seg_len <= BFUSE_MAX_SEG_LEN,
+  proof_require: seg_len <= seg_count_len &&
+  seg_count_len <= BFUSE_MAX_SEG_COUNT_LEN,
+  proof_require: 0 <= h0 && h0 < seg_count_len,
+  proof_ensure: h2 => bfuse_h2_base_ok(h0, seg_len, seg_count_len, h2),
+} {
+  h0 + seg_len * 2
+}
