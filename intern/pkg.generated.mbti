@@ -1,0 +1,52 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ihb2032/tervyx/intern"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct StringInterner {
+  // private fields
+}
+pub fn StringInterner::StringInterner(capacity? : Int32) -> Self
+pub fn StringInterner::append_to(Self, Array[(Symbol, String)]) -> Unit
+pub fn StringInterner::capacity(Self) -> Int32
+pub fn StringInterner::clear(Self) -> Unit
+pub fn StringInterner::contains(Self, StringView) -> Bool
+pub fn StringInterner::contains_symbol(Self, Symbol) -> Bool
+pub fn StringInterner::each(Self, (Symbol, String) -> Unit raise?) -> Unit raise?
+pub fn StringInterner::from_array(ArrayView[StringView], capacity? : Int32) -> Self
+pub fn StringInterner::from_iter(Iter[StringView]) -> Self
+pub fn StringInterner::get(Self, StringView) -> Symbol?
+pub fn StringInterner::intern(Self, StringView) -> Symbol
+pub fn StringInterner::intern_string(Self, String) -> Symbol
+pub fn StringInterner::is_empty(Self) -> Bool
+pub fn StringInterner::iter(Self) -> Iter[(Symbol, String)]
+pub fn StringInterner::iter2(Self) -> Iter2[Symbol, String]
+pub fn StringInterner::length(Self) -> Int32
+pub fn StringInterner::reserve(Self, Int32) -> Unit
+pub fn StringInterner::resolve(Self, Symbol) -> String?
+pub fn StringInterner::strings(Self) -> Iter[String]
+pub fn StringInterner::symbols(Self) -> Iter[Symbol]
+pub fn StringInterner::to_array(Self) -> Array[(Symbol, String)]
+pub impl Default for StringInterner
+pub impl Eq for StringInterner
+pub impl @debug.Debug for StringInterner
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct Symbol {
+  // private fields
+}
+pub fn Symbol::index(Self) -> Int32
+pub fn Symbol::is_null(Self) -> Bool
+pub fn Symbol::null() -> Self
+pub impl Default for Symbol
+
+// Type aliases
+
+// Traits

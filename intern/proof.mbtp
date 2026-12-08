@@ -1,0 +1,41 @@
+///|
+predicate symbol_is_null(s : Symbol) {
+  s.raw == 0
+}
+
+///|
+predicate symbol_from_index_ok(idx : Int32, s : Symbol) {
+  !symbol_is_null(s) && s.raw == idx + 1 && s.raw >= 1 && s.raw <= 134217728
+}
+
+///|
+predicate symbol_index_ok(s : Symbol, idx : Int32) {
+  if symbol_is_null(s) {
+    idx == -1
+  } else {
+    idx == s.raw - 1 && 0 <= idx
+  }
+}
+
+///|
+predicate intern_max_load_ok(cap : Int32, load : Int32) {
+  0 < load && load < cap && load == cap - cap / 8
+}
+
+///|
+fn intern_pow2_measure(cur : Int32, target : Int32) -> Int32 {
+  if cur >= target {
+    0
+  } else {
+    target - cur
+  }
+}
+
+///|
+predicate intern_next_pow2_ok(min_entries : Int32, cap : Int32) {
+  if min_entries <= 0 {
+    cap == 0
+  } else {
+    16 <= cap && cap <= 268435456 && cap - cap / 8 >= min_entries
+  }
+}
