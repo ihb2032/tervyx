@@ -44,7 +44,7 @@ import {
 | `ihb2032/tervyx/btree` | High-fanout cache-friendly `BTreeMap` & `BTreeSet` (single-traversal `change`, flat-cursor `iter`/`range`, `range_into`) | [docs/packages/btree.md](docs/packages/btree.md) |
 | `ihb2032/tervyx/ring` | Fixed-capacity monotonic `head`/`tail` `RingBuf` & streaming `ByteRing` (two-segment blits, cross-wrap `@memscan` `read_until` framing) | [docs/packages/ring.md](docs/packages/ring.md) |
 | `ihb2032/tervyx/cache` | Scan-resistant `S3FifoCache` (SOSP'23, 4-way FIFO Ghost, zero list mutation on hit), flat SoA `LruCache`, `#valtype CacheStats`, & 4-bit W-TinyLFU `TinyLfuSketch` | [docs/packages/cache.md](docs/packages/cache.md) |
-| `ihb2032/tervyx/index_map` | Insertion-ordered Dense SoA + Sparse SwissTable `IndexMap` (`O(1)` `get_index` / `swap_remove` / `pop`, `shift_remove`, stable `sort_keys` / `sort_by`) | [docs/packages/index_map.md](docs/packages/index_map.md) |
+| `ihb2032/tervyx/index_map` | Insertion-ordered Dense SoA + Sparse SwissTable `IndexMap` & `IndexSet` (`O(1)` `get_index` / `swap_remove` / `pop`, `shift_remove`, stable `sort_keys` / `sort`, cached-hash set algebra) | [docs/packages/index_map.md](docs/packages/index_map.md) |
 
 ## Quick Examples
 
@@ -79,7 +79,7 @@ handbook for complete cross-backend tables):
 - **`small_vec`**: Both `SmallVec4` and `SmallVec8` beat `Array` across the 4 targets; `SmallBitSet` inline operations beat `core/Map` by **24.7×** on `js` (`18.63 ns` via zero-`BigInt` 32-bit split), **23.5×** on `native` (`18.14 ns`), **11.2×** on `wasm`, and **7.92×** on `wasm-gc`.
 - **`ring`**: Monotonic `head`/`tail` `RingBuf` beats `core/deque` across the 4 targets on sliding-window `push_overwrite` (**1.12×–1.79×**, `1.00 µs` on `native`), bounded `try_push_back` + `pop_front` (**1.14×–5.33×**, `1.00 µs` on `native`), contiguous `each` (**1.18×–9.46×**), and bulk `append_to` (**1.70×–12.43×**, `27.99 ns` on `native`); `ByteRing` beats `core/buffer` on 4 KiB streaming I/O (**1.36×–3.32×**) and scans 4 KiB across wrap boundaries in `106.07 ns` on `native` (**17.0×**) and `149.63 ns` on `wasm` (**34.9×**).
 - **`cache`**: Scan-resistant `S3FifoCache` beats `LruCache` on hits (**1.17×–1.70×**, `3.56 µs` on `native`, `5.49 µs` on `wasm-gc`) and `core/Map` LRU simulation by **6.92×–10.88×**; flat SoA `LruCache` beats `core/Map` LRU simulation on hits (**4.07×–9.32×**, `4.28 µs` on `native`) and eviction churn (**3.61×–5.65×**, `14.58 µs` on `wasm-gc`, `15.05 µs` on `native`); cache-line-blocked `TinyLfuSketch` beats `core/Map` frequency updates (**2.57×–6.53×**, `4.90 µs` on `native`) and halves 16,384 four-bit counters in `589.11 ns` on `native` and `1.87 µs` on `js`.
-- **`index_map`**: Dense SoA + Sparse SwissTable `IndexMap` beats `core/Map` across the 4 targets on 1,000-key insertion (**1.02×–5.29×**, `5.52 µs` on `native`, `7.23 µs` on `wasm`), dense `each` iteration (**1.02×–4.22×**, `537.48 ns` on `wasm-gc`), and 500-key `swap_remove` (**1.08×–3.20×**, `9.30 µs` on `native`, `16.96 µs` on `wasm`).
+- **`index_map`**: Dense SoA + Sparse SwissTable `IndexMap` beats `core/Map` across the 4 targets on 1,000-key insertion (**1.02×–5.29×**, `5.52 µs` on `native`), dense `each` (**1.02×–4.22×**, `537.48 ns` on `wasm-gc`), and `swap_remove` (**1.08×–3.20×**); `IndexSet` beats built-in `Set` across the 4 targets on dense `each` (**1.24×–3.84×**, `447.71 ns` on `wasm-gc`) and cached-hash `intersection` (**1.26×–4.19×**, `2.58 µs` on `native`).
 
 ## Formal Verification & Quality Gates
 

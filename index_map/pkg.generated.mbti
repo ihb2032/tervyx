@@ -57,6 +57,49 @@ pub impl[K : Eq + Hash, V] Default for IndexMap[K, V]
 pub impl[K : Eq, V : Eq] Eq for IndexMap[K, V]
 pub impl[K : @debug.Debug, V : @debug.Debug] @debug.Debug for IndexMap[K, V]
 
+pub struct IndexSet[K] {
+  // private fields
+}
+#alias(from_array)
+pub fn[K : Eq + Hash] IndexSet::IndexSet(ArrayView[K], capacity? : Int32) -> Self[K]
+pub fn[K] IndexSet::append_to(Self[K], Array[K]) -> Unit
+pub fn[K] IndexSet::capacity(Self[K]) -> Int32
+pub fn[K] IndexSet::clear(Self[K]) -> Unit
+pub fn[K : Eq + Hash] IndexSet::contains(Self[K], K) -> Bool
+pub fn[K : Eq] IndexSet::difference(Self[K], Self[K]) -> Self[K]
+pub fn[K] IndexSet::drain_into(Self[K], Array[K]) -> Unit
+pub fn[K] IndexSet::each(Self[K], (K) -> Unit raise?) -> Unit raise?
+pub fn[K] IndexSet::extract_if(Self[K], (K) -> Bool raise?, Array[K]) -> Unit raise?
+pub fn[K] IndexSet::first(Self[K]) -> K?
+pub fn[K : Eq + Hash] IndexSet::from_iter(Iter[K]) -> Self[K]
+pub fn[K] IndexSet::get_index(Self[K], Int32) -> K?
+pub fn[K : Eq + Hash] IndexSet::get_index_of(Self[K], K) -> Int32?
+pub fn[K : Eq + Hash] IndexSet::insert(Self[K], K) -> Bool
+pub fn[K : Eq + Hash] IndexSet::insert_full(Self[K], K) -> (Int32, Bool)
+pub fn[K : Eq] IndexSet::intersection(Self[K], Self[K]) -> Self[K]
+pub fn[K : Eq] IndexSet::is_disjoint(Self[K], Self[K]) -> Bool
+pub fn[K] IndexSet::is_empty(Self[K]) -> Bool
+pub fn[K : Eq] IndexSet::is_subset(Self[K], Self[K]) -> Bool
+pub fn[K] IndexSet::iter(Self[K]) -> Iter[K]
+pub fn[K] IndexSet::last(Self[K]) -> K?
+pub fn[K] IndexSet::length(Self[K]) -> Int32
+pub fn[K] IndexSet::pop(Self[K]) -> K?
+pub fn[K : Eq + Hash] IndexSet::remove(Self[K], K) -> Bool
+pub fn[K] IndexSet::reserve(Self[K], Int32) -> Unit
+pub fn[K] IndexSet::retain(Self[K], (K) -> Bool raise?) -> Unit raise?
+pub fn[K : Eq + Hash] IndexSet::shift_remove(Self[K], K) -> Bool
+pub fn[K] IndexSet::shift_remove_index(Self[K], Int32) -> K?
+pub fn[K] IndexSet::shrink_to_fit(Self[K]) -> Unit
+pub fn[K : Compare] IndexSet::sort(Self[K]) -> Unit
+pub fn[K] IndexSet::sort_by(Self[K], (K, K) -> Int32) -> Unit
+pub fn[K : Eq + Hash] IndexSet::swap_remove(Self[K], K) -> Bool
+pub fn[K] IndexSet::swap_remove_index(Self[K], Int32) -> K?
+pub fn[K] IndexSet::to_array(Self[K]) -> Array[K]
+pub fn[K : Eq] IndexSet::union(Self[K], Self[K]) -> Self[K]
+pub impl[K] Default for IndexSet[K]
+pub impl[K : Eq] Eq for IndexSet[K]
+pub impl[K : @debug.Debug] @debug.Debug for IndexSet[K]
+
 // Type aliases
 
 // Traits

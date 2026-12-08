@@ -1,8 +1,9 @@
 # `ihb2032/tervyx/index_map`
 
-Insertion-ordered hash map combining dense contiguous `SoA` entry arrays with a
-sparse SwissTable index (`V128` 16-way SIMD probing on `wasm` / `native`,
-H2-tagged scalar linear probing on `wasm-gc` / `js`).
+Insertion-ordered indexed hash collections (`IndexMap[K, V]` and `IndexSet[K]`)
+combining dense contiguous `SoA` storage with a sparse SwissTable index (`V128`
+16-way SIMD probing on `wasm` / `native`, H2-tagged scalar linear probing on
+`wasm-gc` / `js`).
 
 Modeled after Rust `indexmap`, Python 3.7+ `dict`, Zig `std.ArrayHashMap`,
 Abseil SwissTable, OCaml Jane Street `Core` (`change` / `update`), and Go's
@@ -13,7 +14,7 @@ layout, Why3/Z3 formal verification, and 4-backend benchmarks.
 
 ## Usage
 
-### Ordered Lookup, Dense Indexing & In-Place Sorting
+### Ordered Lookup, Dense Indexing & In-Place Sorting (`IndexMap`)
 
 ```mbt check
 ///|
@@ -49,5 +50,23 @@ test {
   let out : Array[(String, Int32)] = []
   m.append_to(out)
   assert_eq(out, [("k3", 3), ("k2", 12)])
+}
+```
+
+### Insertion-Ordered Set & Cached-Hash Set Algebra (`IndexSet`)
+
+```mbt check
+///|
+test {
+  let a = @index_map.IndexSet(["b", "a", "c", "a"])
+  let b = @index_map.IndexSet(["c", "d", "a"])
+  assert_eq(a.to_array(), ["b", "a", "c"])
+  assert_eq(a.intersection(b).to_array(), ["a", "c"])
+  assert_eq(a.union(b).to_array(), ["b", "a", "c", "d"])
+  assert_eq(a.difference(b).to_array(), ["b"])
+
+  a.sort()
+  assert_eq(a.to_array(), ["a", "b", "c"])
+  assert_eq(a.pop(), Some("c"))
 }
 ```
