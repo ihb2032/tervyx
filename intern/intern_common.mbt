@@ -106,3 +106,52 @@ fn hash_string_view32(s : StringView) -> UInt32 {
   let h2 = ((h1 ^ (h1 >> 13)).reinterpret_as_int() * -1028477387).reinterpret_as_uint() // 0xC2B2AE35
   h2 ^ (h2 >> 16)
 }
+
+///|
+/// Fast, zero-BigInt, full-avalanche 32-bit hash of a `BytesView` directly
+/// over its backing byte buffer (4 bytes / 32 bits per step + Murmur3 `fmix32`
+/// finalizer).
+///
+/// Produces bit-exact identical hashes across `wasm`, `wasm-gc`, `js`, and
+/// `native` with zero allocations.
+fn hash_bytes_view32(v : BytesView) -> UInt32 {
+  let buf = v.data()
+  let start = v.start_offset()
+  let len = v.length()
+  let end = start + len
+  let mut h : Int32 = len ^ -1640531535 // 0x9E3779B1
+  let mut i = start
+  let limit = end - 3
+  while i < limit {
+    let w = buf.unsafe_get(i).to_int() |
+      (buf.unsafe_get(i + 1).to_int() << 8) |
+      (buf.unsafe_get(i + 2).to_int() << 16) |
+      (buf.unsafe_get(i + 3).to_int() << 24)
+    h = (h ^ w) * -2048144777 // 0x85EBCA77
+    let hu = h.reinterpret_as_uint()
+    h = ((hu << 13) | (hu >> 19)).reinterpret_as_int()
+    i += 4
+  }
+  if i < end {
+    let mut tail = 0
+    let mut shift = 0
+    while i < end {
+      tail = tail | (buf.unsafe_get(i).to_int() << shift)
+      shift += 8
+      i += 1
+    }
+    h = (h ^ tail) * -2048144777
+  }
+  let u1 = h.reinterpret_as_uint()
+  let h1 = ((u1 ^ (u1 >> 16)).reinterpret_as_int() * -2048144789).reinterpret_as_uint()
+  let h2 = ((h1 ^ (h1 >> 13)).reinterpret_as_int() * -1028477387).reinterpret_as_uint()
+  h2 ^ (h2 >> 16)
+}
+
+///|
+/// Zero-allocation byte-for-byte equality between a stored `Bytes` and a
+/// `BytesView`.
+#inline
+fn bytes_eq_view(stored : Bytes, view : BytesView) -> Bool {
+  stored.length() == view.length() && stored[:] == view
+}
