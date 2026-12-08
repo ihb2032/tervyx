@@ -105,6 +105,7 @@ Applies to `@slot_map.SlotMap`, `@slot_map.DenseSlotMap`, and
 
 ## 6. Scanner & Hasher Conventions
 
+- **`cache` (`TinyLfuSketch`)**: Fixed-memory 4-bit frequency sketch exposing `increment` / `increment_hash` / `increment_hash32`, `estimate` / `estimate_hash` / `estimate_hash32`, `reset_halve`, `clear`, `capacity`, `sample_size`, and `add_count`.
 - **`ring` (`ByteRing`)**: Fixed-capacity circular byte buffer sharing `length` / `capacity` / `remaining_capacity` / `is_empty` / `is_full` / `clear` / `append_to` / `drain_into` / `iter`, plus streaming verbs `try_write_byte`, `write_overwrite_byte`, `write_bytes`, `write_overwrite`, `read_byte`, `peek_byte`, `peek_into`, `read_into`, `read_bytes`, `skip`, `to_bytes`, and cross-wrap `@memscan` framing (`find_byte`, `find_byte2`, `find_any`, `count_byte`, `is_valid_ascii`, `read_until`, `read_until_into`).
 - **`memscan`**: Search functions use the `find_` / `rfind_` prefix (`find_byte`, `rfind_byte`, `find_byte2`, `find_byte3`, `find_bytes`, `find_non_ascii`, `find_all_byte_into`); `SearchValues` exposes `contains`, `find_any`, and `find_any_except`.
 - **`hash`**: One-shot functions use the `hash_` prefix (`hash_bytes`, `hash_string`, `hash_int`, `hash_int64`, `hash_uint64`) with optional `seed~ : UInt64 = DEFAULT_SEED`; streaming `RapidHasher` exposes `write_byte`, `write_bytes`, `write_int`, `write_int64`, `write_uint64`, `write_string`, and `finish`.
