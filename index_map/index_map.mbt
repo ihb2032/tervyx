@@ -70,18 +70,9 @@ pub struct IndexMap[K, V] {
 }
 
 ///|
-/// Creates an `IndexMap` initialized from `entries` with optional preallocated
-/// capacity for at least `capacity` entries.
-#alias(from_array)
-pub fn[K : Eq + Hash, V] IndexMap::IndexMap(
-  entries : ArrayView[(K, V)],
-  capacity~ : Int32 = 0,
-) -> IndexMap[K, V] {
-  let req = if entries.length() > capacity {
-    entries.length()
-  } else {
-    capacity
-  }
+/// Creates an empty `IndexMap` preallocated for `capacity` entries without
+/// requiring `Eq` or `Hash` trait bounds.
+fn[K, V] IndexMap::empty_with_cap(capacity : Int32) -> IndexMap[K, V] {
   let m = IndexMap::{
     ctrl: [],
     indices: [],
@@ -95,9 +86,26 @@ pub fn[K : Eq + Hash, V] IndexMap::IndexMap(
     len: 0,
     ever_erased: false,
   }
-  if req > 0 {
-    m.reserve(req)
+  if capacity > 0 {
+    m.reserve(capacity)
   }
+  m
+}
+
+///|
+/// Creates an `IndexMap` initialized from `entries` with optional preallocated
+/// capacity for at least `capacity` entries.
+#alias(from_array)
+pub fn[K : Eq + Hash, V] IndexMap::IndexMap(
+  entries : ArrayView[(K, V)],
+  capacity~ : Int32 = 0,
+) -> IndexMap[K, V] {
+  let req = if entries.length() > capacity {
+    entries.length()
+  } else {
+    capacity
+  }
+  let m = IndexMap::empty_with_cap(req)
   for i in 0..<entries.length() {
     let (k, v) = entries[i]
     ignore(m.set(k, v))
