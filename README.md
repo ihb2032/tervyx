@@ -47,6 +47,7 @@ import {
 | `ihb2032/tervyx/index_map` | Insertion-ordered Dense SoA + Sparse SwissTable `IndexMap` & `IndexSet` (`O(1)` `get_index` / `swap_remove` / `pop`, `shift_remove`, stable `sort_keys` / `sort`, cached-hash set algebra) | [docs/packages/index_map.md](docs/packages/index_map.md) |
 | `ihb2032/tervyx/heap` | Flat 4-ary min-heap `DaryHeap`, addressable `IndexedHeap` (`O(log n)` `decrease_priority` / `change_priority` / `remove`), & zero-allocation streaming `TopK` | [docs/packages/heap.md](docs/packages/heap.md) |
 | `ihb2032/tervyx/filter` | Apache Parquet-compatible 256-bit `SplitBlockBloom` & static 3-wise `BinaryFuse8` / `BinaryFuse16` (`~9` / `~18` bits/key, zero-`BigInt` `js` integer lookups) | [docs/packages/filter.md](docs/packages/filter.md) |
+| `ihb2032/tervyx/intern` | Unboxed `#valtype Symbol` & zero-allocation-on-hit `StringInterner` (append-only SwissTable `V128`/scalar, zero-`BigInt` `StringView` hashing, `O(1)` `resolve`) | [docs/packages/intern.md](docs/packages/intern.md) |
 
 ## Quick Examples
 
@@ -84,6 +85,7 @@ handbook for complete cross-backend tables):
 - **`index_map`**: Dense SoA + Sparse SwissTable `IndexMap` beats `core/Map` across the 4 targets on 1,000-key insertion (**1.02×–5.29×**, `5.52 µs` on `native`), dense `each` (**1.02×–4.22×**, `537.48 ns` on `wasm-gc`), and `swap_remove` (**1.08×–3.20×**); `IndexSet` beats built-in `Set` across the 4 targets on dense `each` (**1.24×–3.84×**, `447.71 ns` on `wasm-gc`) and cached-hash `intersection` (**1.26×–4.19×**, `2.58 µs` on `native`).
 - **`heap`**: Flat 4-ary `DaryHeap` beats `core/priority_queue` across the 4 targets on Floyd `O(n)` build (**1.34×–16.13×**, `1.12 µs` on `native`), 1,000 `push` + `pop` (**1.27×–6.93×**, `11.37 µs` on `native`), and fused `push_pop` (**3.47×–15.21×**, `940.20 ns` on `native`); addressable `IndexedHeap` beats lazy `core/priority_queue` Dijkstra on `wasm` (**3.53×**), `native` (**2.45×**, `11.52 µs`), and `wasm-gc` (**1.13×**); streaming `TopK` (`k=16`, `n=10,000`) beats `Array::sort` by **51.8×–130.0×** (`3.15 µs` on `native`) and beats bounded `core/priority_queue` (`k=64`) across the 4 targets (**1.97×–4.90×**).
 - **`filter`**: Single-cache-line `SplitBlockBloom` (`2 MiB`) beats a classic 7-probe Bloom filter on hits across the 4 targets (**1.13×–6.67×**, `65.05 µs` on `native`, `212.79 µs` on `js`), and rejects 10,000 absent `Int32` keys at ~10× smaller footprint than `@flat_map.FlatHashSet` in `21.10 µs` on `native` (**1.84×**), `33.88 µs` on `wasm-gc` (**1.79×**), and `45.85 µs` on `wasm` (**2.14×**); static `BinaryFuse8` / `BinaryFuse16` build 10,000 keys in `177.44 µs` on `native` and probe in `29.05–31.16 µs`.
+- **`intern`**: Zero-allocation-on-hit `StringInterner` beats `core/Map[String, Int32]` across the 4 targets on 1,000 `StringView` hits (**1.14×–3.68×**, `15.91 µs` on `native`, `30.92 µs` on `wasm`) and 1,000 unique insertions (**1.36×–2.66×**, `22.93 µs` on `native`, `42.71 µs` on `js`), resolving 1,000 `#valtype Symbol` handles in `1.12–1.68 µs`.
 
 ## Formal Verification & Quality Gates
 
@@ -96,10 +98,11 @@ Core algorithmic invariants that fit `moonc-prove 1.0.0-rc1` (generic
 `IndexMap` SwissTable `7/8` load, dense growth, & swap-remove bounds,
 `DaryHeap`, `IndexedHeap`, & `TopK` 4-ary parent-child bijection, child-range, Floyd heapify, `<= 50%` hash-index sizing, circular probe-distance, & bounded streaming-length invariants,
 `SplitBlockBloom` & `BinaryFuse8`/`BinaryFuse16` power-of-two block sizing, shift bounds, word-index, byte-length, & 3-segment slot bounds,
+`intern` `Symbol` bijection & SwissTable `7/8` load invariants,
 and `memscan` inner byte-range verification) are machine-checked by Why3 + Z3
 `4.12.6` directly inside the owning packages (`memscan`, `small_vec`,
-`slot_map`, `flat_map`, `btree`, `ring`, `cache`, `index_map`, `heap`, and `filter`, each with `proof_enabled = true` and a
-colocated `proof.mbtp`) via `moon prove` on Linux CI (63 proved goals).
+`slot_map`, `flat_map`, `btree`, `ring`, `cache`, `index_map`, `heap`, `filter`, and `intern`, each with `proof_enabled = true` and a
+colocated `proof.mbtp`) via `moon prove` on Linux CI (70 proved goals).
 
 Enable the local pre-commit hook:
 

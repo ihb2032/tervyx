@@ -1,0 +1,23 @@
+import {
+  "ihb2032/tervyx/internal/simd_probe",
+  "moonbitlang/core/debug",
+}
+
+import {
+  "moonbitlang/core/bench",
+} for "test"
+
+// `simd_probe` is used by `probe_simd.mbt` on `wasm` and `native` targets only.
+
+warnings = "-unused_package"
+
+proof_enabled = true
+
+options(
+  targets: {
+    "probe_simd.mbt": [ "wasm", "native" ],
+    "probe_scalar.mbt": [ "wasm-gc", "js" ],
+    "str_eq_std.mbt": [ "not", "js" ],
+    "str_eq_js.mbt": [ "js" ],
+  },
+)
