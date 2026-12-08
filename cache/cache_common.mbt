@@ -116,6 +116,84 @@ fn sketch_halved_size(
 }
 
 ///|
+/// Maximum supported cache entry capacity (`2^27`), chosen so a `<= 50%` load
+/// open-addressing index table (`index_cap <= 2^28`) never overflows `Int32`.
+const CACHE_MAX_CAP : Int32 = 134217728
+
+///|
+fn clamp_cache_cap(
+  capacity : Int32,
+) -> Int32 where {
+  proof_ensure: res => cache_cap_clamped(capacity, res),
+} {
+  if capacity <= 0 {
+    0
+  } else if capacity > CACHE_MAX_CAP {
+    CACHE_MAX_CAP
+  } else {
+    capacity
+  }
+}
+
+///|
+fn grow_cache_index(
+  cur : Int32,
+  target : Int32,
+) -> Int32 where {
+  proof_require: cur >= 16,
+  proof_require: cur <= 536870912,
+  proof_require: target >= 2,
+  proof_require: target <= 268435456,
+  proof_decrease: cache_index_measure(cur, target),
+  proof_ensure: res => res >= target && res >= 16 && res <= 536870912,
+} {
+  if cur >= target {
+    cur
+  } else {
+    grow_cache_index(cur * 2, target)
+  }
+}
+
+///|
+/// Computes the fixed power-of-two open-addressing bucket count (`>= 16`,
+/// `>= 2 * max_cap`, `<= 2^29`) guaranteeing `<= 50%` load factor and at least
+/// half the table empty at all times.
+fn cache_index_cap(
+  max_cap : Int32,
+) -> Int32 where {
+  proof_require: max_cap <= CACHE_MAX_CAP,
+  proof_ensure: res => cache_index_cap_ok(max_cap, res),
+} {
+  if max_cap <= 0 {
+    0
+  } else {
+    grow_cache_index(16, max_cap * 2)
+  }
+}
+
+///|
+/// Computes the wrap-around linear-probing distance from `home` to `slot`
+/// inside a table of size `cap` without division (used by backward-shift
+/// deletion to keep probe chains tombstone-free).
+#inline
+fn cache_probe_dist(
+  slot : Int32,
+  home : Int32,
+  cap : Int32,
+) -> Int32 where {
+  proof_require: cap > 0,
+  proof_require: 0 <= slot && slot < cap,
+  proof_require: 0 <= home && home < cap,
+  proof_ensure: dist => probe_dist_ok(slot, home, cap, dist),
+} {
+  if slot >= home {
+    slot - home
+  } else {
+    slot - home + cap
+  }
+}
+
+///|
 /// Fast single-multiply 32-bit avalanche mixer (zero `BigInt` on `js`).
 #inline
 fn spread32(h : UInt32) -> UInt32 {
