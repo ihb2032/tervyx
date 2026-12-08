@@ -61,3 +61,27 @@ predicate heap_probe_dist_ok(
     dist == slot - home + cap
   })
 }
+
+///|
+predicate topk_clamp_k_ok(k : Int32, res : Int32) {
+  0 <= res &&
+  res <= 268435456 &&
+  (
+    (k <= 0 && res == 0) ||
+    (k > 268435456 && res == 268435456) ||
+    (0 < k && k <= 268435456 && res == k)
+  )
+}
+
+///|
+predicate topk_next_len_ok(len : Int32, cap : Int32, next_len : Int32) {
+  0 <= next_len &&
+  next_len <= cap &&
+  len <= next_len &&
+  next_len <= len + 1 &&
+  (if len < cap {
+    next_len == len + 1
+  } else {
+    next_len == cap
+  })
+}

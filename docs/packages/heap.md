@@ -1,12 +1,12 @@
-# `ihb2032/tervyx/heap` — Cache-Friendly 4-ary Priority Queues (`DaryHeap`, `IndexedHeap`)
+# `ihb2032/tervyx/heap` — Cache-Friendly 4-ary Priority Queues (`DaryHeap`, `IndexedHeap`, `TopK`)
 
 ## 1. Purpose, Cross-Language Selection & Tradeoffs
 
 Graph shortest-path solvers, event timers, k-way merges, and streaming top-K
 pipelines spend most of their CPU time inside priority-queue `push`, `pop`,
-priority relaxation, and fused `push_pop` loops. `ihb2032/tervyx/heap` ships
-`@heap.DaryHeap[T]` and `@heap.IndexedHeap[K, P]` with zero internal
-cross-package dependencies:
+priority relaxation, and threshold filtering loops. `ihb2032/tervyx/heap` ships
+`@heap.DaryHeap[T]`, `@heap.IndexedHeap[K, P]`, and `@heap.TopK[T]` with zero
+internal cross-package dependencies:
 
 - **Cross-language design influences**:
   - **Rust `dary_heap` / C++ Boost `d_ary_heap`**: stores elements in a flat
@@ -24,8 +24,10 @@ cross-package dependencies:
   - **OCaml Jane Street `Core` (`change_priority`)**: exposes a single-lookup
     4-state transition `(P?) -> P?` on `IndexedHeap` (insert, keep, update, or
     remove).
-  - **Python `heapq` (`push_pop`, `replace_top`)**: fuses push+pop into a single
-    `sift_down` (or `O(1)` zero-write passthrough when `value <= peek()`).
+  - **Python `heapq` (`push_pop`, `replace_top`, `nlargest` / `nsmallest`)**:
+    fuses push+pop into a single `sift_down` (or `O(1)` zero-write passthrough
+    when `value <= peek()`), and bounds streaming Top-K queries to `O(k)` memory
+    via `TopK::largest(k)` / `TopK::smallest(k)` + `merge`.
   - **Floyd's `O(n)` bottom-up `heapify`**: builds heaps from slices or
     iterators in linear time (`DaryHeap(values)`, `from_iter`, `retain`,
     `extract_if`).
@@ -77,10 +79,23 @@ cross-package dependencies:
     Z3-proved 4-ary parent/child formulas.
   - `Eq` compares two `IndexedHeap` instances via cached `hashes` without
     requiring `K : Hash`.
+- **Hoisted-threshold 4-ary streaming Top-K (`heap/top_k.mbt`)**:
+  - `TopK::largest(k)` backs its `k`-slot buffer with a 4-ary min-heap (`data[0]`
+    is the minimum admitted item), while `TopK::smallest(k)` uses a 4-ary
+    max-heap (`data[0]` is the maximum admitted item). Specialized
+    `sift_*_min` / `sift_*_max` routines keep mode checks out of inner loops.
+  - `offer_all(values)` checks `keep_largest` once, fills an empty buffer from
+    `values[0..<k]` with Floyd `O(k)` heapify when `n >= k`, and hoists
+    `mut threshold = data[0]` into a local register variable so rejected stream
+    elements perform a single register comparison without loading `self.data` or
+    struct fields.
+  - `drain_sorted_into(dst)` pops elements worst-to-best into `dst` and reverses
+    the appended slice in place to emit best-to-worst order (descending for
+    `largest`, ascending for `smallest`) with zero intermediate allocations.
 
 ## 3. Invariants & Formal Verification
 
-- **Colocated Why3/Z3 formal verification (`heap/heap_common.mbt` + `heap/proof.mbtp`, `proof_enabled = true`, 8 proved goals)**:
+- **Colocated Why3/Z3 formal verification (`heap/heap_common.mbt` + `heap/proof.mbtp`, `proof_enabled = true`, 10 proved goals)**:
   - `dary4_parent`: proves `0 <= p < i` and `p == (i - 1) / 4` for `1 <= i <= 2^28`.
   - `dary4_first_child`: proves `first == i * 4 + 1 > i` without overflow and
     verifies the exact 4-way parent-child bijection
@@ -97,13 +112,16 @@ cross-package dependencies:
     and backward-shift deletions terminate cleanly.
   - `heap_probe_dist`: proves modular circular probe distance `(b - home) & mask`
     stays strictly within `[0, cap - 1]` for backward-shift compaction.
-  - Scope note: `DaryHeap` and `IndexedHeap` contain `mut` fields, which
-    `moonc-prove 1.0.0-rc1` (`[4207]`) does not yet allow inside contracted
-    methods. End-to-end min-heap ordering, exact Dijkstra-vs-Bellman-Ford
-    verification, 10,000-step differential fuzzing against reference models,
-    2,000-step whitebox heap + bijection invariant checks, wrap-around
-    backward-shift compaction, and 4-way tournament lanes are verified by unit
-    tests with 100% line coverage across the 4 targets.
+  - `topk_clamp_k`: proves requested `k` clamps cleanly into `[0, 2^28]`.
+  - `topk_next_len`: proves each `TopK` admission keeps `0 <= next_len <= cap`
+    and increments by at most 1 when `len < cap`.
+  - Scope note: `DaryHeap`, `IndexedHeap`, and `TopK` contain `mut` fields,
+    which `moonc-prove 1.0.0-rc1` (`[4207]`) does not yet allow inside
+    contracted methods. End-to-end min/max-heap ordering, exact
+    Dijkstra-vs-Bellman-Ford verification, 10,000-step differential fuzzing
+    against reference models, 2,000-step whitebox structural invariant checks,
+    wrap-around backward-shift compaction, and 4-way tournament lanes are
+    verified by unit tests with 100% line coverage across the 4 targets.
 
 ## 4. 4-Backend `--release` Benchmarks (WSL2 Local)
 
@@ -131,6 +149,17 @@ MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/heap --target all 
 | `bench_indexed_heap_decrease_priority_1000` | `21.61 µs` | `17.51 µs` | `24.07 µs` | `17.12 µs` |
 | `bench_indexed_heap_set_pop_1000` | `70.45 µs` | `39.49 µs` | `86.45 µs` | `36.16 µs` |
 
+### `TopK[Int32]` Streaming Selection vs `Array::sort` & `core/priority_queue` (`n = 10,000`)
+
+| Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
+| :--- | ---: | ---: | ---: | ---: |
+| `bench_top_k_largest_16_of_10000` | `5.24 µs` | `5.98 µs` | `10.01 µs` | `3.15 µs` |
+| `bench_array_sort_top_16_of_10000` | `543.48 µs` | `444.13 µs` | `518.17 µs` | `409.61 µs` |
+| `bench_top_k_largest_64_of_10000` | `7.73 µs` | `7.59 µs` | `13.14 µs` | `5.67 µs` |
+| `bench_core_pq_top_64_of_10000` | `37.91 µs` | `19.82 µs` | `25.94 µs` | `23.56 µs` |
+| `bench_top_k_smallest_16_of_10000` | `5.16 µs` | `5.90 µs` | `8.96 µs` | `2.86 µs` |
+| `bench_top_k_offer_streaming_10000` | `15.47 µs` | `11.11 µs` | `18.67 µs` | `6.48 µs` |
+
 ### Takeaways & Guidance
 
 - **Floyd `O(n)` construction (`build_1000`)**: Beats `core/priority_queue`
@@ -152,3 +181,10 @@ MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/heap --target all 
   duplicates are small; choose `IndexedHeap` when bounded `O(V)` memory,
   `remove(key)`, or frequent in-place `decrease_priority` / `change_priority`
   operations are needed, and `DaryHeap` when keys are not updated in place.
+- **Streaming fixed-`K` selection (`TopK`)**: Hoisting the threshold into a
+  register makes `TopK::largest_from(16, xs)` (`n = 10,000`) **130.0×** faster
+  than `Array::sort` on `native` (`3.15 µs`, `0.315 ns`/item), **103.7×** on
+  `wasm` (`5.24 µs`), **74.3×** on `wasm-gc` (`5.98 µs`), and **51.8×** on `js`
+  (`10.01 µs`), while `TopK::largest_from(64, xs)` beats a bounded
+  `core/priority_queue` across the 4 targets — **4.90×** on `wasm`, **4.16×**
+  on `native`, **2.61×** on `wasm-gc`, and **1.97×** on `js`.
