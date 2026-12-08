@@ -114,9 +114,10 @@ Applies to `@slot_map.SlotMap`, `@slot_map.DenseSlotMap`, and
 
 ## 6. Scanner & Hasher Conventions
 
-- **`heap` (`DaryHeap`, `IndexedHeap`)**:
+- **`heap` (`DaryHeap`, `IndexedHeap`, `TopK`)**:
   - `DaryHeap`: flat 4-ary min-heap exposing `DaryHeap(values, capacity~)` (`#alias(from_array)`), `from_iter`, `length`, `is_empty`, `capacity`, `reserve`, `shrink_to_fit`, `clear`, `peek`, `push`, `pop`, `push_pop`, `replace_top`, `retain`, `extract_if`, `each`, `iter`, `to_array`, `to_sorted_array`, `append_to`, `drain_into`, and `drain_sorted_into`.
   - `IndexedHeap`: addressable 4-ary min-priority-queue (`K -> P`) exposing `IndexedHeap(entries, capacity~)` (`#alias(from_array)`), `from_iter`, `length`, `is_empty`, `capacity`, `reserve`, `shrink_to_fit`, `clear`, `contains`, `get_priority`, `peek`, `set`, `decrease_priority`, `increase_priority`, `change_priority`, `pop`, `remove`, `each`, `iter`, `iter2`, `keys`, `priorities`, `to_array`, `append_to`, `drain_into`, and `drain_sorted_into`.
+  - `TopK`: fixed-`K` zero-allocation streaming selector exposing `largest`, `smallest`, `largest_from`, `smallest_from`, `largest_from_iter`, `smallest_from_iter`, `length`, `capacity`, `is_empty`, `is_full`, `is_largest`, `peek_threshold`, `offer`, `offer_all`, `offer_iter`, `merge`, `clear`, `each`, `iter`, `to_array`, `to_sorted_array`, `append_to`, `drain_into`, and `drain_sorted_into`.
 - **`cache` (`S3FifoCache`, `LruCache`, `TinyLfuSketch`, `CacheStats`)**:
   - `S3FifoCache` & `LruCache`: fixed-capacity bounded caches sharing Map verbs (`length`, `capacity`, `is_empty`, `is_full`, `contains`, `get`, `set`, `get_or_init`, `change`, `update`, `remove`, `clear`, `append_to`, `drain_into`, `to_array`, `iter`, `iter2`, `keys`, `values`) plus cache-specific `peek`, `set_evicting`, `stats` -> `#valtype CacheStats` (`hits`, `misses`, `evictions`, `hit_rate`), and `reset_stats`. `S3FifoCache` additionally exposes `small_length`, `main_length`, and `ghost_length`; `LruCache` exposes `pop_lru`, `peek_lru`, and `peek_mru`.
   - `TinyLfuSketch`: fixed-memory 4-bit frequency sketch exposing `increment` / `increment_hash` / `increment_hash32`, `estimate` / `estimate_hash` / `estimate_hash32`, `reset_halve`, `clear`, `capacity`, `sample_size`, and `add_count`.

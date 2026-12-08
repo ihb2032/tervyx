@@ -156,3 +156,39 @@ fn heap_probe_dist(
     slot - home + cap
   }
 }
+
+///|
+/// Clamps a requested `TopK` capacity `k` into `[0, HEAP_MAX_CAP]`.
+#inline
+fn topk_clamp_k(
+  k : Int32,
+) -> Int32 where {
+  proof_ensure: res => topk_clamp_k_ok(k, res),
+} {
+  if k <= 0 {
+    0
+  } else if k > HEAP_MAX_CAP {
+    HEAP_MAX_CAP
+  } else {
+    k
+  }
+}
+
+///|
+/// Computes the bounded length of a `TopK` selector after offering one item,
+/// proving `0 <= next_len <= cap` for every streaming admission step.
+#inline
+fn topk_next_len(
+  len : Int32,
+  cap : Int32,
+) -> Int32 where {
+  proof_require: 0 <= cap && cap <= HEAP_MAX_CAP,
+  proof_require: 0 <= len && len <= cap,
+  proof_ensure: next_len => topk_next_len_ok(len, cap, next_len),
+} {
+  if len < cap {
+    len + 1
+  } else {
+    cap
+  }
+}

@@ -74,6 +74,36 @@ pub impl[K, P] Default for IndexedHeap[K, P]
 pub impl[K : Eq, P : Eq] Eq for IndexedHeap[K, P]
 pub impl[K : @debug.Debug, P : @debug.Debug] @debug.Debug for IndexedHeap[K, P]
 
+pub struct TopK[T] {
+  // private fields
+}
+pub fn[T] TopK::append_to(Self[T], Array[T]) -> Unit
+pub fn[T] TopK::capacity(Self[T]) -> Int32
+pub fn[T] TopK::clear(Self[T]) -> Unit
+pub fn[T] TopK::drain_into(Self[T], Array[T]) -> Unit
+pub fn[T : Compare] TopK::drain_sorted_into(Self[T], Array[T]) -> Unit
+pub fn[T] TopK::each(Self[T], (T) -> Unit raise?) -> Unit raise?
+pub fn[T] TopK::is_empty(Self[T]) -> Bool
+pub fn[T] TopK::is_full(Self[T]) -> Bool
+pub fn[T] TopK::is_largest(Self[T]) -> Bool
+pub fn[T] TopK::iter(Self[T]) -> Iter[T]
+pub fn[T] TopK::largest(Int32) -> Self[T]
+pub fn[T : Compare] TopK::largest_from(Int32, ArrayView[T]) -> Self[T]
+pub fn[T : Compare] TopK::largest_from_iter(Int32, Iter[T]) -> Self[T]
+pub fn[T] TopK::length(Self[T]) -> Int32
+pub fn[T : Compare] TopK::merge(Self[T], Self[T]) -> Unit
+pub fn[T : Compare] TopK::offer(Self[T], T) -> Bool
+pub fn[T : Compare] TopK::offer_all(Self[T], ArrayView[T]) -> Unit
+pub fn[T : Compare] TopK::offer_iter(Self[T], Iter[T]) -> Unit
+pub fn[T] TopK::peek_threshold(Self[T]) -> T?
+pub fn[T] TopK::smallest(Int32) -> Self[T]
+pub fn[T : Compare] TopK::smallest_from(Int32, ArrayView[T]) -> Self[T]
+pub fn[T : Compare] TopK::smallest_from_iter(Int32, Iter[T]) -> Self[T]
+pub fn[T] TopK::to_array(Self[T]) -> Array[T]
+pub fn[T : Compare] TopK::to_sorted_array(Self[T]) -> Array[T]
+pub impl[T : Compare] Eq for TopK[T]
+pub impl[T : @debug.Debug] @debug.Debug for TopK[T]
+
 // Type aliases
 
 // Traits
