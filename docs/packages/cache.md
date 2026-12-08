@@ -1,123 +1,120 @@
-# `ihb2032/tervyx/cache` — Bounded Caching & Frequency Sketches (`TinyLfuSketch`, `LruCache`)
+# `ihb2032/tervyx/cache` — Bounded Caching & Frequency Sketches (`S3FifoCache`, `LruCache`, `TinyLfuSketch`)
 
 ## 1. Purpose, Cross-Language Selection & Tradeoffs
 
 Bounded in-memory caches and admission filters must deliver predictable `O(1)`
 hits, evictions, and frequency updates in fixed memory without per-entry node
-allocations or rehash latency spikes. `ihb2032/tervyx/cache` currently provides
-two complementary primitives:
+allocations or rehash latency spikes. `ihb2032/tervyx/cache` provides three
+complementary primitives sharing `#valtype @cache.CacheStats`:
 
-- **`@cache.LruCache[K, V]`** + **`#valtype @cache.CacheStats`**:
+- **`@cache.S3FifoCache[K, V]`** (default recommendation for mixed / scan-heavy
+  workloads):
+  - **Cross-language design influences**:
+    - **SOSP'23 `S3-FIFO`** (Yang et al.): splits fixed capacity into a Small
+      FIFO queue (~10% of capacity) to filter one-hit scans, a Main FIFO queue
+      (~90% of capacity) with 2-bit saturating frequencies (`0..=3`) for
+      second-chance eviction, and a fingerprint-based Ghost directory admitting
+      re-accessed victims straight into Main.
+    - **Zero linked-list mutation on hits**: `get` bumps a 2-bit counter packed
+      in `meta[s]` and becomes read-only once saturated at `3`, outperforming
+      strict-LRU promotion across the 4 targets (`3.56 ns`/hit on `native`).
+    - **OCaml Jane Street `Core`** single-lookup `change` / `update` and **Go
+      `Append`** `append_to` / `drain_into`.
+  - **Tradeoffs**:
+    - Retains hot working sets across one-hit sequential scans larger than cache
+      capacity (where strict LRU drops to 0% retention), while giving up strict
+      recency ordering (`peek_lru` / `pop_lru` belong to `LruCache`).
+- **`@cache.LruCache[K, V]`**:
   - **Cross-language design influences**:
     - **Flat SoA pool + intrusive `Int32` doubly-linked list** (systems C++ /
-      Rust `lru` slab pattern): stores entries in pre-allocated
-      `UninitializedArray[K]` / `UninitializedArray[V]` plus flat
-      `FixedArray[Int32]` `prev` / `next` link arrays, avoiding per-node GC
-      allocations on both hits and steady-state evictions.
-    - **Tombstone-free backward-shift open addressing** (Robin Hood /
-      backward-shift deletion at `<= 50%` load factor): reuses the LRU victim
-      slot in place and shifts displaced neighbors backward on eviction so probe
-      chains stay short without triggering full-table rehashes.
-    - **OCaml Jane Street `Core`**: single-lookup `change(k, (V?) -> V?)` and
-      `update(k, (V?) -> V)`.
-    - **Go `Append` buffer reuse**: `append_to(dst)` and `drain_into(dst)` export
-      entries in MRU-to-LRU order without intermediate arrays.
+      Rust `lru` slab pattern) with **tombstone-free backward-shift open
+      addressing** at `<= 50%` load factor.
+    - **OCaml Jane Street `Core`** `change` / `update` and **Go `Append`**
+      `append_to` / `drain_into`.
   - **Tradeoffs**:
-    - `LruCache` favors strict recency ordering and low per-hit overhead
-      (`4.28 ns` on `native`), while `S3FifoCache` (planned next) targets
-      scan-heavy workloads where one-hit scans would otherwise flush an LRU
-      working set.
+    - Provides exact deterministic MRU..LRU ordering (`peek_mru`, `peek_lru`,
+      `pop_lru`) and fast steady-state eviction (`15.05 ns` on `native`), but
+      one-hit scans larger than capacity can flush hot entries.
 - **`@cache.TinyLfuSketch`**:
   - **Cross-language design influences**:
-    - **Java Caffeine (`FrequencySketch` / Einziger-Friedman W-TinyLFU)**: 4-bit
-      saturating Count-Min Sketch (`0..=15`) with automatic halving aging once
-      recorded increments reach `10 * capacity()`, preventing stale hot items from
-      monopolizing frequency estimates indefinitely.
-    - **Caffeine 3.x cache-line blocking**: instead of touching 4 scattered random
-      words per operation, each key maps to a single 32-byte (4 × 64-bit word)
-      block holding its 4 independent rows, reducing both cache misses (4 -> 1)
-      and hash multiplications (6 -> 2).
+    - **Java Caffeine 3.x (`FrequencySketch` / W-TinyLFU)**: cache-line-blocked
+      4-bit saturating Count-Min Sketch (`0..=15`) with periodic SWAR halving
+      aging once increments reach `10 * capacity()`.
   - **Tradeoffs**:
-    - As a probabilistic Count-Min Sketch, `estimate` does not undercount prior to
-      aging (`estimate(k) >= min(true_count(k), 15)`), while rare hash collisions
-      can slightly overestimate cold keys — an ideal tradeoff for cache admission
-      at ~`8 bytes` per capacity unit (`16` counters per 64-bit word).
+    - Compact probabilistic frequency estimator (~`8 bytes` per capacity unit)
+      that does not undercount prior to aging, ideal for admission control and
+      heavy-hitter tracking.
 
 ## 2. MoonBit Data Layout & Multi-Backend Optimization
+
+### `S3FifoCache[K, V]`
+
+- **Packed queue + 2-bit frequency metadata (`cache/s3_fifo.mbt`)**:
+  - Shares the flat SoA pool (`UninitializedArray` `keys`/`vals`, `FixedArray[Int32]`
+    `hashes`, `prev`, `next`, plus fixed `<= 50%`-load `(bucket_slots, bucket_hashes)`
+    with tombstone-free backward-shift deletion and a 1-slot empty sentinel for
+    `capacity == 0`).
+  - Packs queue membership (`QUEUE_SMALL = 0`, `QUEUE_MAIN = 4`) and saturating
+    2-bit frequency (`0..=3`) into one `meta : FixedArray[Int32]`, so `get`
+    updates at most one `Int32` (and writes nothing once `freq == 3`), while
+    `remove` unlinks from Small or Main in `O(1)` time.
+- **4-way set-associative FIFO Ghost directory (`ghost_table`)**:
+  - Replacing a dual-array open-addressing Ghost ring + hash table (4 probe
+    loops + double indirection per Small eviction) with a single contiguous
+    `FixedArray[Int32]` of power-of-two 4-entry FIFO sets (16 bytes per set)
+    eliminated loops and backward shifts in Ghost lookup/push and halved Ghost
+    memory — speeding up `bench_s3_fifo_scan_evict_churn_1000` by **1.55×** on
+    `wasm` (`51.62 µs` -> **`33.29 µs`**), **1.36×** on `js` (`56.03 µs` ->
+    **`41.32 µs`**), **1.30×** on `wasm-gc` (`27.08 µs` -> **`20.81 µs`**),
+    and **1.24×** on `native` (`23.63 µs` -> **`19.10 µs`**), and speeding up
+    `bench_s3_fifo_mixed_hot_and_scan_1000` by **1.35×–1.61×** across the 4
+    targets.
+- **Zero-`BigInt` split-`Int32` stats counters (`js`)**:
+  - Same 30-bit/high-bit `Int32` counter pairs (`STAT_CARRY = 1 << 30`) as
+    `LruCache`, keeping V8 hot paths allocation-free while exposing exact
+    `Int64` fields in `#valtype CacheStats`.
 
 ### `LruCache[K, V]`
 
 - **Zero-allocation fixed SoA layout (`cache/lru_cache.mbt`)**:
   - `keys : UninitializedArray[K]` and `vals : UninitializedArray[V]` of length
     `max_cap` avoid `Option[K]` / `Option[V]` tag overhead.
-  - `hashes`, `prev`, `next` (`FixedArray[Int32]` of length `max_cap`) hold
-    cached 32-bit hashes and intrusive MRU..LRU links (`-1` sentinel).
-  - `(bucket_slots, bucket_hashes)` (`FixedArray[Int32]`, length
-    `index_cap >= 2 * max_cap`, power of two `>= 16`, or a 1-slot empty sentinel
-    when `max_cap == 0`) eliminate `len > 0` branches on lookup paths and keep
-    hash load factor `<= 50%`.
-- **Per-backend optimizations**:
-  - **Zero-`BigInt` split-`Int32` stats counters (`js`)**: storing `hits`,
-    `misses`, and `evictions` as 30-bit/high-bit `Int32` pairs
-    (`STAT_CARRY = 1 << 30`) keeps `get` and eviction hot paths on pure 32-bit
-    Smi arithmetic on V8 instead of allocating `BigInt.asUintN(64, ...)` per hit,
-    combining into exact `Int64` fields in `#valtype CacheStats`.
-  - **Direct `Hash::hash(key)` + inlined home-bucket fast path**: avoids
-    redundant secondary hash mixing (since MoonBit's `Hash::hash` already
-    finalizes xxHash32) and checks home bucket `h & index_mask` inline before
-    falling back to `find_slot_probe` on hash collisions.
-  - **Non-inlined `promote_non_head` + specialized `promote_tail_to_front`**:
-    keeps `LruCache::get` compact for `wasm-gc` and `native` register allocation
-    while handling steady-state tail reuse in `set` / `set_evicting` without
-    redundant head/tail branches.
+  - `hashes`, `prev`, `next` (`FixedArray[Int32]`) hold cached 32-bit hashes
+    and intrusive MRU..LRU links (`-1` sentinel).
+  - Direct `Hash::hash(key)` + sentinel zero-cap bucket + inlined home-bucket
+    fast path + non-inlined `promote_non_head` + specialized
+    `promote_tail_to_front` keep `get` and steady-state eviction tight across
+    the 4 targets.
 
 ### `TinyLfuSketch`
 
-- **`wasm`, `wasm-gc`, `native` (`cache/tiny_lfu_64.mbt`)**:
-  - Backed by `FixedArray[UInt64]` with length `words` (power of two `>= 8`),
-    grouped into `words / 4` contiguous 32-byte blocks (`block_mask = (words >> 2) - 1`).
-  - `increment_hash32` and `estimate_hash32` derive `s = spread32(h)` and
-    `lanes = (s ^ LANE_SEED) * LANE_SEED` using two 32-bit multiplications, then
-    access `table[base + 0..4]` inside one CPU cache line.
-- **`js` (`cache/tiny_lfu_js.mbt`)**:
-  - Backed by `FixedArray[UInt32]` of length `words * 2` (8 contiguous 32-bit
-    words per logical 32-byte block), staying **bit-exact** with `cache/tiny_lfu_64.mbt`
-    across `increment`, `increment_hash32`, `increment_hash`, `estimate*`, and
-    `reset_halve` while eliminating `BigInt` allocations on V8.
-- **Popcnt-free 4× unrolled SWAR `reset_halve()`**:
-  - Because `native` builds do not assume `-mpopcnt`, calling `UInt64::popcnt()`
-    in the aging loop fell back to software helper calls (`1.72 µs` for 16,384
-    counters). Accumulating 4 masked odd-bit words (`w & 0x1111...`) per
-    iteration keeps each nibble in `0..=4` (zero carry), allowing a single SWAR
-    byte-fold multiply to count 64 odd counters (32 on `js`) per iteration —
-    accelerating `reset_halve_1024` by **2.92×** on `native` (`1.72 µs` ->
-    **`589.11 ns`**) and **1.83×** on `js` (`3.42 µs` -> **`1.87 µs`**).
+- **`wasm`, `wasm-gc`, `native` (`cache/tiny_lfu_64.mbt`)** & **`js` (`cache/tiny_lfu_js.mbt`)**:
+  - 32-byte (4 × `UInt64`, or 8 × `UInt32` on `js`) cache-line-blocked layout
+    with bit-exact estimates and zero `BigInt` allocations on `js`.
+  - Popcnt-free 4× unrolled SWAR `reset_halve()` counts 64 odd counters (32 on
+    `js`) per iteration (**2.92×** faster on `native`, **1.83×** on `js`).
 
 ## 3. Invariants & Formal Verification
 
-- **Colocated Why3/Z3 formal verification (`cache/cache_common.mbt` + `cache/proof.mbtp`, `proof_enabled = true`, 10 proved goals)**:
-  - `TinyLfuSketch` (6 goals):
-    - `clamp_sketch_cap`: proves clamping into `[8, 2^26]`.
-    - `grow_sketch_pow2` & `sketch_table_words`: proves termination via
-      `sketch_grow_measure` and guarantees `words` stays within `[8, 2^26]` and
-      covers requested `capacity`.
-    - `sketch_sample_size`: proves `sample_size == words * 10` without signed
-      32-bit overflow (`80 <= sample <= 671,088,640`).
-    - `sketch_min4`: proves the returned Count-Min estimate is less than or equal
-      to each of the 4 row counters and equals at least one of them.
-    - `sketch_halved_size`: proves post-aging sample counts stay in
-      `[0, cur_size / 2]`.
-  - `LruCache` (4 goals):
-    - `clamp_cache_cap`: proves clamping into `[0, 2^27]`.
-    - `grow_cache_index` & `cache_index_cap`: proves termination via
-      `cache_index_measure` and guarantees `index_cap >= 16`, `index_cap >= 2 * max_cap`
-      (`<= 50%` load factor), and `index_cap <= 2^29` without overflow.
-    - `cache_probe_dist`: proves wrap-around probe distance stays in `[0, cap)`
-      with exact modular equivalence for backward-shift deletion.
-  - Scope note: `LruCache` and `TinyLfuSketch` contain `mut` fields, which
+- **Colocated Why3/Z3 formal verification (`cache/cache_common.mbt` + `cache/proof.mbtp`, `proof_enabled = true`, 15 proved goals)**:
+  - `TinyLfuSketch` (6 goals): `clamp_sketch_cap`, `grow_sketch_pow2`,
+    `sketch_table_words`, `sketch_sample_size`, `sketch_min4`,
+    `sketch_halved_size`.
+  - `LruCache` & shared index (4 goals): `clamp_cache_cap`, `grow_cache_index`,
+    `cache_index_cap` (`<= 50%` load factor without overflow),
+    `cache_probe_dist` (wrap-around backward-shift distance in `[0, cap)`).
+  - `S3FifoCache` (5 goals):
+    - `s3fifo_small_cap`: proves `small_cap == 0` when `max_cap <= 1` and
+      `1 <= small_cap < max_cap` when `max_cap >= 2` (leaving `main_cap >= 1`).
+    - `s3fifo_inc_freq` & `s3fifo_dec_freq`: proves saturating 2-bit frequency
+      transitions stay strictly in `[0, 3]`.
+    - `grow_ghost_sets` & `s3fifo_ghost_sets`: proves termination via
+      `ghost_sets_measure` and guarantees `sets * 4 >= main_cap` without
+      overflow (`sets <= 2^26`).
+  - Scope note: stateful cache structs contain `mut` fields, which
     `moonc-prove 1.0.0-rc1` (`[4207]`) does not yet allow inside contracted
-    methods. End-to-end recency, collision-chain backward shifting, 10,000-step
-    differential fuzzing against an ordered reference model, saturation, aging,
+    methods. End-to-end recency, scan-resistance, 10,000-step LRU differential
+    fuzzing, 5,000-step S3-FIFO structural invariant checking, collision chains,
     and cross-backend parity are verified by unit tests with 100% line coverage
     across the 4 targets.
 
@@ -125,6 +122,16 @@ two complementary primitives:
 
 Environment: **AMD Ryzen 7 7840HS** (16 CPUs), `Linux 6.18.58.1-microsoft-standard-WSL2`,
 MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/cache --target all --release`.
+
+### `S3FifoCache[Int32, Int32]` (capacity 256, 1,000 operations/run)
+
+| Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
+| :--- | ---: | ---: | ---: | ---: |
+| `bench_s3_fifo_hit_1000` | `5.98 µs` | `5.49 µs` | `7.44 µs` | `3.56 µs` |
+| `bench_s3_fifo_peek_1000` | `5.67 µs` | `4.64 µs` | `5.79 µs` | `2.39 µs` |
+| `bench_s3_fifo_scan_evict_churn_1000` | `33.29 µs` | `20.81 µs` | `41.32 µs` | `19.10 µs` |
+| `bench_s3_fifo_mixed_hot_and_scan_1000` | `14.80 µs` | `14.04 µs` | `19.72 µs` | `11.10 µs` |
+| `bench_lru_mixed_hot_and_scan_1000` | `16.01 µs` | `13.30 µs` | `17.81 µs` | `10.78 µs` |
 
 ### `LruCache[Int32, Int32]` (capacity 256, 1,000 operations/run)
 
@@ -149,19 +156,18 @@ MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/cache --target all
 
 ### Takeaways & Guidance
 
-- **`LruCache` hits (`get` with MRU promotion)**: Beats `core/Map` LRU
-  simulation across the 4 targets (**9.32×** on `wasm`, **6.84×** on `native`
-  at `4.28 ns`/hit, **5.72×** on `js`, **4.07×** on `wasm-gc`).
-- **`LruCache` steady-state eviction churn (`set_evicting`)**: Reuses the victim
-  slot in place with zero heap allocation, beating `core/Map` LRU churn by
-  **5.65×** on `wasm`, **4.94×** on `wasm-gc`, **4.80×** on `native`
-  (`15.05 ns`/evict-insert), and **3.61×** on `js`.
-- **`LruCache` non-promoting lookup (`peek`)**: Reaches **`2.63 ns`** on
-  `native` (**1.15×** faster than `core/Map::get`) and **`5.74 ns`** on `wasm`
-  (**1.01×**).
-- **`TinyLfuSketch` frequency updates (`increment_hash32`)**: Beats `core/Map`
-  frequency counting across the 4 targets (**6.53×** on `wasm`, **3.47×** on
-  `native`, **2.64×** on `wasm-gc`, **2.57×** on `js`) in fixed 8 KiB memory
-  with zero heap allocations.
-- **`TinyLfuSketch` aging (`reset_halve`)**: Halves 16,384 four-bit counters in
-  **`589.11 ns`** on `native` (~`0.036 ns`/counter) and **`1.87 µs`** on `js`.
+- **Read-heavy & scan-heavy workloads (`S3FifoCache`)**: Zero linked-list
+  pointer updates on hits make `S3FifoCache::get` **1.17×–1.70× faster than
+  `LruCache::get`** and **6.92×–10.88× faster than `core/Map` LRU simulation**
+  (`3.56 ns`/hit on `native`, `5.49 ns` on `wasm-gc`, `5.98 ns` on `wasm`,
+  `7.44 ns` on `js`), while 4-way set-associative Ghost filtering keeps scan
+  churn at `33.29 µs` on `wasm` (**6.23×** vs `core/Map`) and `19.10 µs` on
+  `native` (**3.79×**).
+- **Strict recency workloads (`LruCache`)**: Beats `core/Map` LRU simulation on
+  hits (**4.07×–9.32×**, `4.28 ns`/hit on `native`) and eviction churn
+  (**3.61×–5.65×**, `14.58 µs` on `wasm-gc`, `15.05 µs` on `native`), with
+  `peek` beating `core/Map::get` on `native` (**1.15×**) and `wasm` (**1.01×**).
+- **Admission & frequency counting (`TinyLfuSketch`)**: Beats `core/Map`
+  frequency updates across the 4 targets (**2.57×–6.53×**, `4.90 µs` on
+  `native`) and halves 16,384 four-bit counters in `589.11 ns` on `native` and
+  `1.87 µs` on `js`.
