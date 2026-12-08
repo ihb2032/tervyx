@@ -99,3 +99,48 @@ predicate probe_dist_ok(slot : Int32, home : Int32, cap : Int32, dist : Int32) {
     dist == slot - home + cap
   })
 }
+
+///|
+predicate s3fifo_small_cap_ok(max_cap : Int32, small_cap : Int32) {
+  if max_cap <= 1 {
+    small_cap == 0
+  } else {
+    1 <= small_cap && small_cap < max_cap
+  }
+}
+
+///|
+predicate freq2_inc_ok(freq : Int32, res : Int32) {
+  if freq < 3 {
+    res == freq + 1 && 0 <= res && res <= 3
+  } else {
+    res == 3
+  }
+}
+
+///|
+predicate freq2_dec_ok(freq : Int32, res : Int32) {
+  if freq > 0 {
+    res == freq - 1 && 0 <= res && res <= 3
+  } else {
+    res == 0
+  }
+}
+
+///|
+fn ghost_sets_measure(cur : Int32, target : Int32) -> Int32 {
+  if cur >= target {
+    0
+  } else {
+    target - cur
+  }
+}
+
+///|
+predicate s3fifo_ghost_sets_ok(main_cap : Int32, sets : Int32) {
+  if main_cap <= 0 {
+    sets == 0
+  } else {
+    sets >= 1 && sets * 4 >= main_cap && sets <= 67108864
+  }
+}

@@ -43,7 +43,7 @@ import {
 | `ihb2032/tervyx/flat_map` | Single-probe SwissTable `FlatHashMap` / `FlatHashSet`, unboxed `IntMap`, contiguous `SortedFlatMap` | [docs/packages/flat_map.md](docs/packages/flat_map.md) |
 | `ihb2032/tervyx/btree` | High-fanout cache-friendly `BTreeMap` & `BTreeSet` (single-traversal `change`, flat-cursor `iter`/`range`, `range_into`) | [docs/packages/btree.md](docs/packages/btree.md) |
 | `ihb2032/tervyx/ring` | Fixed-capacity monotonic `head`/`tail` `RingBuf` & streaming `ByteRing` (two-segment blits, cross-wrap `@memscan` `read_until` framing) | [docs/packages/ring.md](docs/packages/ring.md) |
-| `ihb2032/tervyx/cache` | Flat SoA `LruCache` + `#valtype CacheStats` & cache-line-blocked 4-bit W-TinyLFU `TinyLfuSketch` (tombstone-free backward shift, SWAR aging, zero-`BigInt` `js` paths) | [docs/packages/cache.md](docs/packages/cache.md) |
+| `ihb2032/tervyx/cache` | Scan-resistant `S3FifoCache` (SOSP'23, 4-way FIFO Ghost, zero list mutation on hit), flat SoA `LruCache`, `#valtype CacheStats`, & 4-bit W-TinyLFU `TinyLfuSketch` | [docs/packages/cache.md](docs/packages/cache.md) |
 
 ## Quick Examples
 
@@ -77,7 +77,7 @@ handbook for complete cross-backend tables):
 - **`slot_map`**: Flat `FixedArray` SoA `SlotMap::get` beats `core/Map` across the 4 targets (**1.52×–3.46×**, down to `732.22 ns` on `native`), and `DenseSlotMap` fragmented iteration leads by **1.40×–7.18×**.
 - **`small_vec`**: Both `SmallVec4` and `SmallVec8` beat `Array` across the 4 targets; `SmallBitSet` inline operations beat `core/Map` by **24.7×** on `js` (`18.63 ns` via zero-`BigInt` 32-bit split), **23.5×** on `native` (`18.14 ns`), **11.2×** on `wasm`, and **7.92×** on `wasm-gc`.
 - **`ring`**: Monotonic `head`/`tail` `RingBuf` beats `core/deque` across the 4 targets on sliding-window `push_overwrite` (**1.12×–1.79×**, `1.00 µs` on `native`), bounded `try_push_back` + `pop_front` (**1.14×–5.33×**, `1.00 µs` on `native`), contiguous `each` (**1.18×–9.46×**), and bulk `append_to` (**1.70×–12.43×**, `27.99 ns` on `native`); `ByteRing` beats `core/buffer` on 4 KiB streaming I/O (**1.36×–3.32×**) and scans 4 KiB across wrap boundaries in `106.07 ns` on `native` (**17.0×**) and `149.63 ns` on `wasm` (**34.9×**).
-- **`cache`**: Flat SoA `LruCache` beats `core/Map` LRU simulation across the 4 targets on promoting hits (**4.07×–9.32×**, `4.28 µs` on `native`) and steady-state eviction churn (**3.61×–5.65×**, `14.58 µs` on `wasm-gc`, `15.05 µs` on `native`); cache-line-blocked `TinyLfuSketch` beats `core/Map` frequency updates across the 4 targets (**2.57×–6.53×**, `4.90 µs` on `native`) and halves 16,384 four-bit counters via SWAR masking in `589.11 ns` on `native` and `1.87 µs` on `js` (zero `BigInt`).
+- **`cache`**: Scan-resistant `S3FifoCache` beats `LruCache` on hits (**1.17×–1.70×**, `3.56 µs` on `native`, `5.49 µs` on `wasm-gc`) and `core/Map` LRU simulation by **6.92×–10.88×**; flat SoA `LruCache` beats `core/Map` LRU simulation on hits (**4.07×–9.32×**, `4.28 µs` on `native`) and eviction churn (**3.61×–5.65×**, `14.58 µs` on `wasm-gc`, `15.05 µs` on `native`); cache-line-blocked `TinyLfuSketch` beats `core/Map` frequency updates (**2.57×–6.53×**, `4.90 µs` on `native`) and halves 16,384 four-bit counters in `589.11 ns` on `native` and `1.87 µs` on `js`.
 
 ## Formal Verification & Quality Gates
 
@@ -86,11 +86,11 @@ Core algorithmic invariants that fit `moonc-prove 1.0.0-rc1` (generic
 `7/8` probe termination and doubling growth, `SmallBitSet` word/bit addressing,
 `SlotMap` `Key::null`/`is_null`/`version` contracts, B-Tree INV2 split balance,
 `RingBuf` & `ByteRing` power-of-two sizing, segment & slice bounds,
-`TinyLfuSketch` & `LruCache` sizing, Count-Min `min4`, halving, & probe-distance bounds,
+`TinyLfuSketch`, `LruCache`, & `S3FifoCache` sizing, 2-bit freq saturation, Ghost bounds, Count-Min `min4`, halving, & probe-distance bounds,
 and `memscan` inner byte-range verification) are machine-checked by Why3 + Z3
 `4.12.6` directly inside the owning packages (`memscan`, `small_vec`,
 `slot_map`, `flat_map`, `btree`, `ring`, and `cache`, each with `proof_enabled = true` and a
-colocated `proof.mbtp`) via `moon prove` on Linux CI (33 proved goals).
+colocated `proof.mbtp`) via `moon prove` on Linux CI (38 proved goals).
 
 Enable the local pre-commit hook:
 

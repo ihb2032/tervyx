@@ -53,6 +53,39 @@ pub fn[K, V] LruCache::values(Self[K, V]) -> Iter[V]
 pub impl[K : Eq, V : Eq] Eq for LruCache[K, V]
 pub impl[K : @debug.Debug, V : @debug.Debug] @debug.Debug for LruCache[K, V]
 
+pub struct S3FifoCache[K, V] {
+  // private fields
+}
+pub fn[K, V] S3FifoCache::S3FifoCache(Int32) -> Self[K, V]
+pub fn[K, V] S3FifoCache::append_to(Self[K, V], Array[(K, V)]) -> Unit
+pub fn[K, V] S3FifoCache::capacity(Self[K, V]) -> Int32
+pub fn[K : Eq + Hash, V] S3FifoCache::change(Self[K, V], K, (V?) -> V? raise?) -> Unit raise?
+pub fn[K, V] S3FifoCache::clear(Self[K, V]) -> Unit
+pub fn[K : Eq + Hash, V] S3FifoCache::contains(Self[K, V], K) -> Bool
+pub fn[K, V] S3FifoCache::drain_into(Self[K, V], Array[(K, V)]) -> Unit
+pub fn[K : Eq + Hash, V] S3FifoCache::get(Self[K, V], K) -> V?
+pub fn[K : Eq + Hash, V] S3FifoCache::get_or_init(Self[K, V], K, () -> V raise?) -> V raise?
+pub fn[K, V] S3FifoCache::ghost_length(Self[K, V]) -> Int32
+pub fn[K, V] S3FifoCache::is_empty(Self[K, V]) -> Bool
+pub fn[K, V] S3FifoCache::is_full(Self[K, V]) -> Bool
+pub fn[K, V] S3FifoCache::iter(Self[K, V]) -> Iter[(K, V)]
+pub fn[K, V] S3FifoCache::iter2(Self[K, V]) -> Iter2[K, V]
+pub fn[K, V] S3FifoCache::keys(Self[K, V]) -> Iter[K]
+pub fn[K, V] S3FifoCache::length(Self[K, V]) -> Int32
+pub fn[K, V] S3FifoCache::main_length(Self[K, V]) -> Int32
+pub fn[K : Eq + Hash, V] S3FifoCache::peek(Self[K, V], K) -> V?
+pub fn[K : Eq + Hash, V] S3FifoCache::remove(Self[K, V], K) -> V?
+pub fn[K, V] S3FifoCache::reset_stats(Self[K, V]) -> Unit
+pub fn[K : Eq + Hash, V] S3FifoCache::set(Self[K, V], K, V) -> V?
+pub fn[K : Eq + Hash, V] S3FifoCache::set_evicting(Self[K, V], K, V) -> (K, V)?
+pub fn[K, V] S3FifoCache::small_length(Self[K, V]) -> Int32
+pub fn[K, V] S3FifoCache::stats(Self[K, V]) -> CacheStats
+pub fn[K, V] S3FifoCache::to_array(Self[K, V]) -> Array[(K, V)]
+pub fn[K : Eq + Hash, V] S3FifoCache::update(Self[K, V], K, (V?) -> V raise?) -> Unit raise?
+pub fn[K, V] S3FifoCache::values(Self[K, V]) -> Iter[V]
+pub impl[K : Eq, V : Eq] Eq for S3FifoCache[K, V]
+pub impl[K : @debug.Debug, V : @debug.Debug] @debug.Debug for S3FifoCache[K, V]
+
 pub struct TinyLfuSketch {
   // private fields
 }

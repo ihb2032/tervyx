@@ -194,6 +194,99 @@ fn cache_probe_dist(
 }
 
 ///|
+/// Computes the S3-FIFO Small queue capacity (~10% of `max_cap`, at least `1`
+/// when `max_cap >= 2`, leaving `main_cap = max_cap - small_cap >= 1`).
+fn s3fifo_small_cap(
+  max_cap : Int32,
+) -> Int32 where {
+  proof_require: max_cap >= 0,
+  proof_require: max_cap <= CACHE_MAX_CAP,
+  proof_ensure: small_cap => s3fifo_small_cap_ok(max_cap, small_cap),
+} {
+  if max_cap <= 1 {
+    0
+  } else {
+    let tenth = max_cap / 10
+    if tenth < 1 {
+      1
+    } else {
+      tenth
+    }
+  }
+}
+
+///|
+/// Saturating 2-bit frequency increment (`0..=3`) for S3-FIFO entries.
+#inline
+fn s3fifo_inc_freq(
+  freq : Int32,
+) -> Int32 where {
+  proof_require: 0 <= freq && freq <= 3,
+  proof_ensure: res => freq2_inc_ok(freq, res),
+} {
+  if freq < 3 {
+    freq + 1
+  } else {
+    3
+  }
+}
+
+///|
+/// Saturating 2-bit frequency decrement (`0..=3`) for S3-FIFO Main queue
+/// second-chance reinsertion.
+#inline
+fn s3fifo_dec_freq(
+  freq : Int32,
+) -> Int32 where {
+  proof_require: 0 <= freq && freq <= 3,
+  proof_ensure: res => freq2_dec_ok(freq, res),
+} {
+  if freq > 0 {
+    freq - 1
+  } else {
+    0
+  }
+}
+
+///|
+fn grow_ghost_sets(
+  cur : Int32,
+  target : Int32,
+) -> Int32 where {
+  proof_require: cur >= 1,
+  proof_require: cur <= 67108864,
+  proof_require: target >= 1,
+  proof_require: target <= 33554432,
+  proof_decrease: ghost_sets_measure(cur, target),
+  proof_ensure: res => res >= target && res >= 1 && res <= 67108864,
+} {
+  if cur >= target {
+    cur
+  } else {
+    grow_ghost_sets(cur * 2, target)
+  }
+}
+
+///|
+/// Computes the power-of-two number of 4-way FIFO Ghost sets (`sets * 4 >=
+/// main_cap`, `sets <= 2^25`) for `S3FifoCache`.
+fn s3fifo_ghost_sets(
+  main_cap : Int32,
+) -> Int32 where {
+  proof_require: main_cap >= 0,
+  proof_require: main_cap <= CACHE_MAX_CAP,
+  proof_ensure: sets => s3fifo_ghost_sets_ok(main_cap, sets),
+} {
+  if main_cap <= 0 {
+    0
+  } else {
+    let q = main_cap / 4
+    let target = if q * 4 < main_cap { q + 1 } else { q }
+    grow_ghost_sets(1, target)
+  }
+}
+
+///|
 /// Fast single-multiply 32-bit avalanche mixer (zero `BigInt` on `js`).
 #inline
 fn spread32(h : UInt32) -> UInt32 {
