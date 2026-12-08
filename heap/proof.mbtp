@@ -27,3 +27,37 @@ predicate heap_next_cap_ok(cur_cap : Int32, min_needed : Int32, res : Int32) {
 predicate heap_last_parent_ok(len : Int32, p : Int32) {
   0 <= p && p < len && p * 4 + 1 < len && (p + 1) * 4 + 1 >= len
 }
+
+///|
+fn heap_index_measure(cur : Int32, target : Int32) -> Int32 {
+  if cur >= target {
+    0
+  } else {
+    target - cur
+  }
+}
+
+///|
+predicate heap_index_cap_ok(min_entries : Int32, res : Int32) {
+  if min_entries <= 0 {
+    res == 0
+  } else {
+    res >= 16 && res >= min_entries * 2 && res <= 536870912
+  }
+}
+
+///|
+predicate heap_probe_dist_ok(
+  slot : Int32,
+  home : Int32,
+  cap : Int32,
+  dist : Int32,
+) {
+  0 <= dist &&
+  dist < cap &&
+  (if slot >= home {
+    dist == slot - home
+  } else {
+    dist == slot - home + cap
+  })
+}

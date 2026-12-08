@@ -94,3 +94,65 @@ fn heap_last_parent(
 } {
   (len - 2) / 4
 }
+
+///|
+/// Maximum indexed-heap entry count (`2^27`), keeping `<= 50%` load sparse
+/// bucket count (`<= 2^28`, doubled `<= 2^29`) free of signed 32-bit overflow.
+const INDEXED_MAX_CAP : Int32 = 134217728
+
+///|
+fn grow_heap_index(
+  cur : Int32,
+  target : Int32,
+) -> Int32 where {
+  proof_require: cur >= 16,
+  proof_require: cur <= 536870912,
+  proof_require: target >= 2,
+  proof_require: target <= 268435456,
+  proof_decrease: heap_index_measure(cur, target),
+  proof_ensure: res => res >= target && res >= 16 && res <= 536870912,
+} {
+  if cur >= target {
+    cur
+  } else {
+    grow_heap_index(cur * 2, target)
+  }
+}
+
+///|
+/// Computes the smallest power-of-two sparse bucket count (`0`, or `>= 16`
+/// and `>= 2 * min_entries`) guaranteeing `<= 50%` load factor for
+/// `IndexedHeap`'s tombstone-free open-addressing position table.
+fn heap_index_cap(
+  min_entries : Int32,
+) -> Int32 where {
+  proof_require: min_entries <= INDEXED_MAX_CAP,
+  proof_ensure: res => heap_index_cap_ok(min_entries, res),
+} {
+  if min_entries <= 0 {
+    0
+  } else {
+    grow_heap_index(16, min_entries * 2)
+  }
+}
+
+///|
+/// Computes wrap-around linear-probing distance from `home` to `slot` in a
+/// table of size `cap` without division (used by backward-shift deletion).
+#inline
+fn heap_probe_dist(
+  slot : Int32,
+  home : Int32,
+  cap : Int32,
+) -> Int32 where {
+  proof_require: cap > 0,
+  proof_require: 0 <= slot && slot < cap,
+  proof_require: 0 <= home && home < cap,
+  proof_ensure: dist => heap_probe_dist_ok(slot, home, cap, dist),
+} {
+  if slot >= home {
+    slot - home
+  } else {
+    slot - home + cap
+  }
+}

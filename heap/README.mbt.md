@@ -1,13 +1,18 @@
 # `ihb2032/tervyx/heap`
 
-Cache-friendly priority queue primitives built around a flat 4-ary heap layout,
-starting with `DaryHeap[T]`:
+Cache-friendly priority queue primitives built around a flat 4-ary heap layout:
 
 - **`DaryHeap[T]`**: 4-ary min-heap backed by a flat `UninitializedArray[T]`
   buffer with half the tree height (`log4 n`) of a binary heap, hole-based
   `sift_up` / `sift_down`, unrolled 4-way tournament child selection, Floyd's
   `O(n)` bottom-up `heapify`, Python `heapq`-style single-sift `push_pop` and
   `replace_top`, and Go-style `append_to` / `drain_into` / `drain_sorted_into`.
+- **`IndexedHeap[K, P]`**: addressable 4-ary min-priority queue mapping unique
+  keys `K : Eq + Hash` to priorities `P : Compare` with `O(1)` lookup
+  (`contains`, `get_priority`, `peek`), `O(log n)` in-place priority updates
+  (`set`, `decrease_priority`, `increase_priority`, OCaml-style
+  `change_priority`) and arbitrary-key `remove` via a direct
+  `buckets[pos]` <-> `bucket_pos[b]` bijection.
 
 See [docs/packages/heap.md](../docs/packages/heap.md) for memory layout,
 Why3/Z3 formal verification, and 4-backend benchmarks.
@@ -32,5 +37,31 @@ test {
   h.drain_sorted_into(sorted)
   assert_eq(sorted, [4, 5, 7, 8, 9])
   assert_true(h.is_empty())
+}
+```
+
+### Addressable `IndexedHeap[K, P]` Priority Relaxation
+
+```mbt check
+///|
+test {
+  let pq : @heap.IndexedHeap[String, Int32] = IndexedHeap([
+    ("a", 50),
+    ("b", 20),
+    ("c", 35),
+  ])
+  assert_eq(pq.peek(), Some(("b", 20)))
+
+  // Relax `"a"` to a lower priority in O(log n) without duplicate entries.
+  assert_true(pq.decrease_priority("a", 5))
+  assert_eq(pq.peek(), Some(("a", 5)))
+
+  // Atomic 4-way transition via `change_priority`.
+  pq.change_priority("c", cur => cur.map(p => p - 25))
+  assert_eq(pq.remove("b"), Some(20))
+
+  let out : Array[(String, Int32)] = []
+  pq.drain_sorted_into(out)
+  assert_eq(out, [("a", 5), ("c", 10)])
 }
 ```
