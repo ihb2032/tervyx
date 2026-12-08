@@ -147,3 +147,61 @@ fn can_erase_to_empty(
 ) -> Bool {
   ctrl.unsafe_get((idx + 1) & mask) == CTRL_EMPTY
 }
+
+///|
+fn IntSet::find_slot(self : IntSet, key : Int32, h : UInt32) -> Int32 {
+  let mask = self.mask
+  let tag = h2_tag(h)
+  let ctrl = self.ctrl
+  let keys = self.keys_buf
+  for idx = h1_index(h, mask) {
+    let c = ctrl.unsafe_get(idx)
+    if c == tag {
+      if keys.unsafe_get(idx) == key {
+        return idx
+      }
+    } else if c == CTRL_EMPTY {
+      return -1
+    }
+    continue (idx + 1) & mask
+  }
+}
+
+///|
+fn IntSet::find_or_prepare_insert(
+  self : IntSet,
+  key : Int32,
+  h : UInt32,
+) -> Int32 {
+  let mask = self.mask
+  let tag = h2_tag(h)
+  let ctrl = self.ctrl
+  let keys = self.keys_buf
+  let mut first_avail = -1
+  for idx = h1_index(h, mask) {
+    let c = ctrl.unsafe_get(idx)
+    if c == tag {
+      if keys.unsafe_get(idx) == key {
+        return idx
+      }
+    } else if c == CTRL_EMPTY {
+      let dst = if first_avail >= 0 { first_avail } else { idx }
+      return -(dst + 1)
+    } else if c == CTRL_DELETED && first_avail < 0 {
+      first_avail = idx
+    }
+    continue (idx + 1) & mask
+  }
+}
+
+///|
+fn IntSet::find_insert_slot(self : IntSet, h : UInt32) -> Int32 {
+  let mask = self.mask
+  let ctrl = self.ctrl
+  for idx = h1_index(h, mask) {
+    if (ctrl.unsafe_get(idx).to_int() & 0x80) != 0 {
+      return idx
+    }
+    continue (idx + 1) & mask
+  }
+}

@@ -1,7 +1,8 @@
 # `ihb2032/tervyx/flat_map`
 
-Flat open-addressed SwissTable hash maps (`FlatHashMap`, `FlatHashSet`),
-unboxed integer-keyed `IntMap`, and contiguous ordered `SortedFlatMap`.
+Flat open-addressed SwissTable hash maps and sets (`FlatHashMap`,
+`FlatHashSet`), unboxed integer containers (`IntMap`, `IntSet`), and
+contiguous ordered `SortedFlatMap`.
 
 > **Key contract note**: `FlatHashMap` and `FlatHashSet` require consistent
 > `Eq` and `Hash` (`a == b` implies `a.hash() == b.hash()`). `SortedFlatMap`
@@ -17,8 +18,9 @@ strategies, Why3/Z3 verification, and 4-backend benchmarks.
   H2 control tags, `7/8` max load (proved by Why3/Z3 to preserve empty probe
   terminators), `V128` 16-byte SIMD probing on `wasm` / `native`, and fused
   H2-tagged linear probing on `wasm-gc` / `js`.
-- **`IntMap`**: primitive-specialized SwissTable storing unboxed `Int32` keys
-  directly in `FixedArray[Int32]` without generic `Hash`/`Eq` dispatch.
+- **`IntMap` / `IntSet`**: primitive-specialized SwissTables storing unboxed
+  `Int32` keys directly in `FixedArray[Int32]` without generic `Hash`/`Eq`
+  dispatch (`IntSet` drops the value buffer completely for `5` bytes/slot).
 - **`SortedFlatMap`**: dual parallel `FixedArray` buffers with Why3/Z3-proved
   `lower_bound` / `upper_bound` / binary search for read-heavy ordered maps.
 
@@ -38,7 +40,7 @@ test {
 }
 ```
 
-### Unboxed Integer Map (`IntMap`) & Set Algebra (`FlatHashSet`)
+### Unboxed Integer Map (`IntMap`), Set (`IntSet`), & Set Algebra (`FlatHashSet`)
 
 ```mbt check
 ///|
@@ -46,6 +48,11 @@ test {
   let counts = @flat_map.IntMap([(1, 10), (2, 20)])
   counts.update(1, prev => prev.unwrap_or(0) + 5)
   assert_eq(counts.get(1), Some(15))
+
+  let ids1 = @flat_map.IntSet([1, 2, 3])
+  let ids2 = @flat_map.IntSet([2, 3, 4])
+  assert_eq(ids1.intersection(ids2), IntSet([2, 3]))
+  assert_true(ids1.difference(ids2).contains(1))
 
   let s1 = @flat_map.FlatHashSet([1, 2, 3])
   let s2 = @flat_map.FlatHashSet([2, 3, 4])

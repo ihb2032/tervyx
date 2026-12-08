@@ -100,6 +100,37 @@ pub impl[V] Default for IntMap[V]
 pub impl[V : Eq] Eq for IntMap[V]
 pub impl[V : @debug.Debug] @debug.Debug for IntMap[V]
 
+pub struct IntSet {
+  // private fields
+}
+#alias(from_array)
+pub fn IntSet::IntSet(ArrayView[Int32], capacity? : Int32) -> Self
+pub fn IntSet::append_to(Self, Array[Int32]) -> Unit
+pub fn IntSet::capacity(Self) -> Int32
+pub fn IntSet::clear(Self) -> Unit
+pub fn IntSet::contains(Self, Int32) -> Bool
+pub fn IntSet::difference(Self, Self) -> Self
+pub fn IntSet::drain_into(Self, Array[Int32]) -> Unit
+pub fn IntSet::each(Self, (Int32) -> Unit raise?) -> Unit raise?
+pub fn IntSet::extract_if(Self, (Int32) -> Bool raise?, Array[Int32]) -> Unit raise?
+pub fn IntSet::from_iter(Iter[Int32]) -> Self
+pub fn IntSet::insert(Self, Int32) -> Bool
+pub fn IntSet::intersection(Self, Self) -> Self
+pub fn IntSet::is_disjoint(Self, Self) -> Bool
+pub fn IntSet::is_empty(Self) -> Bool
+pub fn IntSet::is_subset(Self, Self) -> Bool
+pub fn IntSet::iter(Self) -> Iter[Int32]
+pub fn IntSet::length(Self) -> Int32
+pub fn IntSet::remove(Self, Int32) -> Bool
+pub fn IntSet::reserve(Self, Int32) -> Unit
+pub fn IntSet::retain(Self, (Int32) -> Bool raise?) -> Unit raise?
+pub fn IntSet::shrink_to_fit(Self) -> Unit
+pub fn IntSet::to_array(Self) -> Array[Int32]
+pub fn IntSet::union(Self, Self) -> Self
+pub impl Default for IntSet
+pub impl Eq for IntSet
+pub impl @debug.Debug for IntSet
+
 pub struct SortedFlatMap[K, V] {
   // private fields
 }
