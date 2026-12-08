@@ -1,0 +1,10 @@
+import {
+  "moonbitlang/core/debug",
+}
+
+import {
+  "moonbitlang/core/bench",
+  "moonbitlang/core/priority_queue",
+} for "test"
+
+proof_enabled = true

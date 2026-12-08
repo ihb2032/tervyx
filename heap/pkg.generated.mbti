@@ -1,0 +1,45 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ihb2032/tervyx/heap"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct DaryHeap[T] {
+  // private fields
+}
+#alias(from_array)
+pub fn[T : Compare] DaryHeap::DaryHeap(ArrayView[T], capacity? : Int32) -> Self[T]
+pub fn[T] DaryHeap::append_to(Self[T], Array[T]) -> Unit
+pub fn[T] DaryHeap::capacity(Self[T]) -> Int32
+pub fn[T] DaryHeap::clear(Self[T]) -> Unit
+pub fn[T] DaryHeap::drain_into(Self[T], Array[T]) -> Unit
+pub fn[T : Compare] DaryHeap::drain_sorted_into(Self[T], Array[T]) -> Unit
+pub fn[T] DaryHeap::each(Self[T], (T) -> Unit raise?) -> Unit raise?
+pub fn[T : Compare] DaryHeap::extract_if(Self[T], (T) -> Bool raise?, Array[T]) -> Unit raise?
+pub fn[T : Compare] DaryHeap::from_iter(Iter[T]) -> Self[T]
+pub fn[T] DaryHeap::is_empty(Self[T]) -> Bool
+pub fn[T] DaryHeap::iter(Self[T]) -> Iter[T]
+pub fn[T] DaryHeap::length(Self[T]) -> Int32
+pub fn[T] DaryHeap::peek(Self[T]) -> T?
+pub fn[T : Compare] DaryHeap::pop(Self[T]) -> T?
+pub fn[T : Compare] DaryHeap::push(Self[T], T) -> Unit
+pub fn[T : Compare] DaryHeap::push_pop(Self[T], T) -> T
+pub fn[T : Compare] DaryHeap::replace_top(Self[T], T) -> T?
+pub fn[T] DaryHeap::reserve(Self[T], Int32) -> Unit
+pub fn[T : Compare] DaryHeap::retain(Self[T], (T) -> Bool raise?) -> Unit raise?
+pub fn[T] DaryHeap::shrink_to_fit(Self[T]) -> Unit
+pub fn[T] DaryHeap::to_array(Self[T]) -> Array[T]
+pub fn[T : Compare] DaryHeap::to_sorted_array(Self[T]) -> Array[T]
+pub impl[T] Default for DaryHeap[T]
+pub impl[T : Compare] Eq for DaryHeap[T]
+pub impl[T : @debug.Debug] @debug.Debug for DaryHeap[T]
+
+// Type aliases
+
+// Traits
