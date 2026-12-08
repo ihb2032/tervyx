@@ -1,11 +1,12 @@
-# `ihb2032/tervyx/filter` — Cache-Line Probabilistic Filters (`SplitBlockBloom`)
+# `ihb2032/tervyx/filter` — Cache-Line & Static Probabilistic Filters (`SplitBlockBloom`, `BinaryFuse8`, `BinaryFuse16`)
 
 ## 1. Purpose, Cross-Language Selection & Tradeoffs
 
 LSM-tree SSTables, columnar storage engines (Apache Parquet / Arrow), and
 distributed join pushdowns rely on probabilistic set-membership filters to
 reject absent keys before touching disk or large hash tables.
-`ihb2032/tervyx/filter` starts with `@filter.SplitBlockBloom` (depending on
+`ihb2032/tervyx/filter` ships dynamic `@filter.SplitBlockBloom` alongside
+static `@filter.BinaryFuse8` and `@filter.BinaryFuse16` (depending on
 `ihb2032/tervyx/hash` with zero third-party dependencies):
 
 - **Cross-language design influences**:
@@ -21,7 +22,21 @@ reject absent keys before touching disk or large hash tables.
   - **Bitwise set algebra**: `union_with` and `intersect_with` combine
     same-sized filters in place using 8× unrolled word loops (one 256-bit block
     per iteration).
+  - **Graf & Lemire 3-wise Binary Fuse Filters (C++ `fastfilter` / Rust `xorf`)**:
+    `BinaryFuse8` and `BinaryFuse16` solve a 3-hypergraph peeling system over
+    immutable key sets (`from_hashes`, `from_bytes_keys`, `from_strings`,
+    `from_ints`), achieving `~9` bits/key at `~0.39%` (`1/256`) FPR for
+    `BinaryFuse8` and `~18` bits/key at `~0.0015%` (`1/65,536`) FPR for
+    `BinaryFuse16`, answering queries in 3 array loads and 2 XORs.
 - **Tradeoffs**:
+  - Choose **`SplitBlockBloom`** when keys arrive incrementally, when bitwise
+    `union_with` / `intersect_with` across shards is needed, or when Apache
+    Parquet SBBF wire compatibility is required.
+  - Choose **`BinaryFuse8`** / **`BinaryFuse16`** for immutable key sets
+    (SSTables, Parquet row-group dictionaries, static allowlists): they beat
+    Bloom filters in both memory density (`~9` bits/key at `0.39%` FPR vs
+    `~13` bits/key for `SplitBlockBloom` at `1%` FPR) and constant-time 3-load
+    lookup predictability, at the cost of offline `O(n)` peeling construction.
   - Compared to a classic Kirsch-Mitzenmacher Bloom filter that scatters `k = 7`
     probes across the bit array, `SplitBlockBloom` uses roughly `~10–13%` more
     bits for the same false-positive rate (due to per-block Poisson variance,
@@ -57,10 +72,25 @@ reject absent keys before touching disk or large hash tables.
     `contains_int` negative lookups by **8.8×** (`1.07 ms` -> `121.89 µs`)
     while remaining bit-for-bit identical to `filter/split_block_u64.mbt` on
     `wasm`, `wasm-gc`, and `native`.
+- **3-wise Binary Fuse segment alignment & zero-`BigInt` `js` (`filter/binary_fuse.mbt`, `filter/binary_fuse_js.mbt`, `filter/binary_fuse_u64.mbt`)**:
+  - `BinaryFuse8` stores unboxed `FixedArray[Byte]` (`1` byte/slot) and
+    `BinaryFuse16` stores unboxed `FixedArray[UInt16]` (`2` bytes/slot).
+  - Power-of-two `seg_len` guarantees XORing `h0 + seg_len` and
+    `h0 + 2 * seg_len` with offsets `< seg_len` keeps `(h0, h1, h2)` in three
+    strictly distinct, in-bounds aligned blocks (`b`, `b + 1`, `b + 2`) with
+    zero self-loop edges.
+  - Construction attempts direct `O(n)` peeling first (zero sort overhead for
+    unique inputs) and deduplicates once on a first peeling failure before
+    retrying deterministic seeds up to 100 times.
+  - `filter/binary_fuse_js.mbt` stores pre-split `(seed_lo, seed_hi)` and
+    computes exact 32-bit `mulhi_u32` (`bfuse_fastrange32`) + double `mix64`
+    without allocating JS `BigInt` objects, speeding up `contains_int` on `js`
+    by **3.2×** (`948.27 µs` -> `287.97 µs`) while matching
+    `filter/binary_fuse_u64.mbt` bit-for-bit.
 
 ## 3. Invariants & Formal Verification
 
-- **Colocated Why3/Z3 formal verification (`filter/filter_common.mbt` + `filter/proof.mbtp`, `proof_enabled = true`, 6 proved goals)**:
+- **Colocated Why3/Z3 formal verification (`filter/filter_common.mbt` + `filter/proof.mbtp`, `proof_enabled = true`, 10 proved goals)**:
   - `grow_filter_pow2`: proves power-of-two doubling terminates and stays within
     `[1, 2^25]`.
   - `sbbf_num_blocks`: proves returned block counts satisfy `1 <= res <= 2^25`
@@ -73,12 +103,20 @@ reject absent keys before touching disk or large hash tables.
     `[0, num_blocks * 8)` without signed 32-bit overflow.
   - `sbbf_block_bytes`: proves `num_blocks * 32` stays strictly within
     `[32, 1 GiB]` without signed 32-bit overflow.
-  - Unit tests (`filter/split_block_test.mbt`, `filter/split_block_wbtest.mbt`)
-    verify zero false negatives on 10,000 keys, empirical FPR `< 1.5%` at
-    `fp_rate=0.01`, exact Parquet single-block bit placement, cross-backend
-    bit-exact parity between `insert_int` and `insert_hash(@hash.hash_int)`,
-    serialized round-trips, and the 8 short-circuit lanes with 100% line
-    coverage.
+  - `bfuse_seg_count_len`: proves `seg_count * seg_len` stays within
+    `[seg_len, 2^28]` without overflow.
+  - `bfuse_array_len`: proves `seg_count_len + 2 * seg_len` satisfies
+    `3 * seg_len <= array_len <= 268,959,744` and `seg_count_len < array_len`.
+  - `bfuse_h1_base` & `bfuse_h2_base`: prove the second and third segment base
+    slots `h0 + seg_len` and `h0 + 2 * seg_len` stay strictly within
+    `[seg_len, seg_count_len + seg_len)` and
+    `[2 * seg_len, seg_count_len + 2 * seg_len)`.
+  - Unit tests (`filter/split_block_test.mbt`, `filter/split_block_wbtest.mbt`,
+    `filter/binary_fuse_test.mbt`, `filter/binary_fuse_wbtest.mbt`) verify zero
+    false negatives on 10,000 keys, empirical FPR bounds (`< 1.5%` for
+    `SplitBlockBloom`, `< 0.9%` for `BinaryFuse8`, `< 0.05%` for
+    `BinaryFuse16`), automatic duplicate key deduplication, cross-backend
+    bit-exact parity, serialization validation, and 100% line coverage.
 
 ## 4. 4-Backend `--release` Benchmarks (WSL2 Local)
 
@@ -97,6 +135,17 @@ MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/filter --target al
 | `bench_sbbf_contains_hash_hit_10000` (pre-hashed) | `64.32 µs` | `62.57 µs` | `466.27 µs` | `40.27 µs` |
 | `bench_sbbf_insert_hash_10000` (pre-hashed) | `73.96 µs` | `69.38 µs` | `476.42 µs` | `43.17 µs` |
 
+### `BinaryFuse8` & `BinaryFuse16` (`n = 10,000` keys: `12.8 KiB` / `25.6 KiB`, 10,000 ops)
+
+| Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
+| :--- | ---: | ---: | ---: | ---: |
+| `bench_bfuse8_build_10000` (3-hypergraph peeling) | `199.22 µs` | `234.23 µs` | `4.67 ms` | `177.44 µs` |
+| `bench_bfuse8_contains_hash_miss_10000` | `53.86 µs` | `41.78 µs` | `915.67 µs` | `31.16 µs` |
+| `bench_bfuse16_contains_hash_miss_10000` | `50.25 µs` | `40.75 µs` | `948.27 µs` | `29.05 µs` |
+| `bench_bfuse8_contains_int_miss_10000` | `73.35 µs` | `56.56 µs` | `291.11 µs` | `44.16 µs` |
+| `bench_bfuse8_contains_int_hit_10000` | `76.22 µs` | `70.23 µs` | `294.08 µs` | `42.30 µs` |
+| `bench_bfuse16_contains_int_miss_10000` | `78.82 µs` | `56.14 µs` | `287.97 µs` | `36.72 µs` |
+
 ### Takeaways & Guidance
 
 - **Out-of-L2 cache locality (`2 MiB` filter, `l3_hit_10000_of_1m`)**:
@@ -112,3 +161,10 @@ MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/filter --target al
   JavaScript `BigInt`, prefer `insert_int` / `contains_int` (or `insert` /
   `contains`) over `insert_hash` / `contains_hash` on `js` hot paths to stay
   completely `BigInt`-free.
+- **Static `BinaryFuse8` / `BinaryFuse16` density & throughput**: Builds a
+  10,000-key `BinaryFuse8` (`12.8 KiB`, `~10.2` bits/key at `~0.39%` FPR;
+  `~9.0` bits/key at `n = 1M`) in `177.44 µs` on `native` (~`56M` keys/sec) and
+  `199.22 µs` on `wasm` (~`50M` keys/sec), while probing pre-hashed keys in
+  `29.05–31.16 µs` (`2.9–3.1 ns`/lookup) on `native` and `40.75–41.78 µs` on
+  `wasm-gc`. Zero-`BigInt` 32-bit `contains_int` runs **3.2×** faster than
+  `UInt64` `contains_hash` on `js`.
