@@ -46,6 +46,7 @@ import {
 | `ihb2032/tervyx/cache` | Scan-resistant `S3FifoCache` (SOSP'23, 4-way FIFO Ghost, zero list mutation on hit), flat SoA `LruCache`, `#valtype CacheStats`, & 4-bit W-TinyLFU `TinyLfuSketch` | [docs/packages/cache.md](docs/packages/cache.md) |
 | `ihb2032/tervyx/index_map` | Insertion-ordered Dense SoA + Sparse SwissTable `IndexMap` & `IndexSet` (`O(1)` `get_index` / `swap_remove` / `pop`, `shift_remove`, stable `sort_keys` / `sort`, cached-hash set algebra) | [docs/packages/index_map.md](docs/packages/index_map.md) |
 | `ihb2032/tervyx/heap` | Flat 4-ary min-heap `DaryHeap`, addressable `IndexedHeap` (`O(log n)` `decrease_priority` / `change_priority` / `remove`), & zero-allocation streaming `TopK` | [docs/packages/heap.md](docs/packages/heap.md) |
+| `ihb2032/tervyx/filter` | Apache Parquet-compatible single-cache-line 256-bit `SplitBlockBloom` (bitwise `union_with` / `intersect_with`, little-endian serialization, zero-`BigInt` `js` integer hashing) | [docs/packages/filter.md](docs/packages/filter.md) |
 
 ## Quick Examples
 
@@ -82,6 +83,7 @@ handbook for complete cross-backend tables):
 - **`cache`**: Scan-resistant `S3FifoCache` beats `LruCache` on hits (**1.17×–1.70×**, `3.56 µs` on `native`, `5.49 µs` on `wasm-gc`) and `core/Map` LRU simulation by **6.92×–10.88×**; flat SoA `LruCache` beats `core/Map` LRU simulation on hits (**4.07×–9.32×**, `4.28 µs` on `native`) and eviction churn (**3.61×–5.65×**, `14.58 µs` on `wasm-gc`, `15.05 µs` on `native`); cache-line-blocked `TinyLfuSketch` beats `core/Map` frequency updates (**2.57×–6.53×**, `4.90 µs` on `native`) and halves 16,384 four-bit counters in `589.11 ns` on `native` and `1.87 µs` on `js`.
 - **`index_map`**: Dense SoA + Sparse SwissTable `IndexMap` beats `core/Map` across the 4 targets on 1,000-key insertion (**1.02×–5.29×**, `5.52 µs` on `native`), dense `each` (**1.02×–4.22×**, `537.48 ns` on `wasm-gc`), and `swap_remove` (**1.08×–3.20×**); `IndexSet` beats built-in `Set` across the 4 targets on dense `each` (**1.24×–3.84×**, `447.71 ns` on `wasm-gc`) and cached-hash `intersection` (**1.26×–4.19×**, `2.58 µs` on `native`).
 - **`heap`**: Flat 4-ary `DaryHeap` beats `core/priority_queue` across the 4 targets on Floyd `O(n)` build (**1.34×–16.13×**, `1.12 µs` on `native`), 1,000 `push` + `pop` (**1.27×–6.93×**, `11.37 µs` on `native`), and fused `push_pop` (**3.47×–15.21×**, `940.20 ns` on `native`); addressable `IndexedHeap` beats lazy `core/priority_queue` Dijkstra on `wasm` (**3.53×**), `native` (**2.45×**, `11.52 µs`), and `wasm-gc` (**1.13×**); streaming `TopK` (`k=16`, `n=10,000`) beats `Array::sort` by **51.8×–130.0×** (`3.15 µs` on `native`) and beats bounded `core/priority_queue` (`k=64`) across the 4 targets (**1.97×–4.90×**).
+- **`filter`**: Single-cache-line `SplitBlockBloom` (`2 MiB`) beats a classic 7-probe Bloom filter on hits across the 4 targets (**1.13×–6.67×**, `65.05 µs` on `native`, `212.79 µs` on `js`), and rejects 10,000 absent `Int32` keys at ~10× smaller footprint than `@flat_map.FlatHashSet` in `21.10 µs` on `native` (**1.84×**), `33.88 µs` on `wasm-gc` (**1.79×**), and `45.85 µs` on `wasm` (**2.14×**).
 
 ## Formal Verification & Quality Gates
 
@@ -93,10 +95,11 @@ Core algorithmic invariants that fit `moonc-prove 1.0.0-rc1` (generic
 `TinyLfuSketch`, `LruCache`, & `S3FifoCache` sizing, 2-bit freq saturation, Ghost bounds, Count-Min `min4`, halving, & probe-distance bounds,
 `IndexMap` SwissTable `7/8` load, dense growth, & swap-remove bounds,
 `DaryHeap`, `IndexedHeap`, & `TopK` 4-ary parent-child bijection, child-range, Floyd heapify, `<= 50%` hash-index sizing, circular probe-distance, & bounded streaming-length invariants,
+`SplitBlockBloom` power-of-two block sizing, shift bounds, word-index, & byte-length safety,
 and `memscan` inner byte-range verification) are machine-checked by Why3 + Z3
 `4.12.6` directly inside the owning packages (`memscan`, `small_vec`,
-`slot_map`, `flat_map`, `btree`, `ring`, `cache`, `index_map`, and `heap`, each with `proof_enabled = true` and a
-colocated `proof.mbtp`) via `moon prove` on Linux CI (53 proved goals).
+`slot_map`, `flat_map`, `btree`, `ring`, `cache`, `index_map`, `heap`, and `filter`, each with `proof_enabled = true` and a
+colocated `proof.mbtp`) via `moon prove` on Linux CI (59 proved goals).
 
 Enable the local pre-commit hook:
 

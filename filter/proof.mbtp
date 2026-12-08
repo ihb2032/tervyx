@@ -1,0 +1,54 @@
+///|
+fn filter_pow2_measure(cur : Int32, target : Int32) -> Int32 {
+  if cur >= target {
+    0
+  } else {
+    target - cur
+  }
+}
+
+///|
+predicate sbbf_num_blocks_ok(min_blocks : Int32, res : Int32) {
+  1 <= res &&
+  res <= 33554432 &&
+  (if min_blocks <= 1 {
+    res == 1
+  } else {
+    res >= min_blocks
+  })
+}
+
+///|
+fn log2_measure(x : Int32) -> Int32 {
+  if x <= 1 {
+    0
+  } else {
+    x
+  }
+}
+
+///|
+predicate sbbf_block_shift_ok(num_blocks : Int32, shift : Int32) {
+  0 <= shift &&
+  shift <= 31 &&
+  (if num_blocks <= 1 {
+    shift == 0
+  } else {
+    1 <= shift && shift <= 31
+  })
+}
+
+///|
+predicate sbbf_word_index_ok(
+  block_idx : Int32,
+  lane : Int32,
+  num_blocks : Int32,
+  idx : Int32,
+) {
+  0 <= idx && idx < num_blocks * 8 && idx == block_idx * 8 + lane
+}
+
+///|
+predicate sbbf_block_bytes_ok(num_blocks : Int32, bytes : Int32) {
+  32 <= bytes && bytes <= 1073741824 && bytes == num_blocks * 32
+}

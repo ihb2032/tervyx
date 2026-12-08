@@ -1,0 +1,48 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ihb2032/tervyx/filter"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct SplitBlockBloom {
+  // private fields
+}
+pub fn SplitBlockBloom::SplitBlockBloom(expected_items~ : Int32, fp_rate? : Double) -> Self
+pub fn SplitBlockBloom::bit_size(Self) -> Int64
+pub fn SplitBlockBloom::byte_size(Self) -> Int32
+pub fn SplitBlockBloom::clear(Self) -> Unit
+pub fn[T : Hash] SplitBlockBloom::contains(Self, T) -> Bool
+pub fn SplitBlockBloom::contains_bytes(Self, BytesView) -> Bool
+pub fn SplitBlockBloom::contains_hash(Self, UInt64) -> Bool
+pub fn SplitBlockBloom::contains_int(Self, Int32) -> Bool
+pub fn SplitBlockBloom::contains_int64(Self, Int64) -> Bool
+pub fn SplitBlockBloom::contains_string(Self, StringView) -> Bool
+pub fn SplitBlockBloom::contains_uint64(Self, UInt64) -> Bool
+pub fn SplitBlockBloom::copy(Self) -> Self
+pub fn SplitBlockBloom::fill_ratio(Self) -> Double
+pub fn SplitBlockBloom::from_blocks(Int32) -> Self
+pub fn SplitBlockBloom::from_bytes(BytesView) -> Self?
+pub fn[T : Hash] SplitBlockBloom::insert(Self, T) -> Unit
+pub fn SplitBlockBloom::insert_bytes(Self, BytesView) -> Unit
+pub fn SplitBlockBloom::insert_hash(Self, UInt64) -> Unit
+pub fn SplitBlockBloom::insert_int(Self, Int32) -> Unit
+pub fn SplitBlockBloom::insert_int64(Self, Int64) -> Unit
+pub fn SplitBlockBloom::insert_string(Self, StringView) -> Unit
+pub fn SplitBlockBloom::insert_uint64(Self, UInt64) -> Unit
+pub fn SplitBlockBloom::intersect_with(Self, Self) -> Bool
+pub fn SplitBlockBloom::is_empty(Self) -> Bool
+pub fn SplitBlockBloom::num_blocks(Self) -> Int32
+pub fn SplitBlockBloom::to_bytes(Self) -> Bytes
+pub fn SplitBlockBloom::union_with(Self, Self) -> Bool
+pub impl Eq for SplitBlockBloom
+pub impl @debug.Debug for SplitBlockBloom
+
+// Type aliases
+
+// Traits
