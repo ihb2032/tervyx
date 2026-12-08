@@ -1,0 +1,48 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ihb2032/tervyx/ring"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct RingBuf[T] {
+  // private fields
+}
+pub fn[T] RingBuf::RingBuf(Int32) -> Self[T]
+pub fn[T] RingBuf::append_to(Self[T], Array[T]) -> Unit
+pub fn[T] RingBuf::as_views(Self[T]) -> (ArrayView[T], ArrayView[T])
+pub fn[T] RingBuf::back(Self[T]) -> T?
+pub fn[T] RingBuf::capacity(Self[T]) -> Int32
+pub fn[T] RingBuf::clear(Self[T]) -> Unit
+pub fn[T] RingBuf::drain_into(Self[T], Array[T]) -> Unit
+pub fn[T] RingBuf::each(Self[T], (T) -> Unit raise?) -> Unit raise?
+pub fn[T] RingBuf::extract_if(Self[T], (T) -> Bool raise?, Array[T]) -> Unit raise?
+pub fn[T] RingBuf::from_array(ArrayView[T], capacity? : Int32) -> Self[T]
+pub fn[T] RingBuf::from_iter(Iter[T], Int32) -> Self[T]
+pub fn[T] RingBuf::front(Self[T]) -> T?
+pub fn[T] RingBuf::get(Self[T], Int32) -> T?
+pub fn[T] RingBuf::is_empty(Self[T]) -> Bool
+pub fn[T] RingBuf::is_full(Self[T]) -> Bool
+pub fn[T] RingBuf::iter(Self[T]) -> Iter[T]
+pub fn[T] RingBuf::length(Self[T]) -> Int32
+pub fn[T] RingBuf::pop_back(Self[T]) -> T?
+pub fn[T] RingBuf::pop_front(Self[T]) -> T?
+pub fn[T] RingBuf::push_overwrite(Self[T], T) -> T?
+pub fn[T] RingBuf::push_overwrite_front(Self[T], T) -> T?
+pub fn[T] RingBuf::remaining_capacity(Self[T]) -> Int32
+pub fn[T] RingBuf::retain(Self[T], (T) -> Bool raise?) -> Unit raise?
+pub fn[T] RingBuf::set(Self[T], Int32, T) -> Bool
+pub fn[T] RingBuf::to_array(Self[T]) -> Array[T]
+pub fn[T] RingBuf::try_push_back(Self[T], T) -> Bool
+pub fn[T] RingBuf::try_push_front(Self[T], T) -> Bool
+pub impl[T : Eq] Eq for RingBuf[T]
+pub impl[T : @debug.Debug] @debug.Debug for RingBuf[T]
+
+// Type aliases
+
+// Traits

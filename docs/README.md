@@ -1,7 +1,7 @@
 # Tervyx Design & Benchmark Handbook
 
 `ihb2032/tervyx` is a zero-third-party-dependency, high-performance core
-extension library for [MoonBit](https://www.moonbitlang.com/) 1.0. Its 6 public
+extension library for [MoonBit](https://www.moonbitlang.com/) 1.0. Its public
 sub-packages can be imported independently, target `wasm`, `wasm-gc`, `js`, and
 `native`, and include colocated Why3/Z3 formal verification (`moon prove`) as a
 CI gate.
@@ -18,8 +18,8 @@ ecosystems, adapted to MoonBit's memory model and 4 compilation targets:
 | **.NET** (`System.Buffers.SearchValues`) | Precompiled 256-byte lookup table & 4-bit nibble-LUT SIMD byte-set matching | [`memscan`](packages/memscan.md) (`@memscan.SearchValues`) |
 | **OCaml** (Jane Street `Core`) | Single-lookup atomic state transitions `change(k, (V?) -> V?)` and `update(k, (V?) -> V)` | [`flat_map`](packages/flat_map.md), [`btree`](packages/btree.md), [`slot_map`](packages/slot_map.md) |
 | **Go** (`Append`-into-dst) | Caller-buffer reuse without intermediate allocations (`append_to`, `drain_into`, `range_into`, `find_all_byte_into`) | Containers & [`memscan`](packages/memscan.md) |
-| **Java** (Agrona / `fastutil` / `Arrays`) | Primitive-specialized unboxed `IntMap` avoiding `Option` boxing & trait dispatch; unboxed `Int32` binary-search encoding (`>= 0` hit, `-(slot + 1)` miss) | [`flat_map`](packages/flat_map.md) (`@flat_map.IntMap`), [`btree`](packages/btree.md) |
-| **MoonBit 1.0 + Why3/Z3** | `UninitializedArray[T]` zero-`Option` backing storage, `#valtype`, `V128` SIMD layering, colocated `moon prove` contracts | `memscan`, `small_vec`, `slot_map`, `flat_map`, `btree` |
+| **Java / Linux (`kfifo` / Agrona / `fastutil`)** | Monotonic `head`/`tail` power-of-two circular buffer; primitive-specialized unboxed `IntMap` avoiding `Option` boxing & trait dispatch; unboxed `Int32` binary-search encoding (`>= 0` hit, `-(slot + 1)` miss) | [`ring`](packages/ring.md) (`@ring.RingBuf`), [`flat_map`](packages/flat_map.md) (`@flat_map.IntMap`), [`btree`](packages/btree.md) |
+| **MoonBit 1.0 + Why3/Z3** | `UninitializedArray[T]` zero-`Option` backing storage, `#valtype`, `V128` SIMD layering, colocated `moon prove` contracts | `memscan`, `small_vec`, `slot_map`, `flat_map`, `btree`, `ring` |
 
 ## Documentation Index
 
@@ -40,6 +40,7 @@ verification, and same-machine 4-backend `--release` benchmarks:
 | `ihb2032/tervyx/slot_map` | `#valtype Key`, `SlotMap`, `DenseSlotMap`, `SecondaryMap` | Direct contracts on `Key::null`/`is_null`/`version` (`slot_map/key.mbt`) & `clamp_nonneg` | [packages/slot_map.md](packages/slot_map.md) |
 | `ihb2032/tervyx/flat_map` | `FlatHashMap`, `FlatHashSet`, `IntMap`, `SortedFlatMap` | Direct contracts on `max_load_for`, `next_pow2_cap`, `max_cap`, `sorted_lower_bound`, `sorted_upper_bound`, `sorted_search` + `flat_map/proof.mbtp` | [packages/flat_map.md](packages/flat_map.md) |
 | `ihb2032/tervyx/btree` | `BTreeMap`, `BTreeSet` (min degree 8, 7..15 keys/node) | Direct contracts on `search_keys` (`K : Compare` binary search) and `btree_split_counts` + `btree/proof.mbtp` | [packages/btree.md](packages/btree.md) |
+| `ihb2032/tervyx/ring` | Fixed-cap `RingBuf` (monotonic `head`/`tail`, back-pressure, sliding-window overwrite, zero-copy `as_views`) | Direct contracts on `clamp_ring_cap`, `grow_ring_pow2`, `ring_phys_cap`, `ring_first_len` in `ring/ring_common.mbt` + `ring/proof.mbtp` | [packages/ring.md](packages/ring.md) |
 
 > **Scope note on `moonc-prove 1.0.0-rc1`**: Contracts (`where { proof_require / proof_ensure }`) live directly on live production functions in each owning package (`proof_enabled = true` + colocated `proof.mbtp`, zero separate shadow proof sub-packages). Current toolchain boundaries shape what can be contracted directly today:
 > 1. Structs with `mut` fields are not yet supported inside contracted functions (`[4207]`).
@@ -58,6 +59,7 @@ tables in each package handbook):
 - **`slot_map`**: Flat `FixedArray` SoA `SlotMap::get(1000)` beats `core/Map` across `wasm`, `wasm-gc`, `js`, and `native` (**1.52×–3.46×**, down to `732.22 ns` on `native`); `DenseSlotMap` (**1.40×–7.18×**) and `SlotMap` (**1.08×–5.09×**) fragmented iteration both beat `core/Map` across the 4 targets.
 - **`flat_map`**: Single-probe unboxed `IntMap` beats `core/hashmap` on both `1000`-key insert (`wasm` **2.94×**, `native` **1.47×**, `wasm-gc` **1.22×**, `js` **1.06×**) and hit (`js` **1.47×**, `wasm-gc` **1.46×**, `wasm` **1.24×**, `native` **1.23×** at `1.99 µs`) across the 4 targets, plus miss on `wasm` (**1.91×**) and `js` (**1.40×**); `SortedFlatMap` (`n = 128`) beats `core/sorted_map` on `wasm` (**1.73×**) and `native` (**1.27×**, `651.38 ns`).
 - **`btree`**: `BTreeMap` sequential insert (`1000` keys) beats `core/sorted_map` across the 4 targets (**2.11×–8.49×**, down to `20.78 µs` on `wasm-gc` and `30.55 µs` on `native`); borrowed `Node::get_rec` + unrolled radix-2 search reaches `17.78 µs` on `wasm` (**3.29×** vs `core/sorted_map`) and `9.62 µs` on `wasm-gc`; parallel flat-cursor iteration beats `core/sorted_map` on `native` (**1.39×**), `wasm` (**1.09×**), and `wasm-gc` (**1.05×**).
+- **`ring`**: Monotonic `head`/`tail` `RingBuf` beats `core/deque` across the 4 targets on sliding-window `push_overwrite` (**1.12×–1.79×**, `1.00 µs` on `native`), bounded `try_push_back` + `pop_front` (**1.14×–5.33×**, `1.00 µs` on `native`), contiguous `each` (**1.18×–9.46×**), and bulk `append_to` (**1.70×–12.43×**, down to `27.99 ns` on `native`).
 
 ## Reproducing Verification & Benchmarks
 
