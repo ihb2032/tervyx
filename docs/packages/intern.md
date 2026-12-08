@@ -1,13 +1,14 @@
-# `ihb2032/tervyx/intern` — Zero-Allocation-on-Hit Interning (`Symbol`, `StringInterner`)
+# `ihb2032/tervyx/intern` — Zero-Allocation-on-Hit Interning (`Symbol`, `StringInterner`, `BytesInterner`)
 
 ## 1. Purpose, Cross-Language Selection & Tradeoffs
 
-Compilers, lexers, JSON/SQL parsers, and columnar dictionary encoders repeatedly
-encounter the same identifier slices inside larger input buffers. Interning
-replaces variable-length strings with compact 32-bit `#valtype Symbol` handles,
-cutting memory usage and turning string equality into a single integer
-comparison. `ihb2032/tervyx/intern` starts with `@intern.Symbol` and
-`@intern.StringInterner` (depending on `ihb2032/tervyx/internal/simd_probe` on
+Compilers, lexers, JSON/SQL parsers, binary protocol decoders, and columnar
+dictionary encoders repeatedly encounter the same identifier or header slices
+inside larger input buffers. Interning replaces variable-length strings and
+byte slices with compact 32-bit `#valtype Symbol` handles, cutting memory usage
+and turning slice equality into a single integer comparison.
+`ihb2032/tervyx/intern` ships `@intern.Symbol`, `@intern.StringInterner`, and
+`@intern.BytesInterner` (depending on `ihb2032/tervyx/internal/simd_probe` on
 `wasm`/`native` with zero third-party dependencies):
 
 - **Cross-language design influences**:
@@ -23,11 +24,12 @@ comparison. `ihb2032/tervyx/intern` starts with `@intern.Symbol` and
     tombstones, enabling an unconditional 1-load home-bucket fast path for both
     hits and misses.
 - **Tradeoffs**:
-  - `StringInterner` is append-only (supporting `clear()` to reset the entire
-    pool, not per-symbol deletion). That keeps `Symbol` indices dense and stable
-    (`0..<length()`) and avoids tombstone probe degradation.
-  - For callers that already own a `String`, `intern_string(s)` stores `s`
-    directly on a miss without copying.
+  - `StringInterner` and `BytesInterner` are append-only (supporting `clear()`
+    to reset the entire pool, not per-symbol deletion). That keeps `Symbol`
+    indices dense and stable (`0..<length()`) and avoids tombstone probe
+    degradation.
+  - For callers that already own a `String` or `Bytes`, `intern_string(s)` and
+    `intern_bytes(b)` store the owned value directly on a miss without copying.
 
 ## 2. MoonBit Data Layout & Multi-Backend Optimization
 
@@ -35,11 +37,12 @@ comparison. `ihb2032/tervyx/intern` starts with `@intern.Symbol` and
   - Encodes `Symbol::null()` as `0` and live indices `0..2^27 - 1` as
     `index + 1` in a single `Int32` (zero heap boxing, zero `>>> 0` coercions
     on `js`, insertion-ordered `Compare`).
-- **Zero-`BigInt` 32-bit `StringView` hashing (`intern/intern_common.mbt`)**:
+- **Zero-`BigInt` 32-bit slice hashing (`intern/intern_common.mbt`)**:
   - `hash_string_view32` processes 2 UTF-16 code units (32 bits) per iteration
-    followed by a Murmur3 `fmix32` finalizer, producing full-avalanche H1/H2
-    bits with zero `BigInt` allocations on `js` and zero `String` allocations
-    on the 4 targets.
+    and `hash_bytes_view32` processes 4 bytes (32 bits) per iteration, both
+    finishing with a Murmur3 `fmix32` finalizer to produce full-avalanche H1/H2
+    bits with zero `BigInt` allocations on `js` and zero slice copies on the 4
+    targets.
 - **Target-specialized probing (`intern/probe_simd.mbt` vs `intern/probe_scalar.mbt`)**:
   - `wasm` / `native`: 1-load home-bucket fast path for hits and empty misses,
     falling back to 16-byte `V128` SIMD group matching on collisions.
@@ -69,8 +72,9 @@ comparison. `ihb2032/tervyx/intern` starts with `@intern.Symbol` and
   - `intern_grow_pow2` & `intern_next_pow2_cap`: prove power-of-two growth
     terminates within `[16, 2^28]` and meets the `7/8` load bound.
   - Unit tests (`intern/string_interner_test.mbt`,
-    `intern/string_interner_wbtest.mbt`) verify slice interning (ASCII &
-    Unicode), 2,000-step model equivalence against `Map[String, Symbol]`,
+    `intern/string_interner_wbtest.mbt`, `intern/bytes_interner_test.mbt`,
+    `intern/bytes_interner_wbtest.mbt`) verify slice interning (ASCII, Unicode,
+    and binary NUL/high bytes), 2,000-step model equivalence against `Map`,
     rehash & `reserve` & `clear`, and forced multi-group 16-byte SIMD/scalar
     collision traversal with 100% line coverage.
 
@@ -89,6 +93,15 @@ MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/intern --target al
 | `bench_core_map_intern_unique_1000` | `157.47 µs` | `86.42 µs` | `98.17 µs` | `60.96 µs` |
 | `bench_string_interner_resolve_1000` | `9.46 µs` | `1.12 µs` | `1.68 µs` | `1.21 µs` |
 
+### `BytesInterner` vs `Map[Bytes, Int32]` + `Array[Bytes]` (1,000 byte-slice tokens)
+
+| Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
+| :--- | ---: | ---: | ---: | ---: |
+| `bench_bytes_interner_hit_views_1000` | `27.51 µs` | `28.17 µs` | `37.12 µs` | `14.66 µs` |
+| `bench_core_map_bytes_hit_views_1000` | `59.04 µs` | `41.41 µs` | `91.94 µs` | `32.65 µs` |
+| `bench_bytes_interner_insert_unique_1000` | `59.46 µs` | `36.01 µs` | `77.31 µs` | `26.96 µs` |
+| `bench_core_map_bytes_unique_1000` | `95.55 µs` | `44.03 µs` | `122.98 µs` | `48.38 µs` |
+
 ### Takeaways & Guidance
 
 - **Repeated `StringView` interning hits (`hit_views_1000`)**: Beats
@@ -102,3 +115,8 @@ MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/intern --target al
 - **`O(1)` symbol resolution (`resolve_1000`)**: Direct contiguous array
   indexing runs in `1.12–1.68 µs` (`1.1–1.7 ns`/lookup) on `wasm-gc`, `native`,
   and `js`.
+- **Repeated `BytesView` interning (`BytesInterner`)**: Beats
+  `Map[Bytes, Int32]` across the 4 targets on both hits (**2.48×** on `js` at
+  `37.12 µs`, **2.23×** on `native` at `14.66 µs`, **2.15×** on `wasm`,
+  **1.47×** on `wasm-gc`) and unique insertions (**1.79×** on `native`,
+  **1.61×** on `wasm`, **1.59×** on `js`, **1.22×** on `wasm-gc`).

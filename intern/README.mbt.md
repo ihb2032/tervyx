@@ -1,7 +1,7 @@
 # `ihb2032/tervyx/intern`
 
 Zero-allocation-on-hit interning pools mapping repeated slices to unboxed 32-bit
-`#valtype Symbol` handles, starting with `StringInterner`:
+`#valtype Symbol` handles:
 
 - **`#valtype Symbol`**: unboxed 32-bit handle (`Symbol::null()` = `0`, live
   indices encoded as `index + 1`) supporting `O(1)` equality, ordering, hashing,
@@ -11,6 +11,9 @@ Zero-allocation-on-hit interning pools mapping repeated slices to unboxed 32-bit
   `get(view)` hash and probe directly over UTF-16 code units without allocating
   a `String` on hits, and `resolve(sym)` returns the canonical `String` in
   `O(1)`.
+- **`BytesInterner`**: symmetric zero-allocation-on-hit interning pool for
+  `BytesView` / `Bytes` using 4-byte-per-step 32-bit hashing (`zero-BigInt` on
+  `js`) and `O(1)` `resolve(sym)`.
 
 See [docs/packages/intern.md](../docs/packages/intern.md) for memory layout,
 Why3/Z3 formal verification, and 4-backend benchmarks.
@@ -34,5 +37,21 @@ test {
   assert_eq(pool.resolve(s1), Some("alpha"))
   assert_eq(pool.resolve(s3), Some("beta"))
   assert_eq(pool.length(), 2)
+}
+```
+
+### Zero-Allocation `BytesView` Interning
+
+```mbt check
+///|
+test {
+  let pool = @intern.BytesInterner()
+  let frame = b"GET /index HTTP/1.1"
+  let m1 = pool.intern(frame[0:3])
+  let m2 = pool.intern(b"GET")
+
+  assert_eq(m1, m2)
+  assert_eq(pool.resolve(m1), Some(b"GET"))
+  assert_eq(pool.length(), 1)
 }
 ```

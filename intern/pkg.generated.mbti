@@ -10,6 +10,34 @@ import {
 // Errors
 
 // Types and methods
+pub struct BytesInterner {
+  // private fields
+}
+pub fn BytesInterner::BytesInterner(capacity? : Int32) -> Self
+pub fn BytesInterner::append_to(Self, Array[(Symbol, Bytes)]) -> Unit
+pub fn BytesInterner::bytes(Self) -> Iter[Bytes]
+pub fn BytesInterner::capacity(Self) -> Int32
+pub fn BytesInterner::clear(Self) -> Unit
+pub fn BytesInterner::contains(Self, BytesView) -> Bool
+pub fn BytesInterner::contains_symbol(Self, Symbol) -> Bool
+pub fn BytesInterner::each(Self, (Symbol, Bytes) -> Unit raise?) -> Unit raise?
+pub fn BytesInterner::from_array(ArrayView[BytesView], capacity? : Int32) -> Self
+pub fn BytesInterner::from_iter(Iter[BytesView]) -> Self
+pub fn BytesInterner::get(Self, BytesView) -> Symbol?
+pub fn BytesInterner::intern(Self, BytesView) -> Symbol
+pub fn BytesInterner::intern_bytes(Self, Bytes) -> Symbol
+pub fn BytesInterner::is_empty(Self) -> Bool
+pub fn BytesInterner::iter(Self) -> Iter[(Symbol, Bytes)]
+pub fn BytesInterner::iter2(Self) -> Iter2[Symbol, Bytes]
+pub fn BytesInterner::length(Self) -> Int32
+pub fn BytesInterner::reserve(Self, Int32) -> Unit
+pub fn BytesInterner::resolve(Self, Symbol) -> Bytes?
+pub fn BytesInterner::symbols(Self) -> Iter[Symbol]
+pub fn BytesInterner::to_array(Self) -> Array[(Symbol, Bytes)]
+pub impl Default for BytesInterner
+pub impl Eq for BytesInterner
+pub impl @debug.Debug for BytesInterner
+
 pub struct StringInterner {
   // private fields
 }

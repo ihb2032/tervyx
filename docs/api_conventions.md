@@ -114,9 +114,9 @@ Applies to `@slot_map.SlotMap`, `@slot_map.DenseSlotMap`, and
 
 ## 6. Scanner & Hasher Conventions
 
-- **`intern` (`Symbol`, `StringInterner`)**:
+- **`intern` (`Symbol`, `StringInterner`, `BytesInterner`)**:
   - `#valtype Symbol`: unboxed 32-bit interned handle exposing `Symbol::null`, `is_null`, `index`, `Default`, `Eq`, `Compare`, `Hash`, and `Debug`.
-  - `StringInterner`: append-only interning pool exposing `StringInterner(capacity~)`, `from_array`, `from_iter`, `intern`, `intern_string`, `get`, `contains`, `resolve`, `contains_symbol`, `length`, `is_empty`, `capacity`, `reserve`, `clear`, `each`, `iter`, `iter2`, `symbols`, `strings`, `to_array`, and `append_to`.
+  - `StringInterner` & `BytesInterner`: append-only interning pools exposing `Type(capacity~)`, `from_array`, `from_iter`, `intern`, `intern_string` / `intern_bytes`, `get`, `contains`, `resolve`, `contains_symbol`, `length`, `is_empty`, `capacity`, `reserve`, `clear`, `each`, `iter`, `iter2`, `symbols`, `strings` / `bytes`, `to_array`, and `append_to`.
 - **`filter` (`SplitBlockBloom`, `BinaryFuse8`, `BinaryFuse16`)**:
   - `SplitBlockBloom`: Apache Parquet-compatible 256-bit Split-Block Bloom Filter exposing `SplitBlockBloom(expected_items~, fp_rate?)`, `from_blocks`, `from_bytes`, `to_bytes`, `num_blocks`, `byte_size`, `bit_size`, `is_empty`, `fill_ratio`, `insert_hash` / `contains_hash`, `insert_bytes` / `contains_bytes`, `insert_string` / `contains_string`, `insert_int` / `contains_int`, `insert_int64` / `contains_int64`, `insert_uint64` / `contains_uint64`, generic `insert` / `contains`, `union_with`, `intersect_with`, `clear`, and `copy`.
   - `BinaryFuse8` & `BinaryFuse16`: immutable 3-wise Binary Fuse Filters exposing `from_hashes`, `from_bytes_keys`, `from_strings`, `from_ints`, `from_bytes`, `to_bytes`, `length`, `is_empty`, `byte_size`, `bits_per_key`, `contains_hash`, `contains_bytes`, `contains_string`, `contains_int`, `contains_int64`, `contains_uint64`, and generic `contains`.
