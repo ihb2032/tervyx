@@ -38,3 +38,30 @@ predicate ring_first_len_ok(
   len - first <= head &&
   (len == 0 → first == 0)
 }
+
+///|
+predicate range_len_ok(
+  buf_len : Int32,
+  offset : Int32,
+  requested : Int32,
+  res : Int32,
+) {
+  0 <= res &&
+  (offset < 0 || offset >= buf_len || requested <= 0 → res == 0) &&
+  (offset >= 0 && offset < buf_len && requested > 0 →
+    res <= requested && offset + res <= buf_len)
+}
+
+///|
+predicate overwrite_drop_ok(
+  cur_len : Int32,
+  max_cap : Int32,
+  src_len : Int32,
+  dropped : Int32,
+) {
+  0 <= dropped &&
+  (src_len >= max_cap → dropped == cur_len + (src_len - max_cap)) &&
+  (src_len < max_cap && cur_len + src_len <= max_cap → dropped == 0) &&
+  (src_len < max_cap && cur_len + src_len > max_cap →
+    dropped == cur_len + src_len - max_cap && dropped <= cur_len)
+}
