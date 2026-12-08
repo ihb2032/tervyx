@@ -40,6 +40,40 @@ pub impl[T] Default for DaryHeap[T]
 pub impl[T : Compare] Eq for DaryHeap[T]
 pub impl[T : @debug.Debug] @debug.Debug for DaryHeap[T]
 
+pub struct IndexedHeap[K, P] {
+  // private fields
+}
+#alias(from_array)
+pub fn[K : Eq + Hash, P : Compare] IndexedHeap::IndexedHeap(ArrayView[(K, P)], capacity? : Int32) -> Self[K, P]
+pub fn[K, P] IndexedHeap::append_to(Self[K, P], Array[(K, P)]) -> Unit
+pub fn[K, P] IndexedHeap::capacity(Self[K, P]) -> Int32
+pub fn[K : Eq + Hash, P : Compare] IndexedHeap::change_priority(Self[K, P], K, (P?) -> P? raise?) -> Unit raise?
+pub fn[K, P] IndexedHeap::clear(Self[K, P]) -> Unit
+pub fn[K : Eq + Hash, P] IndexedHeap::contains(Self[K, P], K) -> Bool
+pub fn[K : Eq + Hash, P : Compare] IndexedHeap::decrease_priority(Self[K, P], K, P) -> Bool
+pub fn[K, P] IndexedHeap::drain_into(Self[K, P], Array[(K, P)]) -> Unit
+pub fn[K, P : Compare] IndexedHeap::drain_sorted_into(Self[K, P], Array[(K, P)]) -> Unit
+pub fn[K, P] IndexedHeap::each(Self[K, P], (K, P) -> Unit raise?) -> Unit raise?
+pub fn[K : Eq + Hash, P : Compare] IndexedHeap::from_iter(Iter[(K, P)]) -> Self[K, P]
+pub fn[K : Eq + Hash, P] IndexedHeap::get_priority(Self[K, P], K) -> P?
+pub fn[K : Eq + Hash, P : Compare] IndexedHeap::increase_priority(Self[K, P], K, P) -> Bool
+pub fn[K, P] IndexedHeap::is_empty(Self[K, P]) -> Bool
+pub fn[K, P] IndexedHeap::iter(Self[K, P]) -> Iter[(K, P)]
+pub fn[K, P] IndexedHeap::iter2(Self[K, P]) -> Iter2[K, P]
+pub fn[K, P] IndexedHeap::keys(Self[K, P]) -> Iter[K]
+pub fn[K, P] IndexedHeap::length(Self[K, P]) -> Int32
+pub fn[K, P] IndexedHeap::peek(Self[K, P]) -> (K, P)?
+pub fn[K, P : Compare] IndexedHeap::pop(Self[K, P]) -> (K, P)?
+pub fn[K, P] IndexedHeap::priorities(Self[K, P]) -> Iter[P]
+pub fn[K : Eq + Hash, P : Compare] IndexedHeap::remove(Self[K, P], K) -> P?
+pub fn[K, P] IndexedHeap::reserve(Self[K, P], Int32) -> Unit
+pub fn[K : Eq + Hash, P : Compare] IndexedHeap::set(Self[K, P], K, P) -> P?
+pub fn[K, P] IndexedHeap::shrink_to_fit(Self[K, P]) -> Unit
+pub fn[K, P] IndexedHeap::to_array(Self[K, P]) -> Array[(K, P)]
+pub impl[K, P] Default for IndexedHeap[K, P]
+pub impl[K : Eq, P : Eq] Eq for IndexedHeap[K, P]
+pub impl[K : @debug.Debug, P : @debug.Debug] @debug.Debug for IndexedHeap[K, P]
+
 // Type aliases
 
 // Traits
