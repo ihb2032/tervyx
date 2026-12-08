@@ -1,0 +1,62 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ihb2032/tervyx/index_map"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct IndexMap[K, V] {
+  // private fields
+}
+#alias(from_array)
+pub fn[K : Eq + Hash, V] IndexMap::IndexMap(ArrayView[(K, V)], capacity? : Int32) -> Self[K, V]
+pub fn[K, V] IndexMap::append_to(Self[K, V], Array[(K, V)]) -> Unit
+pub fn[K, V] IndexMap::capacity(Self[K, V]) -> Int32
+pub fn[K : Eq + Hash, V] IndexMap::change(Self[K, V], K, (V?) -> V? raise?) -> Unit raise?
+pub fn[K, V] IndexMap::clear(Self[K, V]) -> Unit
+pub fn[K : Eq + Hash, V] IndexMap::contains(Self[K, V], K) -> Bool
+pub fn[K, V] IndexMap::drain_into(Self[K, V], Array[(K, V)]) -> Unit
+pub fn[K, V] IndexMap::each(Self[K, V], (K, V) -> Unit raise?) -> Unit raise?
+pub fn[K, V] IndexMap::extract_if(Self[K, V], (K, V) -> Bool raise?, Array[(K, V)]) -> Unit raise?
+pub fn[K, V] IndexMap::first(Self[K, V]) -> (K, V)?
+pub fn[K : Eq + Hash, V] IndexMap::from_iter(Iter[(K, V)]) -> Self[K, V]
+pub fn[K : Eq + Hash, V] IndexMap::get(Self[K, V], K) -> V?
+pub fn[K : Eq + Hash, V] IndexMap::get_full(Self[K, V], K) -> (Int32, K, V)?
+pub fn[K, V] IndexMap::get_index(Self[K, V], Int32) -> (K, V)?
+pub fn[K : Eq + Hash, V] IndexMap::get_index_of(Self[K, V], K) -> Int32?
+pub fn[K : Eq + Hash, V] IndexMap::get_or_init(Self[K, V], K, () -> V raise?) -> V raise?
+pub fn[K : Eq + Hash, V] IndexMap::insert_full(Self[K, V], K, V) -> (Int32, V?)
+pub fn[K, V] IndexMap::is_empty(Self[K, V]) -> Bool
+pub fn[K, V] IndexMap::iter(Self[K, V]) -> Iter[(K, V)]
+pub fn[K, V] IndexMap::iter2(Self[K, V]) -> Iter2[K, V]
+pub fn[K, V] IndexMap::keys(Self[K, V]) -> Iter[K]
+pub fn[K, V] IndexMap::last(Self[K, V]) -> (K, V)?
+pub fn[K, V] IndexMap::length(Self[K, V]) -> Int32
+pub fn[K, V] IndexMap::pop(Self[K, V]) -> (K, V)?
+pub fn[K : Eq + Hash, V] IndexMap::remove(Self[K, V], K) -> V?
+pub fn[K, V] IndexMap::reserve(Self[K, V], Int32) -> Unit
+pub fn[K, V] IndexMap::retain(Self[K, V], (K, V) -> Bool raise?) -> Unit raise?
+pub fn[K : Eq + Hash, V] IndexMap::set(Self[K, V], K, V) -> V?
+pub fn[K, V] IndexMap::set_index(Self[K, V], Int32, V) -> V?
+pub fn[K : Eq + Hash, V] IndexMap::shift_remove(Self[K, V], K) -> V?
+pub fn[K, V] IndexMap::shift_remove_index(Self[K, V], Int32) -> (K, V)?
+pub fn[K, V] IndexMap::shrink_to_fit(Self[K, V]) -> Unit
+pub fn[K, V] IndexMap::sort_by(Self[K, V], (K, V, K, V) -> Int32) -> Unit
+pub fn[K : Compare, V] IndexMap::sort_keys(Self[K, V]) -> Unit
+pub fn[K : Eq + Hash, V] IndexMap::swap_remove(Self[K, V], K) -> V?
+pub fn[K, V] IndexMap::swap_remove_index(Self[K, V], Int32) -> (K, V)?
+pub fn[K, V] IndexMap::to_array(Self[K, V]) -> Array[(K, V)]
+pub fn[K : Eq + Hash, V] IndexMap::update(Self[K, V], K, (V?) -> V raise?) -> Unit raise?
+pub fn[K, V] IndexMap::values(Self[K, V]) -> Iter[V]
+pub impl[K : Eq + Hash, V] Default for IndexMap[K, V]
+pub impl[K : Eq, V : Eq] Eq for IndexMap[K, V]
+pub impl[K : @debug.Debug, V : @debug.Debug] @debug.Debug for IndexMap[K, V]
+
+// Type aliases
+
+// Traits

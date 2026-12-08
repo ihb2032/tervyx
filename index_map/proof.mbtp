@@ -1,0 +1,32 @@
+///|
+predicate index_max_load_ok(cap : Int32, res : Int32) {
+  0 < res && res < cap && res == cap - cap / 8
+}
+
+///|
+fn index_grow_measure(cap : Int32, min_entries : Int32) -> Int32 {
+  if cap - cap / 8 >= min_entries {
+    0
+  } else {
+    min_entries - (cap - cap / 8)
+  }
+}
+
+///|
+predicate index_next_pow2_ok(min_entries : Int32, cap : Int32) {
+  if min_entries <= 0 {
+    cap == 0
+  } else {
+    cap >= 16 && cap - cap / 8 >= min_entries && cap <= 536870912
+  }
+}
+
+///|
+predicate index_dense_cap_ok(cur_cap : Int32, min_needed : Int32, res : Int32) {
+  res >= min_needed && res >= cur_cap && res >= 8 && res <= 134217728
+}
+
+///|
+predicate index_swap_back_ok(idx : Int32, len : Int32, last : Int32) {
+  0 <= idx && idx <= last && last == len - 1 && last < len
+}

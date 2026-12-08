@@ -11,7 +11,7 @@ synonymous duplicates while preserving clear cross-language ergonomics.
 | :--- | :--- | :--- |
 | Canonical constructor | `Type::Type(...)` | Follows MoonBit 1.0 canonical constructors: `@flat_map.FlatHashMap(entries, capacity~)`, `@btree.BTreeMap(entries)`, `@small_vec.SmallVec4(xs)`, `@small_vec.SmallBitSet(capacity~)`, `@slot_map.SlotMap(capacity~)`, `@memscan.SearchValues(needles)`, `@hash.RapidHasher(seed~)` |
 | View alias | `#alias(from_array)` | Retained on constructors accepting `ArrayView[...]` for zero-copy slice inputs |
-| Iterator builder | `from_iter(Iter[...]) -> Self` | Provided by unbounded collections: `FlatHashMap`, `FlatHashSet`, `IntMap`, `SortedFlatMap`, `BTreeMap`, `BTreeSet`, `SmallVec4`, `SmallVec8` |
+| Iterator builder | `from_iter(Iter[...]) -> Self` | Provided by unbounded collections: `FlatHashMap`, `FlatHashSet`, `IntMap`, `SortedFlatMap`, `IndexMap`, `BTreeMap`, `BTreeSet`, `SmallVec4`, `SmallVec8` |
 | Default instance | `impl Default` | Implemented by stateful public types except `StaticVec` / `RingBuf` / `ByteRing` / `LruCache` / `S3FifoCache` (require an explicit fixed capacity) and `SearchValues` (requires a byte-set pattern) |
 | Structured debug | `impl @debug.Debug` | Supports `debug_inspect` snapshots without redundant `Show` formatters |
 | Equality | `impl Eq` | Implemented by value-semantic containers and handle types |
@@ -24,7 +24,7 @@ synonymous duplicates while preserving clear cross-language ergonomics.
 ## 2. Map Vocabulary
 
 Applies to `@flat_map.FlatHashMap`, `@flat_map.IntMap`, `@flat_map.SortedFlatMap`,
-and `@btree.BTreeMap`.
+`@index_map.IndexMap`, and `@btree.BTreeMap`.
 
 | Category | Method | Unified Semantics | Cross-Language Inspiration |
 | :--- | :--- | :--- | :--- |
@@ -56,12 +56,21 @@ Applies to `@flat_map.SortedFlatMap` and `@btree.BTreeMap`.
 
 ### Hash Map Capacity Controls
 
-Applies to `@flat_map.FlatHashMap`, `@flat_map.IntMap`, and `@flat_map.FlatHashSet`
-(with `shrink_to_fit` on `FlatHashMap` and `IntMap`):
+Applies to `@flat_map.FlatHashMap`, `@flat_map.IntMap`, `@flat_map.FlatHashSet`,
+and `@index_map.IndexMap` (with `shrink_to_fit` on `FlatHashMap`, `IntMap`, and
+`IndexMap`):
 
 - `capacity()`: current bucket count (`0` or a power of two `>= 16`).
 - `reserve(additional)`: ensures room for at least `additional` new entries without reallocating.
 - `shrink_to_fit()`: compacts bucket storage to the smallest valid power-of-two capacity.
+
+### Indexed Map Extensions
+
+Applies to `@index_map.IndexMap`:
+
+- Dense index access: `get_index(i) -> (K, V)?`, `set_index(i, v) -> V?`, `get_index_of(k) -> Int32?`, `get_full(k) -> (Int32, K, V)?`, `insert_full(k, v) -> (Int32, V?)`, `first() -> (K, V)?`, `last() -> (K, V)?`, `pop() -> (K, V)?`.
+- Explicit deletion semantics: `swap_remove(k)` / `swap_remove_index(i)` (`O(1)`, swaps last entry into gap; `remove` delegates to `swap_remove`) vs `shift_remove(k)` / `shift_remove_index(i)` (`O(n)`, preserves relative insertion order).
+- In-place ordering & iteration: `sort_keys()` (`K : Compare`), `sort_by((K, V, K, V) -> Int32)`, `each((K, V) -> Unit raise?)`, and `drain_into(dst)`.
 
 ## 3. Set Vocabulary
 
