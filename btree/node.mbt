@@ -19,6 +19,7 @@ const NODE_CAP : Int32 = 16
 const CHILDREN_CAP : Int32 = 17
 
 ///|
+#unsafe_cycle_free
 priv struct Node[K, V] {
   keys : FixedArray[K]
   vals : FixedArray[V]
@@ -61,6 +62,7 @@ fn[K, V] Node::new_internal_with(
 }
 
 ///|
+#inline
 fn[K, V] Node::is_leaf(self : Node[K, V]) -> Bool {
   self.children.length() == 0
 }
@@ -100,25 +102,34 @@ fn[K : Compare] search_keys(
 }
 
 ///|
-fn[K : Compare, V] Node::search(self : Node[K, V], key : K) -> Int32 {
-  search_keys(self.keys, self.len, key)
+fn[K : Compare, V] Node::get_rec(self : Node[K, V], key : K) -> V? {
+  let pos = search_keys(self.keys, self.len, key)
+  if pos >= 0 {
+    return Some(self.vals.unsafe_get(pos))
+  }
+  if self.children.length() == 0 {
+    return None
+  }
+  self.children.unsafe_get(-(pos + 1)).get_rec(key)
 }
 
 ///|
-/// Formally verified left/right key counts after splitting an overfull B-Tree
-/// node (`max_keys + 1` keys) around median index `min_keys`, proving both
-/// halves satisfy INV2 (`min_keys <= count <= max_keys`).
-fn btree_split_counts(
-  min_keys : Int32,
-  max_keys : Int32,
-) -> (Int32, Int32) where {
-  proof_require: min_keys >= 1,
-  proof_require: max_keys == min_keys * 2 + 1,
-  proof_ensure: res => btree_split_ok(min_keys, max_keys, res),
-} {
-  let left = min_keys
-  let right = max_keys - min_keys
-  (left, right)
+fn[K, V] Node::each_rec(
+  self : Node[K, V],
+  f : (K, V) -> Unit raise?,
+) -> Unit raise? {
+  let len = self.len
+  if self.is_leaf() {
+    for i in 0..<len {
+      f(self.keys.unsafe_get(i), self.vals.unsafe_get(i))
+    }
+  } else {
+    for i in 0..<len {
+      self.children.unsafe_get(i).each_rec(f)
+      f(self.keys.unsafe_get(i), self.vals.unsafe_get(i))
+    }
+    self.children.unsafe_get(len).each_rec(f)
+  }
 }
 
 ///|
@@ -139,6 +150,7 @@ fn[K, V] Node::insert_kv_at(
 }
 
 ///|
+#inline
 fn[K, V] Node::insert_child_at(
   self : Node[K, V],
   idx : Int32,
@@ -188,8 +200,10 @@ fn[K, V] Node::remove_child_at(
 /// Splits an overfull node (`len == MAX_KEYS + 1 == 16`) around median index
 /// `MIN_KEYS` (`7`): left retains `0..<7` (7 keys), median `7` is promoted,
 /// and the new right sibling receives `8..<16` (8 keys).
-fn[K, V] Node::split_overfull(self : Node[K, V]) -> SplitNode[K, V] {
-  let (mid, right_count) = btree_split_counts(MIN_KEYS, MAX_KEYS)
+#inline(never)
+fn[K, V] Node::split_build_right(self : Node[K, V]) -> (K, V, Node[K, V]) {
+  let mid = MIN_KEYS
+  let right_count = MAX_KEYS - MIN_KEYS
   let med_k = self.keys.unsafe_get(mid)
   let med_v = self.vals.unsafe_get(mid)
   let right_keys = FixedArray::make(NODE_CAP, self.keys.unsafe_get(mid + 1))
@@ -224,18 +238,19 @@ fn[K, V] Node::split_overfull(self : Node[K, V]) -> SplitNode[K, V] {
     children: right_children,
     len: right_count,
   }
-  { key: med_k, val: med_v, right, }
+  (med_k, med_v, right)
 }
 
 ///|
+#inline
 fn[K, V] Node::split_overfull_into(
   self : Node[K, V],
   out : SplitNode[K, V],
 ) -> Unit {
-  let sp = self.split_overfull()
-  out.key = sp.key
-  out.val = sp.val
-  out.right = sp.right
+  let (key, val, right) = self.split_build_right()
+  out.key = key
+  out.val = val
+  out.right = right
 }
 
 ///|
@@ -245,7 +260,7 @@ fn[K : Compare, V] Node::insert_rec(
   key : K,
   val : V,
 ) -> V? {
-  let pos = self.search(key)
+  let pos = search_keys(self.keys, self.len, key)
   if pos >= 0 {
     let prev = self.vals.unsafe_get(pos)
     self.vals.unsafe_set(pos, val)
@@ -256,7 +271,8 @@ fn[K : Compare, V] Node::insert_rec(
     self.insert_kv_at(idx, key, val)
     map.len += 1
     if self.len > MAX_KEYS {
-      map.pending_split = Some(self.split_overfull())
+      let (sk, sv, right) = self.split_build_right()
+      map.pending_split = Some({ key: sk, val: sv, right, })
     }
     None
   } else {
@@ -391,7 +407,7 @@ fn[K, V] Node::remove_max_rec(self : Node[K, V]) -> (K, V) {
 
 ///|
 fn[K : Compare, V] Node::remove_rec(self : Node[K, V], key : K) -> V? {
-  let pos = self.search(key)
+  let pos = search_keys(self.keys, self.len, key)
   if self.is_leaf() {
     if pos >= 0 {
       let (_, v) = self.remove_kv_at(pos)
@@ -423,7 +439,7 @@ fn[K : Compare, V] Node::change_rec(
   key : K,
   f : (V?) -> V? raise?,
 ) -> Bool raise? {
-  let pos = self.search(key)
+  let pos = search_keys(self.keys, self.len, key)
   if pos >= 0 {
     match f(Some(self.vals.unsafe_get(pos))) {
       Some(nv) => {
@@ -450,7 +466,8 @@ fn[K : Compare, V] Node::change_rec(
         self.insert_kv_at(idx, key, nv)
         map.len += 1
         if self.len > MAX_KEYS {
-          map.pending_split = Some(self.split_overfull())
+          let (sk, sv, right) = self.split_build_right()
+          map.pending_split = Some({ key: sk, val: sv, right, })
         }
       }
       false

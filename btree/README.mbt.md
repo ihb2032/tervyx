@@ -23,14 +23,14 @@ Why3/Z3 verification, and 4-backend benchmarks.
 
 ## Usage
 
-### Ordered Map & Single-Traversal `change` / `update`
+### Ordered Map & Single-Traversal `change`
 
 ```mbt check
 ///|
 test {
   let m = @btree.BTreeMap([(3, "c"), (1, "a"), (2, "b")])
   m.change(2, prev => prev.map(v => v + "!"))
-  m.update(4, prev => prev.unwrap_or("d"))
+  m.change(4, prev => Some(prev.unwrap_or("d")))
   debug_inspect(m.get(2), content="Some(\"b!\")")
   debug_inspect(m.min(), content="Some((1, \"a\"))")
   debug_inspect(m.pop_max(), content="Some((4, \"d\"))")

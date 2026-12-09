@@ -27,14 +27,20 @@ predicate[K : Compare] bsearch_post(
 predicate btree_split_ok(
   min_keys : Int32,
   max_keys : Int32,
-  res : (Int32, Int32),
+  left : Int32,
+  right : Int32,
 ) {
-  match res {
-    (left, right) =>
-      left >= min_keys &&
-      left <= max_keys &&
-      right >= min_keys &&
-      right <= max_keys &&
-      left + 1 + right == max_keys + 1
-  }
+  left >= min_keys &&
+  left <= max_keys &&
+  right >= min_keys &&
+  right <= max_keys &&
+  left + 1 + right == max_keys + 1
+}
+
+///|
+lemma btree_split_balanced(min_keys : Int32, max_keys : Int32) where {
+  proof_require: min_keys >= 1,
+  proof_require: max_keys == min_keys * 2 + 1,
+  proof_ensure: btree_split_ok(min_keys, max_keys, min_keys, max_keys - min_keys),
+} {
 }
