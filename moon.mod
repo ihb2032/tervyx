@@ -1,6 +1,6 @@
 name = "ihb2032/tervyx"
 
-version = "0.1.0"
+version = "0.2.0"
 
 supported_targets = [ "wasm", "wasm-gc", "js", "native" ]
 
