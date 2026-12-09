@@ -4,12 +4,14 @@ test "wb_intern_verified_helpers_and_clamps" {
   assert_eq(intern_max_load(32), 28)
   assert_eq(intern_max_load(INTERN_MAX_BUCKETS), 234881024)
 
-  assert_eq(intern_grow_pow2(16, 1), 16)
-  assert_eq(intern_grow_pow2(16, 17), 32)
-  assert_eq(
-    intern_grow_pow2(INTERN_MAX_BUCKETS / 2, INTERN_MAX_BUCKETS),
-    INTERN_MAX_BUCKETS,
-  )
+  assert_eq(intern_next_bucket_cap(0), 16)
+  assert_eq(intern_next_bucket_cap(16), 32)
+  assert_eq(intern_next_bucket_cap(INTERN_MAX_BUCKETS), INTERN_MAX_BUCKETS)
+
+  assert_eq(intern_reserve_target(10, -5), 10)
+  assert_eq(intern_reserve_target(10, 0), 10)
+  assert_eq(intern_reserve_target(10, 5), 15)
+  assert_eq(intern_reserve_target(10, 2147483647), INTERN_MAX_ENTRIES)
 
   assert_eq(intern_next_pow2_cap(-5), 0)
   assert_eq(intern_next_pow2_cap(0), 0)
@@ -17,6 +19,7 @@ test "wb_intern_verified_helpers_and_clamps" {
   assert_eq(intern_next_pow2_cap(14), 16)
   assert_eq(intern_next_pow2_cap(15), 32)
   assert_eq(intern_next_pow2_cap(INTERN_MAX_ENTRIES), INTERN_MAX_BUCKETS)
+  assert_eq(intern_next_pow2_cap(INTERN_MAX_ENTRIES + 1), INTERN_MAX_BUCKETS)
 
   assert_eq(intern_clamp_entries(10), 10)
   assert_eq(intern_clamp_entries(INTERN_MAX_ENTRIES + 1), INTERN_MAX_ENTRIES)
@@ -34,7 +37,7 @@ test "wb_intern_multi_group_probe_and_collision_paths" {
   // 2) SIMD / scalar tag-match with hash/string mismatch,
   // 3) advancing `stride += GROUP_WIDTH` past a full 16-byte group,
   // 4) finding a key or empty slot in the second group [16..32).
-  let pool = StringInterner(capacity=20)
+  let pool = StringInterner([], capacity=20)
   assert_eq(pool.bucket_cap, 32)
 
   // Fill buckets 0..16 with synthetic tag 0x55 (different from target) and

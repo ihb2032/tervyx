@@ -25,7 +25,7 @@ Why3/Z3 formal verification, and 4-backend benchmarks.
 ```mbt check
 ///|
 test {
-  let pool = @intern.StringInterner()
+  let pool = @intern.StringInterner([])
   let src = "let alpha = alpha + beta"
   let s1 = pool.intern(src[4:9])
   let s2 = pool.intern(src[12:17])
@@ -45,7 +45,7 @@ test {
 ```mbt check
 ///|
 test {
-  let pool = @intern.BytesInterner()
+  let pool = @intern.BytesInterner([])
   let frame = b"GET /index HTTP/1.1"
   let m1 = pool.intern(frame[0:3])
   let m2 = pool.intern(b"GET")

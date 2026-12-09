@@ -16,11 +16,11 @@ test "bytes_interner_empty_default_and_slice_views" {
   assert_eq(dst, [])
   assert_eq(empty.to_array(), [])
 
-  let neg = @intern.BytesInterner(capacity=-8)
+  let neg = @intern.BytesInterner([], capacity=-8)
   assert_eq(neg.capacity(), 0)
 
   // Intern slices of length 0, 1, 2, 3, 4, 5, 7, 8 + binary NUL/high bytes
-  let pool = @intern.BytesInterner()
+  let pool = @intern.BytesInterner([])
   let frame = b"XXa|ab|abc|abcd|abcde|abcdefg|\x00\xFF\x80\x7F\x01\x02\x03\x04YY"
   let s0 = pool.intern(b"")
   let s1 = pool.intern(frame[2:3])
@@ -54,7 +54,7 @@ test "bytes_interner_empty_default_and_slice_views" {
 
 ///|
 test "bytes_interner_intern_bytes_growth_reserve_and_clear" {
-  let pool = @intern.BytesInterner()
+  let pool = @intern.BytesInterner([])
   let syms : Array[@intern.Symbol] = []
   for i in 0..<60 {
     let bs = Bytes::from_array([
@@ -144,7 +144,7 @@ test "bytes_interner_constructors_iteration_eq_and_debug" {
 
 ///|
 test "bytes_interner_stress_2000_model" {
-  let pool = @intern.BytesInterner()
+  let pool = @intern.BytesInterner([])
   let ref_map : Map[Bytes, @intern.Symbol] = Map([])
   let ref_arr : Array[Bytes] = []
   for i in 0..<2000 {

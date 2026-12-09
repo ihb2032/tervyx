@@ -19,7 +19,7 @@ fn bench_intern_corpus(n : Int32) -> (String, Array[(Int32, Int32)]) {
 ///|
 test "bench_string_interner_hit_views_1000" (b : @bench.T) {
   let (buf, spans) = bench_intern_corpus(1000)
-  let pool = @intern.StringInterner(capacity=1000)
+  let pool = @intern.StringInterner([], capacity=1000)
   for sp in spans {
     ignore(pool.intern(buf[sp.0:sp.1]))
   }
@@ -69,7 +69,7 @@ test "bench_core_map_intern_hit_views_1000" (b : @bench.T) {
 test "bench_string_interner_insert_unique_1000" (b : @bench.T) {
   let (buf, spans) = bench_intern_corpus(1000)
   b.bench(fn() {
-    let pool = @intern.StringInterner(capacity=1000)
+    let pool = @intern.StringInterner([], capacity=1000)
     for i in 0..<spans.length() {
       let sp = spans.unsafe_get(i)
       ignore(pool.intern(buf[sp.0:sp.1]))
@@ -100,7 +100,7 @@ test "bench_core_map_intern_unique_1000" (b : @bench.T) {
 ///|
 test "bench_string_interner_resolve_1000" (b : @bench.T) {
   let (buf, spans) = bench_intern_corpus(1000)
-  let pool = @intern.StringInterner(capacity=1000)
+  let pool = @intern.StringInterner([], capacity=1000)
   let syms : Array[@intern.Symbol] = Array(capacity=1000)
   for sp in spans {
     syms.push(pool.intern(buf[sp.0:sp.1]))

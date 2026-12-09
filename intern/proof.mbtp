@@ -1,16 +1,45 @@
 ///|
+predicate intern_is_pow2(cap : Int32) {
+  cap == 16 ||
+  cap == 32 ||
+  cap == 64 ||
+  cap == 128 ||
+  cap == 256 ||
+  cap == 512 ||
+  cap == 1024 ||
+  cap == 2048 ||
+  cap == 4096 ||
+  cap == 8192 ||
+  cap == 16384 ||
+  cap == 32768 ||
+  cap == 65536 ||
+  cap == 131072 ||
+  cap == 262144 ||
+  cap == 524288 ||
+  cap == 1048576 ||
+  cap == 2097152 ||
+  cap == 4194304 ||
+  cap == 8388608 ||
+  cap == 16777216 ||
+  cap == 33554432 ||
+  cap == 67108864 ||
+  cap == 134217728 ||
+  cap == 268435456
+}
+
+///|
 predicate symbol_is_null(s : Symbol) {
   s.raw == 0
 }
 
 ///|
 predicate symbol_from_index_ok(idx : Int32, s : Symbol) {
-  !symbol_is_null(s) && s.raw == idx + 1 && s.raw >= 1 && s.raw <= 134217728
+  s.raw != 0 && s.raw == idx + 1 && s.raw >= 1 && s.raw <= 134217728
 }
 
 ///|
 predicate symbol_index_ok(s : Symbol, idx : Int32) {
-  if symbol_is_null(s) {
+  if s.raw <= 0 {
     idx == -1
   } else {
     idx == s.raw - 1 && 0 <= idx
@@ -23,19 +52,63 @@ predicate intern_max_load_ok(cap : Int32, load : Int32) {
 }
 
 ///|
-fn intern_pow2_measure(cur : Int32, target : Int32) -> Int32 {
-  if cur >= target {
-    0
-  } else {
-    target - cur
-  }
-}
-
-///|
 predicate intern_next_pow2_ok(min_entries : Int32, cap : Int32) {
   if min_entries <= 0 {
     cap == 0
   } else {
-    16 <= cap && cap <= 268435456 && cap - cap / 8 >= min_entries
+    intern_is_pow2(cap) &&
+    (if min_entries <= 134217728 {
+      cap - cap / 8 >= min_entries
+    } else {
+      cap == 268435456
+    })
   }
 }
+
+///|
+predicate intern_reserve_target_ok(
+  len : Int32,
+  additional : Int32,
+  res : Int32,
+) {
+  len <= res &&
+  res <= 134217728 &&
+  (if additional <= 0 {
+    res == len
+  } else {
+    if additional >= 134217728 - len {
+      res == 134217728
+    } else {
+      res == len + additional
+    }
+  })
+}
+
+///|
+predicate intern_next_bucket_cap_ok(cur : Int32, res : Int32) {
+  intern_is_pow2(res) &&
+  (if cur == 0 {
+    res == 16
+  } else {
+    if cur >= 268435456 {
+      res == 268435456
+    } else {
+      res == cur * 2
+    }
+  })
+}
+
+///|
+lemma symbol_roundtrip(idx : Int32, s : Symbol) where {
+  proof_require: 0 <= idx,
+  proof_require: idx < 134217728,
+  proof_require: symbol_from_index_ok(idx, s),
+  proof_ensure: s.raw - 1 == idx,
+  proof_ensure: s.raw != 0,
+} {}
+
+///|
+lemma intern_empty_slot_exists(cap : Int32) where {
+  proof_require: intern_is_pow2(cap),
+  proof_ensure: cap - (cap - cap / 8) >= 2,
+} {}
