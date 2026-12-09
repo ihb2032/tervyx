@@ -7,10 +7,9 @@ test "wb_sbbf_verified_helpers" {
   assert_eq(sbbf_num_blocks(3), 4)
   assert_eq(sbbf_num_blocks(17), 32)
   assert_eq(sbbf_num_blocks(SBBF_MAX_BLOCKS), SBBF_MAX_BLOCKS)
+  assert_eq(sbbf_num_blocks(SBBF_MAX_BLOCKS + 100), SBBF_MAX_BLOCKS)
   assert_eq(sbbf_clamp_blocks(SBBF_MAX_BLOCKS + 100), SBBF_MAX_BLOCKS)
 
-  assert_eq(sbbf_log2_aux(1, 1), 1)
-  assert_eq(sbbf_log2_aux(2, 25), 25)
   assert_eq(sbbf_block_shift(1), 0)
   assert_eq(sbbf_block_shift(2), 31)
   assert_eq(sbbf_block_shift(4), 30)

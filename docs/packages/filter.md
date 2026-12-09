@@ -24,10 +24,11 @@ static `@filter.BinaryFuse8` and `@filter.BinaryFuse16` (depending on
     per iteration).
   - **Graf & Lemire 3-wise Binary Fuse Filters (C++ `fastfilter` / Rust `xorf`)**:
     `BinaryFuse8` and `BinaryFuse16` solve a 3-hypergraph peeling system over
-    immutable key sets (`from_hashes`, `from_bytes_keys`, `from_strings`,
-    `from_ints`), achieving `~9` bits/key at `~0.39%` (`1/256`) FPR for
-    `BinaryFuse8` and `~18` bits/key at `~0.0015%` (`1/65,536`) FPR for
-    `BinaryFuse16`, answering queries in 3 array loads and 2 XORs.
+    immutable key sets (`from_keys` via the unified `FilterKey` trait, or
+    `from_hashes` for precomputed 64-bit hashes), achieving `~9` bits/key at
+    `~0.39%` (`1/256`) FPR for `BinaryFuse8` and `~18` bits/key at `~0.0015%`
+    (`1/65,536`) FPR for `BinaryFuse16`, answering queries in 3 array loads and
+    2 XORs.
 - **Tradeoffs**:
   - Choose **`SplitBlockBloom`** when keys arrive incrementally, when bitwise
     `union_with` / `intersect_with` across shards is needed, or when Apache
@@ -65,38 +66,39 @@ static `@filter.BinaryFuse8` and `@filter.BinaryFuse16` (depending on
     showed short-circuit probing wins on both hits (predictable branches, less
     register pressure) and misses (most negative probes exit on lane 0–1)
     across the 4 targets.
-- **Zero-`BigInt` `js` integer hashing (`filter/split_block_js.mbt` vs `filter/split_block_u64.mbt`)**:
+- **Unified `FilterKey` trait + zero-`BigInt` `js` integer hashing (`filter/filter_key.mbt`, `filter/filter_js.mbt`, `filter/filter_u64.mbt`)**:
+  - `pub(open) trait FilterKey` unifies `SplitBlockBloom::{insert, contains}` and
+    `BinaryFuse8`/`BinaryFuse16::{from_keys, contains}` across built-in keys
+    (`Int32`, `Int64`, `UInt64`, `Bytes`, `BytesView`, `String`, `StringView`)
+    and custom user types (which only need to implement `filter_hash`).
   - On `js`, `@hash.hash_int(x)` returns a heap-allocated `BigInt` (`UInt64`).
-    `filter/split_block_js.mbt` implements Stafford Mix13 (`mix64`) in pure
-    32-bit `(lo, hi)` `Int32` arithmetic (`Math.imul` + `| 0`), speeding up
-    `contains_int` negative lookups by **8.8×** (`1.07 ms` -> `121.89 µs`)
-    while remaining bit-for-bit identical to `filter/split_block_u64.mbt` on
-    `wasm`, `wasm-gc`, and `native`.
-- **3-wise Binary Fuse segment alignment & zero-`BigInt` `js` (`filter/binary_fuse.mbt`, `filter/binary_fuse_js.mbt`, `filter/binary_fuse_u64.mbt`)**:
+    `filter/filter_js.mbt` overrides `FilterKey` dispatch for `Int32` using
+    pure 32-bit `(lo, hi)` Stafford Mix13 (`Math.imul` + `| 0`), speeding up
+    `Int32` lookups by **8.8×** (`1.07 ms` -> `121.89 µs`) while remaining
+    bit-for-bit identical to `filter/filter_u64.mbt` on `wasm`, `wasm-gc`,
+    and `native`.
+- **3-wise Binary Fuse segment alignment & zero-`BigInt` `js` (`filter/binary_fuse.mbt`, `filter/filter_js.mbt`, `filter/filter_u64.mbt`)**:
   - `BinaryFuse8` stores unboxed `FixedArray[Byte]` (`1` byte/slot) and
     `BinaryFuse16` stores unboxed `FixedArray[UInt16]` (`2` bytes/slot).
   - Power-of-two `seg_len` guarantees XORing `h0 + seg_len` and
-    `h0 + 2 * seg_len` with offsets `< seg_len` keeps `(h0, h1, h2)` in three
+    `h0 + 2 * seg_len` with Graf & Lemire bit-slices (`(h >> 18) & seg_len_mask`
+    via `bfuse_h1_offset`, and `h & seg_len_mask`) keeps `(h0, h1, h2)` in three
     strictly distinct, in-bounds aligned blocks (`b`, `b + 1`, `b + 2`) with
-    zero self-loop edges.
+    zero self-loop edges; `from_bytes` validates canonical empty headers.
   - Construction attempts direct `O(n)` peeling first (zero sort overhead for
     unique inputs) and deduplicates once on a first peeling failure before
     retrying deterministic seeds up to 100 times.
-  - `filter/binary_fuse_js.mbt` stores pre-split `(seed_lo, seed_hi)` and
+  - `filter/filter_js.mbt` stores pre-split `(seed_lo, seed_hi)` and
     computes exact 32-bit `mulhi_u32` (`bfuse_fastrange32`) + double `mix64`
-    without allocating JS `BigInt` objects, speeding up `contains_int` on `js`
-    by **3.2×** (`948.27 µs` -> `287.97 µs`) while matching
-    `filter/binary_fuse_u64.mbt` bit-for-bit.
+    without allocating JS `BigInt` objects, speeding up `Int32` `contains` on
+    `js` by **3×** while matching `filter/filter_u64.mbt` bit-for-bit.
 
 ## 3. Invariants & Formal Verification
 
-- **Colocated Why3/Z3 formal verification (`filter/filter_common.mbt` + `filter/proof.mbtp`, `proof_enabled = true`, 10 proved goals)**:
-  - `grow_filter_pow2`: proves power-of-two doubling terminates and stays within
-    `[1, 2^25]`.
-  - `sbbf_num_blocks`: proves returned block counts satisfy `1 <= res <= 2^25`
-    and `res >= min_blocks`.
-  - `sbbf_log2_aux`: proves recursive `log2` terminates within `[1, 25]`.
-  - `sbbf_block_shift`: proves shift counts stay strictly within `[0, 31]`
+- **Colocated Why3/Z3 formal verification (`filter/filter_common.mbt` + `filter/proof.mbtp`, `proof_enabled = true`, 9 proved goals)**:
+  - `sbbf_num_blocks`: iterative power-of-two sizing proving exact
+    `sbbf_is_pow2(res)`, `1 <= res <= 2^25`, and `res >= min_blocks`.
+  - `sbbf_block_shift`: proves exact `32 - log2(num_blocks)` via `sbbf_pow2_exp`
     (`0` when `num_blocks <= 1`, `1..31` otherwise), preventing undefined or
     wrapped shifts `>= 32`.
   - `sbbf_word_index`: proves `block_idx * 8 + lane` stays strictly within
@@ -107,10 +109,11 @@ static `@filter.BinaryFuse8` and `@filter.BinaryFuse16` (depending on
     `[seg_len, 2^28]` without overflow.
   - `bfuse_array_len`: proves `seg_count_len + 2 * seg_len` satisfies
     `3 * seg_len <= array_len <= 268,959,744` and `seg_count_len < array_len`.
-  - `bfuse_h1_base` & `bfuse_h2_base`: prove the second and third segment base
-    slots `h0 + seg_len` and `h0 + 2 * seg_len` stay strictly within
-    `[seg_len, seg_count_len + seg_len)` and
-    `[2 * seg_len, seg_count_len + 2 * seg_len)`.
+  - `bfuse_h1_base`, `bfuse_h2_base`, & `lemma bfuse_blocks_distinct`: prove the
+    second and third segment base slots `h0 + seg_len` and `h0 + 2 * seg_len`
+    stay strictly within `[seg_len, seg_count_len + seg_len)` and
+    `[2 * seg_len, seg_count_len + 2 * seg_len)` in three pairwise-distinct
+    aligned blocks.
   - Unit tests (`filter/split_block_test.mbt`, `filter/split_block_wbtest.mbt`,
     `filter/binary_fuse_test.mbt`, `filter/binary_fuse_wbtest.mbt`) verify zero
     false negatives on 10,000 keys, empirical FPR bounds (`< 1.5%` for
@@ -158,13 +161,13 @@ MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/filter --target al
   `native` (`21.10 µs`, `2.11 ns`/lookup including full 64-bit `mix64`), and
   **1.79×** on `wasm-gc` (`33.88 µs`).
 - **Pre-hashed `UInt64` lookups on `js`**: Because `UInt64` is boxed as a
-  JavaScript `BigInt`, prefer `insert_int` / `contains_int` (or `insert` /
-  `contains`) over `insert_hash` / `contains_hash` on `js` hot paths to stay
-  completely `BigInt`-free.
+  JavaScript `BigInt`, prefer `insert` / `contains` with `Int32` keys over
+  `insert_hash` / `contains_hash` on `js` hot paths to stay completely
+  `BigInt`-free.
 - **Static `BinaryFuse8` / `BinaryFuse16` density & throughput**: Builds a
   10,000-key `BinaryFuse8` (`12.8 KiB`, `~10.2` bits/key at `~0.39%` FPR;
   `~9.0` bits/key at `n = 1M`) in `177.44 µs` on `native` (~`56M` keys/sec) and
   `199.22 µs` on `wasm` (~`50M` keys/sec), while probing pre-hashed keys in
   `29.05–31.16 µs` (`2.9–3.1 ns`/lookup) on `native` and `40.75–41.78 µs` on
-  `wasm-gc`. Zero-`BigInt` 32-bit `contains_int` runs **3.2×** faster than
+  `wasm-gc`. Zero-`BigInt` 32-bit `Int32` `contains` runs **~3×** faster than
   `UInt64` `contains_hash` on `js`.

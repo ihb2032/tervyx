@@ -15,18 +15,11 @@ pub struct BinaryFuse16 {
 }
 pub fn BinaryFuse16::bits_per_key(Self) -> Double
 pub fn BinaryFuse16::byte_size(Self) -> Int32
-pub fn[T : Hash] BinaryFuse16::contains(Self, T) -> Bool
-pub fn BinaryFuse16::contains_bytes(Self, BytesView) -> Bool
+pub fn[K : FilterKey] BinaryFuse16::contains(Self, K) -> Bool
 pub fn BinaryFuse16::contains_hash(Self, UInt64) -> Bool
-pub fn BinaryFuse16::contains_int(Self, Int32) -> Bool
-pub fn BinaryFuse16::contains_int64(Self, Int64) -> Bool
-pub fn BinaryFuse16::contains_string(Self, StringView) -> Bool
-pub fn BinaryFuse16::contains_uint64(Self, UInt64) -> Bool
 pub fn BinaryFuse16::from_bytes(BytesView) -> Self?
-pub fn BinaryFuse16::from_bytes_keys(ArrayView[BytesView]) -> Self?
 pub fn BinaryFuse16::from_hashes(ArrayView[UInt64]) -> Self?
-pub fn BinaryFuse16::from_ints(ArrayView[Int32]) -> Self?
-pub fn BinaryFuse16::from_strings(ArrayView[StringView]) -> Self?
+pub fn[K : FilterKey] BinaryFuse16::from_keys(ArrayView[K]) -> Self?
 pub fn BinaryFuse16::is_empty(Self) -> Bool
 pub fn BinaryFuse16::length(Self) -> Int32
 pub fn BinaryFuse16::to_bytes(Self) -> Bytes
@@ -38,18 +31,11 @@ pub struct BinaryFuse8 {
 }
 pub fn BinaryFuse8::bits_per_key(Self) -> Double
 pub fn BinaryFuse8::byte_size(Self) -> Int32
-pub fn[T : Hash] BinaryFuse8::contains(Self, T) -> Bool
-pub fn BinaryFuse8::contains_bytes(Self, BytesView) -> Bool
+pub fn[K : FilterKey] BinaryFuse8::contains(Self, K) -> Bool
 pub fn BinaryFuse8::contains_hash(Self, UInt64) -> Bool
-pub fn BinaryFuse8::contains_int(Self, Int32) -> Bool
-pub fn BinaryFuse8::contains_int64(Self, Int64) -> Bool
-pub fn BinaryFuse8::contains_string(Self, StringView) -> Bool
-pub fn BinaryFuse8::contains_uint64(Self, UInt64) -> Bool
 pub fn BinaryFuse8::from_bytes(BytesView) -> Self?
-pub fn BinaryFuse8::from_bytes_keys(ArrayView[BytesView]) -> Self?
 pub fn BinaryFuse8::from_hashes(ArrayView[UInt64]) -> Self?
-pub fn BinaryFuse8::from_ints(ArrayView[Int32]) -> Self?
-pub fn BinaryFuse8::from_strings(ArrayView[StringView]) -> Self?
+pub fn[K : FilterKey] BinaryFuse8::from_keys(ArrayView[K]) -> Self?
 pub fn BinaryFuse8::is_empty(Self) -> Bool
 pub fn BinaryFuse8::length(Self) -> Int32
 pub fn BinaryFuse8::to_bytes(Self) -> Bytes
@@ -60,27 +46,16 @@ pub struct SplitBlockBloom {
   // private fields
 }
 pub fn SplitBlockBloom::SplitBlockBloom(expected_items~ : Int32, fp_rate? : Double) -> Self
-pub fn SplitBlockBloom::bit_size(Self) -> Int64
 pub fn SplitBlockBloom::byte_size(Self) -> Int32
 pub fn SplitBlockBloom::clear(Self) -> Unit
-pub fn[T : Hash] SplitBlockBloom::contains(Self, T) -> Bool
-pub fn SplitBlockBloom::contains_bytes(Self, BytesView) -> Bool
+pub fn[K : FilterKey] SplitBlockBloom::contains(Self, K) -> Bool
 pub fn SplitBlockBloom::contains_hash(Self, UInt64) -> Bool
-pub fn SplitBlockBloom::contains_int(Self, Int32) -> Bool
-pub fn SplitBlockBloom::contains_int64(Self, Int64) -> Bool
-pub fn SplitBlockBloom::contains_string(Self, StringView) -> Bool
-pub fn SplitBlockBloom::contains_uint64(Self, UInt64) -> Bool
 pub fn SplitBlockBloom::copy(Self) -> Self
 pub fn SplitBlockBloom::fill_ratio(Self) -> Double
 pub fn SplitBlockBloom::from_blocks(Int32) -> Self
 pub fn SplitBlockBloom::from_bytes(BytesView) -> Self?
-pub fn[T : Hash] SplitBlockBloom::insert(Self, T) -> Unit
-pub fn SplitBlockBloom::insert_bytes(Self, BytesView) -> Unit
+pub fn[K : FilterKey] SplitBlockBloom::insert(Self, K) -> Unit
 pub fn SplitBlockBloom::insert_hash(Self, UInt64) -> Unit
-pub fn SplitBlockBloom::insert_int(Self, Int32) -> Unit
-pub fn SplitBlockBloom::insert_int64(Self, Int64) -> Unit
-pub fn SplitBlockBloom::insert_string(Self, StringView) -> Unit
-pub fn SplitBlockBloom::insert_uint64(Self, UInt64) -> Unit
 pub fn SplitBlockBloom::intersect_with(Self, Self) -> Bool
 pub fn SplitBlockBloom::is_empty(Self) -> Bool
 pub fn SplitBlockBloom::num_blocks(Self) -> Int32
@@ -92,3 +67,17 @@ pub impl @debug.Debug for SplitBlockBloom
 // Type aliases
 
 // Traits
+pub(open) trait FilterKey {
+  fn filter_hash(Self) -> UInt64
+  fn insert_into_bloom(Self, SplitBlockBloom) -> Unit = _
+  fn contains_in_bloom(Self, SplitBlockBloom) -> Bool = _
+  fn contains_in_fuse8(Self, BinaryFuse8) -> Bool = _
+  fn contains_in_fuse16(Self, BinaryFuse16) -> Bool = _
+}
+pub impl FilterKey for Int32
+pub impl FilterKey for Int64
+pub impl FilterKey for UInt64
+pub impl FilterKey for String
+pub impl FilterKey for Bytes
+pub impl FilterKey for BytesView
+pub impl FilterKey for StringView

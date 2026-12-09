@@ -10,12 +10,11 @@
 //   (proved overflow-free by `bfuse_seg_count_len` and `bfuse_array_len`).
 // - For any mixed hash `(h_hi, h_lo)`:
 //   - `h0 = bfuse_fastrange32(h_hi, seg_count_len)` lies in `[0, seg_count_len)`;
-//   - `h1 = bfuse_h1_base(h0, seg_len, seg_count_len) ^ ((h_lo >>> 14) & seg_mask)`
-//     stays inside the aligned `seg_len`-block of `h0 + seg_len`, strictly in
-//     `[seg_len, seg_count_len + seg_len)`;
+//   - `h1 = bfuse_h1_base(h0, seg_len, seg_count_len) ^ bfuse_h1_offset(h_hi, h_lo, seg_mask)`
+//     uses Graf & Lemire's disjoint `(hash >> 18) & seg_mask` bits (bits 18..35)
+//     and stays strictly in `[seg_len, seg_count_len + seg_len)`;
 //   - `h2 = bfuse_h2_base(h0, seg_len, seg_count_len) ^ (h_lo & seg_mask)`
-//     stays inside the aligned `seg_len`-block of `h0 + 2 * seg_len`, strictly
-//     in `[2 * seg_len, array_len)`.
+//     uses bits 0..17 and stays strictly in `[2 * seg_len, array_len)`.
 // - Because their `seg_len`-aligned block indices are `b`, `b + 1`, and `b + 2`,
 //   `h0`, `h1`, and `h2` are always pairwise distinct and strictly in bounds.
 
@@ -72,6 +71,16 @@ fn bfuse_params(n : Int32) -> (Int32, Int32, Int32, Int32) {
   let seg_count_len = bfuse_seg_count_len(seg_count, seg_len)
   let array_len = bfuse_array_len(seg_count_len, seg_len)
   (seg_len, seg_count, seg_count_len, array_len)
+}
+
+///|
+/// Computes Graf & Lemire's exact `((hash >> 18) & seg_mask)` offset from
+/// split 32-bit halves `(h_hi, h_lo)` (bits `18..35`, fully disjoint from `h2`'s
+/// bits `0..17` even at maximum `seg_len == 2^18`, with zero `BigInt` on `js`).
+#inline
+fn bfuse_h1_offset(h_hi : UInt32, h_lo : Int32, seg_mask : Int32) -> Int32 {
+  ((h_lo.reinterpret_as_uint() >> 18) | (h_hi << 14)).reinterpret_as_int() &
+  seg_mask
 }
 
 ///|
@@ -186,7 +195,7 @@ fn bfuse_solve_peeling_with_limit(
       let h_lo = mixed.to_int()
       let h0 = bfuse_fastrange32(h_hi, seg_count_len)
       let h1 = bfuse_h1_base(h0, seg_len, seg_count_len) ^
-        ((h_lo.reinterpret_as_uint() >> 14).reinterpret_as_int() & seg_mask)
+        bfuse_h1_offset(h_hi, h_lo, seg_mask)
       let h2 = bfuse_h2_base(h0, seg_len, seg_count_len) ^ (h_lo & seg_mask)
       t2count.unsafe_set(h0, t2count.unsafe_get(h0) + 1)
       t2hash.unsafe_set(h0, t2hash.unsafe_get(h0) ^ key)
@@ -215,7 +224,7 @@ fn bfuse_solve_peeling_with_limit(
         let h_lo = mixed.to_int()
         let h0 = bfuse_fastrange32(h_hi, seg_count_len)
         let h1 = bfuse_h1_base(h0, seg_len, seg_count_len) ^
-          ((h_lo.reinterpret_as_uint() >> 14).reinterpret_as_int() & seg_mask)
+          bfuse_h1_offset(h_hi, h_lo, seg_mask)
         let h2 = bfuse_h2_base(h0, seg_len, seg_count_len) ^ (h_lo & seg_mask)
         let found : Byte = if idx == h0 {
           b'\x00'
@@ -289,8 +298,13 @@ fn bfuse_solve_peeling_with_limit(
 }
 
 ///|
-fn bfuse_check_size(n : Int32) -> Bool {
-  n <= BFUSE_MAX_KEYS
+fn[K : FilterKey] bfuse_hash_keys(keys : ArrayView[K]) -> FixedArray[UInt64] {
+  let n = keys.length()
+  let hashes = FixedArray::make(n, 0UL)
+  for i in 0..<n {
+    hashes.unsafe_set(i, keys.unsafe_get(i).filter_hash())
+  }
+  hashes
 }
 
 // ============================================================================
@@ -302,24 +316,25 @@ fn bfuse_check_size(n : Int32) -> Bool {
 /// (Graf & Lemire 2022) achieving `~9` bits/key at `~0.39%` (`1/256`) false
 /// positive rate with 3 byte loads and 2 XORs per lookup.
 ///
-/// Constructed offline from a static key set (`from_hashes`, `from_bytes_keys`,
-/// `from_strings`, `from_ints`), automatically deduplicating repeated keys and
-/// retrying deterministic seeds until 3-hypergraph peeling converges:
+/// Constructed offline from a static key set (`from_keys` for any `FilterKey`,
+/// or `from_hashes` for precomputed 64-bit hashes), automatically deduplicating
+/// repeated keys and retrying deterministic seeds until 3-hypergraph peeling
+/// converges:
 /// - **Zero false negatives**: every source key tests positive;
 /// - **Compact static footprint**: `~1.125` bytes/key (`~9` bits/key) for large
 ///   sets — smaller than Bloom filters at the same false-positive rate;
 /// - **Portable wire format**: `to_bytes()` / `from_bytes()` encode a 24-byte
 ///   little-endian header (`"BF08"`) followed by the raw fingerprint bytes;
 /// - **Bit-exact cross-backend parity** across `wasm`, `wasm-gc`, `js`, and
-///   `native` (with zero-`BigInt` 32-bit `contains_int` on `js`).
+///   `native` (with zero-`BigInt` 32-bit `Int32` lookups on `js`).
 ///
 /// # Example
 /// ```mbt check
 /// test {
-///   let bf = @filter.BinaryFuse8::from_strings(["alpha", "beta", "gamma"]).unwrap()
+///   let bf = @filter.BinaryFuse8::from_keys(["alpha", "beta", "gamma"]).unwrap()
 ///   assert_eq(bf.length(), 3)
-///   assert_true(bf.contains_string("alpha"))
-///   assert_true(bf.contains_string("gamma"))
+///   assert_true(bf.contains("alpha"))
+///   assert_true(bf.contains("gamma"))
 ///   assert_eq(@filter.BinaryFuse8::from_bytes(bf.to_bytes()), Some(bf))
 /// }
 /// ```
@@ -362,7 +377,7 @@ fn BinaryFuse8::from_hashes_with_limit(
 ) -> BinaryFuse8? {
   let len = hashes.length()
   guard len > 0 else { return Some(BinaryFuse8::empty()) }
-  guard bfuse_check_size(len) else { return None }
+  guard len <= BFUSE_MAX_KEYS else { return None }
   guard bfuse_solve_peeling_with_limit(hashes, max_retries)
     is Some(
       (
@@ -389,7 +404,7 @@ fn BinaryFuse8::from_hashes_with_limit(
     let h_lo = mixed.to_int()
     let h0 = bfuse_fastrange32(h_hi, seg_count_len)
     let h1 = bfuse_h1_base(h0, seg_len, seg_count_len) ^
-      ((h_lo.reinterpret_as_uint() >> 14).reinterpret_as_int() & seg_mask)
+      bfuse_h1_offset(h_hi, h_lo, seg_mask)
     let h2 = bfuse_h2_base(h0, seg_len, seg_count_len) ^ (h_lo & seg_mask)
     let fp = bfuse_fp8(h_hi, h_lo)
     if found == b'\x00' {
@@ -434,41 +449,13 @@ pub fn BinaryFuse8::from_hashes(hashes : ArrayView[UInt64]) -> BinaryFuse8? {
 }
 
 ///|
-/// Builds a `BinaryFuse8` filter from byte-slice keys hashed with
-/// `@hash.hash_bytes`.
-pub fn BinaryFuse8::from_bytes_keys(
-  keys : ArrayView[BytesView],
+/// Builds a `BinaryFuse8` filter from any `FilterKey` slice (`Int32`, `Int64`,
+/// `UInt64`, `Bytes`, `BytesView`, `String`, `StringView`, or user-defined
+/// types implementing `FilterKey`).
+pub fn[K : FilterKey] BinaryFuse8::from_keys(
+  keys : ArrayView[K],
 ) -> BinaryFuse8? {
-  let n = keys.length()
-  let hashes = FixedArray::make(n, 0UL)
-  for i in 0..<n {
-    hashes.unsafe_set(i, @hash.hash_bytes(keys.unsafe_get(i)))
-  }
-  BinaryFuse8::from_hashes(hashes)
-}
-
-///|
-/// Builds a `BinaryFuse8` filter from string-slice keys hashed with
-/// `@hash.hash_string`.
-pub fn BinaryFuse8::from_strings(keys : ArrayView[StringView]) -> BinaryFuse8? {
-  let n = keys.length()
-  let hashes = FixedArray::make(n, 0UL)
-  for i in 0..<n {
-    hashes.unsafe_set(i, @hash.hash_string(keys.unsafe_get(i)))
-  }
-  BinaryFuse8::from_hashes(hashes)
-}
-
-///|
-/// Builds a `BinaryFuse8` filter from 32-bit integer keys hashed with
-/// `@hash.hash_int`.
-pub fn BinaryFuse8::from_ints(keys : ArrayView[Int32]) -> BinaryFuse8? {
-  let n = keys.length()
-  let hashes = FixedArray::make(n, 0UL)
-  for i in 0..<n {
-    hashes.unsafe_set(i, @hash.hash_int(keys.unsafe_get(i)))
-  }
-  BinaryFuse8::from_hashes(hashes)
+  BinaryFuse8::from_hashes(bfuse_hash_keys(keys))
 }
 
 ///|
@@ -489,7 +476,13 @@ pub fn BinaryFuse8::from_bytes(bytes : BytesView) -> BinaryFuse8? {
   let seg_len = bfuse_read_i32_le(bytes, 16)
   let seg_count = bfuse_read_i32_le(bytes, 20)
   if size == 0 {
-    guard nbytes == BFUSE_HEADER_BYTES else { return None }
+    guard nbytes == BFUSE_HEADER_BYTES &&
+      seed_lo == 0 &&
+      seed_hi == 0 &&
+      seg_len == 1 &&
+      seg_count == 1 else {
+      return None
+    }
     return Some(BinaryFuse8::empty())
   }
   guard seg_len >= 4 &&
@@ -522,12 +515,14 @@ pub fn BinaryFuse8::from_bytes(bytes : BytesView) -> BinaryFuse8? {
 
 ///|
 /// Returns the number of unique source keys encoded in the filter.
+#inline
 pub fn BinaryFuse8::length(self : BinaryFuse8) -> Int32 {
   self.size
 }
 
 ///|
 /// Returns `true` when zero keys are encoded.
+#inline
 pub fn BinaryFuse8::is_empty(self : BinaryFuse8) -> Bool {
   self.size == 0
 }
@@ -559,7 +554,7 @@ fn BinaryFuse8::contains_mixed(
   let seg_count_len = self.seg_count_len
   let h0 = bfuse_fastrange32(h_hi, seg_count_len)
   let h1 = bfuse_h1_base(h0, seg_len, seg_count_len) ^
-    ((h_lo.reinterpret_as_uint() >> 14).reinterpret_as_int() & seg_mask)
+    bfuse_h1_offset(h_hi, h_lo, seg_mask)
   let h2 = bfuse_h2_base(h0, seg_len, seg_count_len) ^ (h_lo & seg_mask)
   let fps = self.fingerprints
   let got = fps.unsafe_get(h0) ^ fps.unsafe_get(h1) ^ fps.unsafe_get(h2)
@@ -575,34 +570,15 @@ pub fn BinaryFuse8::contains_hash(self : BinaryFuse8, hash : UInt64) -> Bool {
 }
 
 ///|
-/// Tests membership of a byte slice hashed with `@hash.hash_bytes`.
-pub fn BinaryFuse8::contains_bytes(
+/// Tests membership of any `FilterKey` (`Int32`, `Int64`, `UInt64`, `Bytes`,
+/// `BytesView`, `String`, `StringView`, or user-defined types implementing
+/// `FilterKey`).
+#inline
+pub fn[K : FilterKey] BinaryFuse8::contains(
   self : BinaryFuse8,
-  data : BytesView,
+  key : K,
 ) -> Bool {
-  self.contains_hash(@hash.hash_bytes(data))
-}
-
-///|
-/// Tests membership of a string slice hashed with `@hash.hash_string`.
-pub fn BinaryFuse8::contains_string(
-  self : BinaryFuse8,
-  data : StringView,
-) -> Bool {
-  self.contains_hash(@hash.hash_string(data))
-}
-
-///|
-/// Tests membership of a 64-bit signed integer hashed with `@hash.hash_int64`.
-pub fn BinaryFuse8::contains_int64(self : BinaryFuse8, value : Int64) -> Bool {
-  self.contains_hash(@hash.hash_int64(value))
-}
-
-///|
-/// Tests membership of a 64-bit unsigned integer hashed with
-/// `@hash.hash_uint64`.
-pub fn BinaryFuse8::contains_uint64(self : BinaryFuse8, value : UInt64) -> Bool {
-  self.contains_hash(@hash.hash_uint64(value))
+  key.contains_in_fuse8(self)
 }
 
 ///|
@@ -660,9 +636,9 @@ pub impl @debug.Debug for BinaryFuse8 with fn to_repr(self) {
 /// # Example
 /// ```mbt check
 /// test {
-///   let bf = @filter.BinaryFuse16::from_ints([10, 20, 30, 40]).unwrap()
+///   let bf = @filter.BinaryFuse16::from_keys([10, 20, 30, 40]).unwrap()
 ///   assert_eq(bf.length(), 4)
-///   assert_true(bf.contains_int(20))
+///   assert_true(bf.contains(20))
 ///   assert_eq(@filter.BinaryFuse16::from_bytes(bf.to_bytes()), Some(bf))
 /// }
 /// ```
@@ -702,7 +678,7 @@ fn BinaryFuse16::from_hashes_with_limit(
 ) -> BinaryFuse16? {
   let len = hashes.length()
   guard len > 0 else { return Some(BinaryFuse16::empty()) }
-  guard bfuse_check_size(len) else { return None }
+  guard len <= BFUSE_MAX_KEYS else { return None }
   guard bfuse_solve_peeling_with_limit(hashes, max_retries)
     is Some(
       (
@@ -729,7 +705,7 @@ fn BinaryFuse16::from_hashes_with_limit(
     let h_lo = mixed.to_int()
     let h0 = bfuse_fastrange32(h_hi, seg_count_len)
     let h1 = bfuse_h1_base(h0, seg_len, seg_count_len) ^
-      ((h_lo.reinterpret_as_uint() >> 14).reinterpret_as_int() & seg_mask)
+      bfuse_h1_offset(h_hi, h_lo, seg_mask)
     let h2 = bfuse_h2_base(h0, seg_len, seg_count_len) ^ (h_lo & seg_mask)
     let fp = bfuse_fp16(h_hi, h_lo)
     if found == b'\x00' {
@@ -771,43 +747,13 @@ pub fn BinaryFuse16::from_hashes(hashes : ArrayView[UInt64]) -> BinaryFuse16? {
 }
 
 ///|
-/// Builds a `BinaryFuse16` filter from byte-slice keys hashed with
-/// `@hash.hash_bytes`.
-pub fn BinaryFuse16::from_bytes_keys(
-  keys : ArrayView[BytesView],
+/// Builds a `BinaryFuse16` filter from any `FilterKey` slice (`Int32`, `Int64`,
+/// `UInt64`, `Bytes`, `BytesView`, `String`, `StringView`, or user-defined
+/// types implementing `FilterKey`).
+pub fn[K : FilterKey] BinaryFuse16::from_keys(
+  keys : ArrayView[K],
 ) -> BinaryFuse16? {
-  let n = keys.length()
-  let hashes = FixedArray::make(n, 0UL)
-  for i in 0..<n {
-    hashes.unsafe_set(i, @hash.hash_bytes(keys.unsafe_get(i)))
-  }
-  BinaryFuse16::from_hashes(hashes)
-}
-
-///|
-/// Builds a `BinaryFuse16` filter from string-slice keys hashed with
-/// `@hash.hash_string`.
-pub fn BinaryFuse16::from_strings(
-  keys : ArrayView[StringView],
-) -> BinaryFuse16? {
-  let n = keys.length()
-  let hashes = FixedArray::make(n, 0UL)
-  for i in 0..<n {
-    hashes.unsafe_set(i, @hash.hash_string(keys.unsafe_get(i)))
-  }
-  BinaryFuse16::from_hashes(hashes)
-}
-
-///|
-/// Builds a `BinaryFuse16` filter from 32-bit integer keys hashed with
-/// `@hash.hash_int`.
-pub fn BinaryFuse16::from_ints(keys : ArrayView[Int32]) -> BinaryFuse16? {
-  let n = keys.length()
-  let hashes = FixedArray::make(n, 0UL)
-  for i in 0..<n {
-    hashes.unsafe_set(i, @hash.hash_int(keys.unsafe_get(i)))
-  }
-  BinaryFuse16::from_hashes(hashes)
+  BinaryFuse16::from_hashes(bfuse_hash_keys(keys))
 }
 
 ///|
@@ -828,7 +774,13 @@ pub fn BinaryFuse16::from_bytes(bytes : BytesView) -> BinaryFuse16? {
   let seg_len = bfuse_read_i32_le(bytes, 16)
   let seg_count = bfuse_read_i32_le(bytes, 20)
   if size == 0 {
-    guard nbytes == BFUSE_HEADER_BYTES else { return None }
+    guard nbytes == BFUSE_HEADER_BYTES &&
+      seed_lo == 0 &&
+      seed_hi == 0 &&
+      seg_len == 1 &&
+      seg_count == 1 else {
+      return None
+    }
     return Some(BinaryFuse16::empty())
   }
   guard seg_len >= 4 &&
@@ -864,12 +816,14 @@ pub fn BinaryFuse16::from_bytes(bytes : BytesView) -> BinaryFuse16? {
 
 ///|
 /// Returns the number of unique source keys encoded in the filter.
+#inline
 pub fn BinaryFuse16::length(self : BinaryFuse16) -> Int32 {
   self.size
 }
 
 ///|
 /// Returns `true` when zero keys are encoded.
+#inline
 pub fn BinaryFuse16::is_empty(self : BinaryFuse16) -> Bool {
   self.size == 0
 }
@@ -901,7 +855,7 @@ fn BinaryFuse16::contains_mixed(
   let seg_count_len = self.seg_count_len
   let h0 = bfuse_fastrange32(h_hi, seg_count_len)
   let h1 = bfuse_h1_base(h0, seg_len, seg_count_len) ^
-    ((h_lo.reinterpret_as_uint() >> 14).reinterpret_as_int() & seg_mask)
+    bfuse_h1_offset(h_hi, h_lo, seg_mask)
   let h2 = bfuse_h2_base(h0, seg_len, seg_count_len) ^ (h_lo & seg_mask)
   let fps = self.fingerprints
   let got = fps.unsafe_get(h0) ^ fps.unsafe_get(h1) ^ fps.unsafe_get(h2)
@@ -917,37 +871,15 @@ pub fn BinaryFuse16::contains_hash(self : BinaryFuse16, hash : UInt64) -> Bool {
 }
 
 ///|
-/// Tests membership of a byte slice hashed with `@hash.hash_bytes`.
-pub fn BinaryFuse16::contains_bytes(
+/// Tests membership of any `FilterKey` (`Int32`, `Int64`, `UInt64`, `Bytes`,
+/// `BytesView`, `String`, `StringView`, or user-defined types implementing
+/// `FilterKey`).
+#inline
+pub fn[K : FilterKey] BinaryFuse16::contains(
   self : BinaryFuse16,
-  data : BytesView,
+  key : K,
 ) -> Bool {
-  self.contains_hash(@hash.hash_bytes(data))
-}
-
-///|
-/// Tests membership of a string slice hashed with `@hash.hash_string`.
-pub fn BinaryFuse16::contains_string(
-  self : BinaryFuse16,
-  data : StringView,
-) -> Bool {
-  self.contains_hash(@hash.hash_string(data))
-}
-
-///|
-/// Tests membership of a 64-bit signed integer hashed with `@hash.hash_int64`.
-pub fn BinaryFuse16::contains_int64(self : BinaryFuse16, value : Int64) -> Bool {
-  self.contains_hash(@hash.hash_int64(value))
-}
-
-///|
-/// Tests membership of a 64-bit unsigned integer hashed with
-/// `@hash.hash_uint64`.
-pub fn BinaryFuse16::contains_uint64(
-  self : BinaryFuse16,
-  value : UInt64,
-) -> Bool {
-  self.contains_hash(@hash.hash_uint64(value))
+  key.contains_in_fuse16(self)
 }
 
 ///|

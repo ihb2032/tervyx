@@ -23,7 +23,7 @@ test "bench_bfuse8_contains_int_hit_10000" (b : @bench.T) {
   b.bench(fn() {
     let mut hits = 0
     for i in 0..<10000 {
-      if bf.contains_int(i) {
+      if bf.contains(i) {
         hits += 1
       }
     }
@@ -38,7 +38,7 @@ test "bench_bfuse8_contains_int_miss_10000" (b : @bench.T) {
   b.bench(fn() {
     let mut hits = 0
     for i in 10000..<20000 {
-      if bf.contains_int(i) {
+      if bf.contains(i) {
         hits += 1
       }
     }
@@ -69,7 +69,7 @@ test "bench_bfuse16_contains_int_miss_10000" (b : @bench.T) {
   b.bench(fn() {
     let mut hits = 0
     for i in 10000..<20000 {
-      if bf.contains_int(i) {
+      if bf.contains(i) {
         hits += 1
       }
     }

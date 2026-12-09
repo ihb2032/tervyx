@@ -16,8 +16,6 @@ test "wb_bfuse_verified_helpers_and_boundaries" {
   assert_eq(bfuse_segment_length(2_000_000_000), 262144)
   assert_eq(bfuse_size_factor(1), 1.125)
   assert_eq(bfuse_size_factor(2_000_000), 1.125)
-  assert_true(bfuse_check_size(1000))
-  assert_eq(bfuse_check_size(BFUSE_MAX_KEYS + 1), false)
 
   // Deterministic retry-exhaustion None path for both BinaryFuse8 & BinaryFuse16
   // (duplicates cannot peel on attempt 0; max_retries=1 stops before attempt 1).

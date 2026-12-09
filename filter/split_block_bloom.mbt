@@ -58,12 +58,12 @@ const SALT7 : Int32 = 0x5c6bfb31
 /// ```mbt check
 /// test {
 ///   let bf = @filter.SplitBlockBloom(expected_items=1000, fp_rate=0.01)
-///   bf.insert_string("alpha")
-///   bf.insert_bytes(b"beta")
-///   bf.insert_int(42)
-///   assert_true(bf.contains_string("alpha"))
-///   assert_true(bf.contains_bytes(b"beta"))
-///   assert_true(bf.contains_int(42))
+///   bf.insert("alpha")
+///   bf.insert(b"beta")
+///   bf.insert(42)
+///   assert_true(bf.contains("alpha"))
+///   assert_true(bf.contains(b"beta"))
+///   assert_true(bf.contains(42))
 ///   assert_eq(@filter.SplitBlockBloom::from_bytes(bf.to_bytes()), Some(bf))
 /// }
 /// ```
@@ -166,6 +166,7 @@ pub fn SplitBlockBloom::from_bytes(bytes : BytesView) -> SplitBlockBloom? {
 
 ///|
 /// Returns the number of 256-bit (32-byte) blocks (a power of two `>= 1`).
+#inline
 pub fn SplitBlockBloom::num_blocks(self : SplitBlockBloom) -> Int32 {
   self.block_mask + 1
 }
@@ -174,12 +175,6 @@ pub fn SplitBlockBloom::num_blocks(self : SplitBlockBloom) -> Int32 {
 /// Returns the exact backing filter size in bytes (`num_blocks() * 32`).
 pub fn SplitBlockBloom::byte_size(self : SplitBlockBloom) -> Int32 {
   sbbf_block_bytes(self.block_mask + 1)
-}
-
-///|
-/// Returns the exact backing filter size in bits (`num_blocks() * 256`).
-pub fn SplitBlockBloom::bit_size(self : SplitBlockBloom) -> Int64 {
-  (self.block_mask + 1).to_int64() << 8
 }
 
 ///|
@@ -204,7 +199,7 @@ pub fn SplitBlockBloom::fill_ratio(self : SplitBlockBloom) -> Double {
   for i in 0..<n {
     bits += blocks.unsafe_get(i).popcnt().to_int64()
   }
-  bits.to_double() / self.bit_size().to_double()
+  bits.to_double() / ((self.block_mask + 1).to_double() * 256.0)
 }
 
 ///|
@@ -300,8 +295,8 @@ fn SplitBlockBloom::contains_pair(
 }
 
 ///|
-/// Inserts a precomputed 64-bit hash value (`h` should be well-mixed, e.g.
-/// XXH64 from `ihb2032/tervyx/hash`).
+/// Inserts a precomputed 64-bit hash value (`hash` should be well-mixed, e.g.
+/// from `ihb2032/tervyx/hash`).
 pub fn SplitBlockBloom::insert_hash(
   self : SplitBlockBloom,
   hash : UInt64,
@@ -324,77 +319,26 @@ pub fn SplitBlockBloom::contains_hash(
 }
 
 ///|
-/// Inserts a byte slice hashed with 64-bit XXH64 (`@hash.hash_bytes`).
-pub fn SplitBlockBloom::insert_bytes(
+/// Inserts any `FilterKey` (`Int32`, `Int64`, `UInt64`, `Bytes`, `BytesView`,
+/// `String`, `StringView`, or user-defined types implementing `FilterKey`).
+#inline
+pub fn[K : FilterKey] SplitBlockBloom::insert(
   self : SplitBlockBloom,
-  data : BytesView,
+  key : K,
 ) -> Unit {
-  self.insert_hash(@hash.hash_bytes(data))
+  key.insert_into_bloom(self)
 }
 
 ///|
-/// Tests membership of a byte slice hashed with 64-bit XXH64.
-pub fn SplitBlockBloom::contains_bytes(
+/// Tests membership of any `FilterKey` (`Int32`, `Int64`, `UInt64`, `Bytes`,
+/// `BytesView`, `String`, `StringView`, or user-defined types implementing
+/// `FilterKey`).
+#inline
+pub fn[K : FilterKey] SplitBlockBloom::contains(
   self : SplitBlockBloom,
-  data : BytesView,
+  key : K,
 ) -> Bool {
-  self.contains_hash(@hash.hash_bytes(data))
-}
-
-///|
-/// Inserts a string slice hashed with 64-bit XXH64 (`@hash.hash_string`).
-pub fn SplitBlockBloom::insert_string(
-  self : SplitBlockBloom,
-  data : StringView,
-) -> Unit {
-  self.insert_hash(@hash.hash_string(data))
-}
-
-///|
-/// Tests membership of a string slice hashed with 64-bit XXH64.
-pub fn SplitBlockBloom::contains_string(
-  self : SplitBlockBloom,
-  data : StringView,
-) -> Bool {
-  self.contains_hash(@hash.hash_string(data))
-}
-
-///|
-/// Inserts a 64-bit signed integer hashed with 64-bit XXH64
-/// (`@hash.hash_int64`).
-pub fn SplitBlockBloom::insert_int64(
-  self : SplitBlockBloom,
-  value : Int64,
-) -> Unit {
-  self.insert_hash(@hash.hash_int64(value))
-}
-
-///|
-/// Tests membership of a 64-bit signed integer hashed with 64-bit XXH64.
-pub fn SplitBlockBloom::contains_int64(
-  self : SplitBlockBloom,
-  value : Int64,
-) -> Bool {
-  self.contains_hash(@hash.hash_int64(value))
-}
-
-///|
-/// Inserts a 64-bit unsigned integer hashed with 64-bit XXH64
-/// (`@hash.hash_uint64`).
-pub fn SplitBlockBloom::insert_uint64(
-  self : SplitBlockBloom,
-  value : UInt64,
-) -> Unit {
-  self.insert_hash(@hash.hash_uint64(value))
-}
-
-///|
-/// Tests membership of a 64-bit unsigned integer hashed with 64-bit XXH64.
-pub fn SplitBlockBloom::contains_uint64(
-  self : SplitBlockBloom,
-  value : UInt64,
-) -> Bool {
-  self.contains_hash(@hash.hash_uint64(value))
+  key.contains_in_bloom(self)
 }
 
 ///|

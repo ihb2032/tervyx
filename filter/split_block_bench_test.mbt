@@ -174,12 +174,12 @@ test "bench_flat_hash_set_contains_miss_10000" (b : @bench.T) {
 test "bench_sbbf_contains_int_miss_10000" (b : @bench.T) {
   let bf = @filter.SplitBlockBloom(expected_items=10000, fp_rate=0.01)
   for i in 0..<10000 {
-    bf.insert_int(i)
+    bf.insert(i)
   }
   b.bench(fn() {
     let mut hits = 0
     for i in 10000..<20000 {
-      if bf.contains_int(i) {
+      if bf.contains(i) {
         hits += 1
       }
     }
@@ -192,12 +192,12 @@ test "bench_sbbf_l3_hit_10000_of_1m" (b : @bench.T) {
   // 2 MiB filter (exceeds L2 cache) — single cache-line probe per hit
   let bf = @filter.SplitBlockBloom::from_blocks(65536)
   for i in 0..<10000 {
-    bf.insert_int(i)
+    bf.insert(i)
   }
   b.bench(fn() {
     let mut hits = 0
     for i in 0..<10000 {
-      if bf.contains_int(i) {
+      if bf.contains(i) {
         hits += 1
       }
     }
