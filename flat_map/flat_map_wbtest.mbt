@@ -103,3 +103,27 @@ test "wb: SwissTable invariants under 100% hash collision and tombstone churn" {
   assert_true(tomb2.growth_left > 0)
   assert_swiss_invariants(tomb2)
 }
+
+///|
+test "wb: overflow-safe sizing and growth helpers" {
+  assert_eq(next_pow2_cap(-5), 0)
+  assert_eq(next_pow2_cap(0), 0)
+  assert_eq(next_pow2_cap(1), 16)
+  assert_eq(next_pow2_cap(14), 16)
+  assert_eq(next_pow2_cap(15), 32)
+  assert_eq(next_pow2_cap(SWISS_MAX_ENTRIES), SWISS_MAX_CAP)
+  assert_eq(next_pow2_cap(SWISS_MAX_ENTRIES + 1), SWISS_MAX_CAP)
+  assert_eq(next_pow2_cap(2147483647), SWISS_MAX_CAP)
+  assert_eq(swiss_reserve_target(10, -5), 10)
+  assert_eq(swiss_reserve_target(10, 0), 10)
+  assert_eq(swiss_reserve_target(10, 20), 30)
+  assert_eq(swiss_reserve_target(10, 2147483647), SWISS_MAX_ENTRIES)
+  assert_eq(swiss_next_growth_cap(32, 4), 32)
+  assert_eq(swiss_next_growth_cap(32, 20), 64)
+  assert_eq(
+    swiss_next_growth_cap(SWISS_MAX_CAP, SWISS_MAX_ENTRIES),
+    SWISS_MAX_CAP,
+  )
+  assert_eq(sorted_grow_cap(8), 16)
+  assert_eq(sorted_grow_cap(536870912), SORTED_MAX_CAP)
+}

@@ -20,6 +20,8 @@ pub fn[K, V] FlatHashMap::capacity(Self[K, V]) -> Int32
 pub fn[K : Hash + Eq, V] FlatHashMap::change(Self[K, V], K, (V?) -> V? raise?) -> Unit raise?
 pub fn[K, V] FlatHashMap::clear(Self[K, V]) -> Unit
 pub fn[K : Hash + Eq, V] FlatHashMap::contains(Self[K, V], K) -> Bool
+pub fn[K, V] FlatHashMap::drain_into(Self[K, V], Array[(K, V)]) -> Unit
+pub fn[K, V] FlatHashMap::each(Self[K, V], (K, V) -> Unit raise?) -> Unit raise?
 pub fn[K, V] FlatHashMap::extract_if(Self[K, V], (K, V) -> Bool raise?, Array[(K, V)]) -> Unit raise?
 pub fn[K : Hash + Eq, V] FlatHashMap::from_iter(Iter[(K, V)]) -> Self[K, V]
 pub fn[K : Hash + Eq, V] FlatHashMap::get(Self[K, V], K) -> V?
@@ -35,7 +37,6 @@ pub fn[K, V] FlatHashMap::retain(Self[K, V], (K, V) -> Bool raise?) -> Unit rais
 pub fn[K : Hash + Eq, V] FlatHashMap::set(Self[K, V], K, V) -> V?
 pub fn[K : Hash, V] FlatHashMap::shrink_to_fit(Self[K, V]) -> Unit
 pub fn[K, V] FlatHashMap::to_array(Self[K, V]) -> Array[(K, V)]
-pub fn[K : Hash + Eq, V] FlatHashMap::update(Self[K, V], K, (V?) -> V raise?) -> Unit raise?
 pub fn[K, V] FlatHashMap::values(Self[K, V]) -> Iter[V]
 pub impl[K, V] Default for FlatHashMap[K, V]
 pub impl[K : Hash + Eq, V : Eq] Eq for FlatHashMap[K, V]
@@ -51,6 +52,8 @@ pub fn[K] FlatHashSet::capacity(Self[K]) -> Int32
 pub fn[K] FlatHashSet::clear(Self[K]) -> Unit
 pub fn[K : Hash + Eq] FlatHashSet::contains(Self[K], K) -> Bool
 pub fn[K : Hash + Eq] FlatHashSet::difference(Self[K], Self[K]) -> Self[K]
+pub fn[K] FlatHashSet::drain_into(Self[K], Array[K]) -> Unit
+pub fn[K] FlatHashSet::each(Self[K], (K) -> Unit raise?) -> Unit raise?
 pub fn[K] FlatHashSet::extract_if(Self[K], (K) -> Bool raise?, Array[K]) -> Unit raise?
 pub fn[K : Hash + Eq] FlatHashSet::from_iter(Iter[K]) -> Self[K]
 pub fn[K : Hash + Eq] FlatHashSet::insert(Self[K], K) -> Bool
@@ -63,6 +66,7 @@ pub fn[K] FlatHashSet::length(Self[K]) -> Int32
 pub fn[K : Hash + Eq] FlatHashSet::remove(Self[K], K) -> Bool
 pub fn[K : Hash] FlatHashSet::reserve(Self[K], Int32) -> Unit
 pub fn[K] FlatHashSet::retain(Self[K], (K) -> Bool raise?) -> Unit raise?
+pub fn[K : Hash] FlatHashSet::shrink_to_fit(Self[K]) -> Unit
 pub fn[K] FlatHashSet::to_array(Self[K]) -> Array[K]
 pub fn[K : Hash + Eq] FlatHashSet::union(Self[K], Self[K]) -> Self[K]
 pub impl[K] Default for FlatHashSet[K]
@@ -79,6 +83,8 @@ pub fn[V] IntMap::capacity(Self[V]) -> Int32
 pub fn[V] IntMap::change(Self[V], Int32, (V?) -> V? raise?) -> Unit raise?
 pub fn[V] IntMap::clear(Self[V]) -> Unit
 pub fn[V] IntMap::contains(Self[V], Int32) -> Bool
+pub fn[V] IntMap::drain_into(Self[V], Array[(Int32, V)]) -> Unit
+pub fn[V] IntMap::each(Self[V], (Int32, V) -> Unit raise?) -> Unit raise?
 pub fn[V] IntMap::extract_if(Self[V], (Int32, V) -> Bool raise?, Array[(Int32, V)]) -> Unit raise?
 pub fn[V] IntMap::from_iter(Iter[(Int32, V)]) -> Self[V]
 pub fn[V] IntMap::get(Self[V], Int32) -> V?
@@ -94,7 +100,6 @@ pub fn[V] IntMap::retain(Self[V], (Int32, V) -> Bool raise?) -> Unit raise?
 pub fn[V] IntMap::set(Self[V], Int32, V) -> V?
 pub fn[V] IntMap::shrink_to_fit(Self[V]) -> Unit
 pub fn[V] IntMap::to_array(Self[V]) -> Array[(Int32, V)]
-pub fn[V] IntMap::update(Self[V], Int32, (V?) -> V raise?) -> Unit raise?
 pub fn[V] IntMap::values(Self[V]) -> Iter[V]
 pub impl[V] Default for IntMap[V]
 pub impl[V : Eq] Eq for IntMap[V]
@@ -140,6 +145,8 @@ pub fn[K, V] SortedFlatMap::append_to(Self[K, V], Array[(K, V)]) -> Unit
 pub fn[K : Compare, V] SortedFlatMap::change(Self[K, V], K, (V?) -> V? raise?) -> Unit raise?
 pub fn[K, V] SortedFlatMap::clear(Self[K, V]) -> Unit
 pub fn[K : Compare, V] SortedFlatMap::contains(Self[K, V], K) -> Bool
+pub fn[K, V] SortedFlatMap::drain_into(Self[K, V], Array[(K, V)]) -> Unit
+pub fn[K, V] SortedFlatMap::each(Self[K, V], (K, V) -> Unit raise?) -> Unit raise?
 pub fn[K, V] SortedFlatMap::extract_if(Self[K, V], (K, V) -> Bool raise?, Array[(K, V)]) -> Unit raise?
 pub fn[K : Compare, V] SortedFlatMap::from_iter(Iter[(K, V)]) -> Self[K, V]
 pub fn[K : Compare, V] SortedFlatMap::from_sorted_array(ArrayView[(K, V)]) -> Self[K, V]
@@ -159,7 +166,6 @@ pub fn[K : Compare, V] SortedFlatMap::remove(Self[K, V], K) -> V?
 pub fn[K, V] SortedFlatMap::retain(Self[K, V], (K, V) -> Bool raise?) -> Unit raise?
 pub fn[K : Compare, V] SortedFlatMap::set(Self[K, V], K, V) -> V?
 pub fn[K, V] SortedFlatMap::to_array(Self[K, V]) -> Array[(K, V)]
-pub fn[K : Compare, V] SortedFlatMap::update(Self[K, V], K, (V?) -> V raise?) -> Unit raise?
 pub fn[K : Compare, V] SortedFlatMap::upper_bound(Self[K, V], K) -> Int32
 pub fn[K, V] SortedFlatMap::values(Self[K, V]) -> Iter[V]
 pub impl[K, V] Default for SortedFlatMap[K, V]

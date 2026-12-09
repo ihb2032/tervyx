@@ -9,93 +9,14 @@
 // probe loop terminates.
 
 ///|
-const GROUP_WIDTH : Int32 = 16
-
-///|
-const CTRL_EMPTY : Byte = b'\x80'
-
-///|
-const CTRL_DELETED : Byte = b'\xFE'
-
-///|
-/// Computes the 7/8 SwissTable max load for `cap >= 16`.
-///
-/// Formally proved to satisfy `0 < result < cap`, guaranteeing at least one
-/// `CTRL_EMPTY` slot in every table so open-addressing probe loops terminate.
-fn max_load_for(
-  cap : Int32,
-) -> Int32 where {
-  proof_require: cap >= 16,
-  proof_ensure: res => swiss_max_load_ok(cap, res),
-} {
-  cap - cap / 8
-}
-
-///|
-fn grow_pow2_cap(
-  cap : Int32,
-  min_entries : Int32,
-) -> Int32 where {
-  proof_require: cap >= 16,
-  proof_require: min_entries > 0,
-  proof_decrease: swiss_grow_measure(cap, min_entries),
-  proof_ensure: res => next_pow2_cap_ok(min_entries, res),
-} {
-  if max_load_for(cap) >= min_entries {
-    cap
-  } else {
-    grow_pow2_cap(cap * 2, min_entries)
-  }
-}
-
-///|
-/// Computes the smallest power-of-two capacity `>= 16` whose 7/8 load
-/// accommodates `min_entries` (or `0` when `min_entries <= 0`).
-fn next_pow2_cap(
-  min_entries : Int32,
-) -> Int32 where {
-  proof_ensure: res => next_pow2_cap_ok(min_entries, res),
-} {
-  if min_entries <= 0 {
-    0
-  } else {
-    grow_pow2_cap(16, min_entries)
-  }
-}
-
-///|
-fn max_cap(
-  entries_len : Int32,
-  capacity : Int32,
-) -> Int32 where {
-  proof_require: entries_len >= 0,
-  proof_ensure: res => res >= 0 && res >= entries_len && res >= capacity,
-} {
-  if entries_len > capacity {
-    entries_len
-  } else {
-    capacity
-  }
-}
-
-///|
+#inline
 fn[K : Hash] hash_key(key : K) -> UInt32 {
   // Single-multiply 32-bit Fibonacci/bijection mixer: mixes all 32 bits from
-  // `key.hash()` into both H1 (upper bits) and H2 (low 7 bits) natively in
+  // `key.hash()` into both H1 (low bits) and H2 (top 7 bits) natively in
   // 32-bit registers across wasm, wasm-gc, js, and native.
   let h = key.hash().reinterpret_as_uint()
   let m = (h ^ (h >> 16)) * 0x45D9F3BU
   m ^ (m >> 16)
-}
-
-///|
-fn h2_tag(h : UInt32) -> Byte {
-  (h & 0x7FU).to_byte()
-}
-
-///|
-fn h1_index(h : UInt32, mask : Int32) -> Int32 {
-  (h >> 7).reinterpret_as_int() & mask
 }
 
 ///|
@@ -127,6 +48,7 @@ pub struct FlatHashMap[K, V] {
   priv mut mask : Int32
   priv mut len : Int32
   priv mut growth_left : Int32
+  priv mut ver : Int32
 }
 
 ///|
@@ -141,6 +63,7 @@ fn[K, V] FlatHashMap::empty(capacity~ : Int32 = 0) -> FlatHashMap[K, V] {
       mask: 0,
       len: 0,
       growth_left: 0,
+      ver: 0,
     }
   } else {
     {
@@ -151,6 +74,7 @@ fn[K, V] FlatHashMap::empty(capacity~ : Int32 = 0) -> FlatHashMap[K, V] {
       mask: cap - 1,
       len: 0,
       growth_left: max_load_for(cap),
+      ver: 0,
     }
   }
 }
@@ -190,23 +114,27 @@ pub fn[K : Hash + Eq, V] FlatHashMap::from_iter(
 
 ///|
 /// Returns the number of entries stored in this map in `O(1)` time.
+#inline
 pub fn[K, V] FlatHashMap::length(self : FlatHashMap[K, V]) -> Int32 {
   self.len
 }
 
 ///|
 /// Returns `true` if the map contains no entries.
+#inline
 pub fn[K, V] FlatHashMap::is_empty(self : FlatHashMap[K, V]) -> Bool {
   self.len == 0
 }
 
 ///|
 /// Returns the number of allocated bucket slots (`0` or a power of two `>= 16`).
+#inline
 pub fn[K, V] FlatHashMap::capacity(self : FlatHashMap[K, V]) -> Int32 {
   self.cap
 }
 
 ///|
+#inline
 fn[K, V] FlatHashMap::set_ctrl(
   self : FlatHashMap[K, V],
   idx : Int32,
@@ -219,6 +147,7 @@ fn[K, V] FlatHashMap::set_ctrl(
 }
 
 ///|
+#inline(never)
 fn[K : Hash, V] FlatHashMap::rehash(
   self : FlatHashMap[K, V],
   new_cap : Int32,
@@ -233,11 +162,12 @@ fn[K : Hash, V] FlatHashMap::rehash(
   self.cap = new_cap
   self.mask = new_cap - 1
   self.growth_left = max_load_for(new_cap) - self.len
+  self.ver += 1
   for i in 0..<old_cap {
     if (old_ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
       let k = old_keys[i]
       let h = hash_key(k)
-      let dst = self.find_insert_slot(h)
+      let dst = find_insert_slot_raw(self.ctrl, self.mask, h)
       self.set_ctrl(dst, h2_tag(h))
       self.keys_buf[dst] = k
       self.vals_buf[dst] = old_vals[i]
@@ -246,18 +176,14 @@ fn[K : Hash, V] FlatHashMap::rehash(
 }
 
 ///|
+#inline
 fn[K : Hash, V] FlatHashMap::ensure_space_for_insert(
   self : FlatHashMap[K, V],
 ) -> Unit {
   if self.cap == 0 {
     self.rehash(16)
   } else if self.growth_left == 0 {
-    // Rehash in place when tombstones dominate; otherwise double capacity.
-    if self.len < max_load_for(self.cap) / 2 {
-      self.rehash(self.cap)
-    } else {
-      self.rehash(self.cap << 1)
-    }
+    self.rehash(swiss_next_growth_cap(self.cap, self.len))
   }
 }
 
@@ -270,6 +196,7 @@ fn[K, V] FlatHashMap::erase_slot(self : FlatHashMap[K, V], idx : Int32) -> Unit 
     self.set_ctrl(idx, CTRL_DELETED)
   }
   self.len -= 1
+  self.ver += 1
 }
 
 ///|
@@ -280,7 +207,7 @@ pub fn[K : Hash, V] FlatHashMap::reserve(
   additional : Int32,
 ) -> Unit {
   guard additional > 0 else { () }
-  let required = self.len + additional
+  let required = swiss_reserve_target(self.len, additional)
   let target_cap = next_pow2_cap(required)
   if target_cap > self.cap {
     self.rehash(target_cap)
@@ -302,6 +229,7 @@ pub fn[K : Hash, V] FlatHashMap::shrink_to_fit(
     self.cap = 0
     self.mask = 0
     self.growth_left = 0
+    self.ver += 1
   }
   let target_cap = next_pow2_cap(self.len)
   if target_cap < self.cap {
@@ -345,7 +273,7 @@ fn[K : Hash, V] FlatHashMap::insert_prepared(
 ) -> Unit {
   let idx = if self.growth_left == 0 {
     self.ensure_space_for_insert()
-    self.find_insert_slot(h)
+    find_insert_slot_raw(self.ctrl, self.mask, h)
   } else {
     prepared_idx
   }
@@ -356,11 +284,13 @@ fn[K : Hash, V] FlatHashMap::insert_prepared(
   self.keys_buf[idx] = key
   self.vals_buf[idx] = val
   self.len += 1
+  self.ver += 1
 }
 
 ///|
 /// Inserts or updates `key` with `value` in amortized `O(1)` time, returning
 /// the previous value if `key` was already present.
+#owned(key, value)
 pub fn[K : Hash + Eq, V] FlatHashMap::set(
   self : FlatHashMap[K, V],
   key : K,
@@ -382,42 +312,31 @@ pub fn[K : Hash + Eq, V] FlatHashMap::set(
 }
 
 ///|
-fn[K : Hash + Eq, V] FlatHashMap::insert_if_absent(
-  self : FlatHashMap[K, V],
-  key : K,
-  value : V,
-) -> Bool {
-  let h = hash_key(key)
-  if self.cap == 0 {
-    self.insert_prepared(h, 0, key, value)
-    return true
-  }
-  let pos = self.find_or_prepare_insert(key, h)
-  guard pos < 0 else { false }
-  self.insert_prepared(h, -(pos + 1), key, value)
-  true
-}
-
-///|
 /// Returns the existing value for `key`, or computes and inserts `init()` if
 /// absent.
+#locals(init)
 pub fn[K : Hash + Eq, V] FlatHashMap::get_or_init(
   self : FlatHashMap[K, V],
   key : K,
   init : () -> V raise?,
 ) -> V raise? {
   let h = hash_key(key)
-  if self.cap == 0 {
-    let val = init()
-    self.insert_prepared(h, 0, key, val)
-    return val
+  let prepared = if self.cap == 0 {
+    0
+  } else {
+    let pos = self.find_or_prepare_insert(key, h)
+    if pos >= 0 {
+      return self.vals_buf[pos]
+    }
+    -(pos + 1)
   }
-  let pos = self.find_or_prepare_insert(key, h)
-  if pos >= 0 {
-    return self.vals_buf[pos]
-  }
+  let v0 = self.ver
   let val = init()
-  self.insert_prepared(h, -(pos + 1), key, val)
+  if self.ver == v0 {
+    self.insert_prepared(h, prepared, key, val)
+  } else {
+    ignore(self.set(key, val))
+  }
   val
 }
 
@@ -440,38 +359,37 @@ pub fn[K : Hash + Eq, V] FlatHashMap::get_or_init(
 ///   debug_inspect(counts.get("b"), content="Some(1)")
 /// }
 /// ```
+#locals(f)
 pub fn[K : Hash + Eq, V] FlatHashMap::change(
   self : FlatHashMap[K, V],
   key : K,
   f : (V?) -> V? raise?,
 ) -> Unit raise? {
   let h = hash_key(key)
-  if self.cap == 0 {
-    if f(None) is Some(val) {
-      self.insert_prepared(h, 0, key, val)
-    }
-    return
-  }
-  let pos = self.find_or_prepare_insert(key, h)
+  let pos = if self.cap == 0 { -1 } else { self.find_or_prepare_insert(key, h) }
+  let v0 = self.ver
   if pos >= 0 {
     match f(Some(self.vals_buf[pos])) {
-      Some(val) => self.vals_buf[pos] = val
-      None => self.erase_slot(pos)
+      Some(val) =>
+        if self.ver == v0 {
+          self.vals_buf[pos] = val
+        } else {
+          ignore(self.set(key, val))
+        }
+      None =>
+        if self.ver == v0 {
+          self.erase_slot(pos)
+        } else {
+          ignore(self.remove(key))
+        }
     }
   } else if f(None) is Some(val) {
-    self.insert_prepared(h, -(pos + 1), key, val)
+    if self.ver == v0 {
+      self.insert_prepared(h, -(pos + 1), key, val)
+    } else {
+      ignore(self.set(key, val))
+    }
   }
-}
-
-///|
-/// Inserts or updates `key` in a single hash probe using `f(current_value)`
-/// (inspired by OCaml Jane Street `Core` `Map.update`).
-pub fn[K : Hash + Eq, V] FlatHashMap::update(
-  self : FlatHashMap[K, V],
-  key : K,
-  f : (V?) -> V raise?,
-) -> Unit raise? {
-  self.change(key, prev => Some(f(prev)))
 }
 
 ///|
@@ -498,42 +416,70 @@ pub fn[K, V] FlatHashMap::clear(self : FlatHashMap[K, V]) -> Unit {
   self.vals_buf = UninitializedArray::make(self.cap)
   self.len = 0
   self.growth_left = max_load_for(self.cap)
+  self.ver += 1
 }
 
 ///|
 /// Removes every entry for which `pred(key, value)` returns `true` and appends
 /// the removed `(key, value)` pairs to `dst` in a single table scan (combining
 /// Rust `extract_if` with Go-style caller-buffer reuse).
+#locals(pred)
 pub fn[K, V] FlatHashMap::extract_if(
   self : FlatHashMap[K, V],
   pred : (K, V) -> Bool raise?,
   dst : Array[(K, V)],
 ) -> Unit raise? {
-  for i in 0..<self.cap {
+  let mut i = 0
+  while i < self.cap {
     if (self.ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
       let k = self.keys_buf[i]
       let v = self.vals_buf[i]
-      if pred(k, v) {
+      let v0 = self.ver
+      if pred(k, v) && self.ver == v0 {
         dst.push((k, v))
         self.erase_slot(i)
       }
     }
+    i += 1
   }
 }
 
 ///|
 /// Retains only entries for which `pred(key, value)` returns `true`.
+#locals(pred)
 pub fn[K, V] FlatHashMap::retain(
   self : FlatHashMap[K, V],
   pred : (K, V) -> Bool raise?,
 ) -> Unit raise? {
-  for i in 0..<self.cap {
+  let mut i = 0
+  while i < self.cap {
     if (self.ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
       let k = self.keys_buf[i]
       let v = self.vals_buf[i]
-      if !pred(k, v) {
+      let v0 = self.ver
+      if !pred(k, v) && self.ver == v0 {
         self.erase_slot(i)
       }
+    }
+    i += 1
+  }
+}
+
+///|
+/// Visits every `(key, value)` entry in bucket order without allocating an
+/// iterator.
+#locals(f)
+pub fn[K, V] FlatHashMap::each(
+  self : FlatHashMap[K, V],
+  f : (K, V) -> Unit raise?,
+) -> Unit raise? {
+  let ctrl = self.ctrl
+  let keys = self.keys_buf
+  let vals = self.vals_buf
+  let cap = self.cap
+  for i in 0..<cap {
+    if (ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
+      f(keys[i], vals[i])
     }
   }
 }
@@ -603,20 +549,41 @@ pub fn[K, V] FlatHashMap::values(self : FlatHashMap[K, V]) -> Iter[V] {
 }
 
 ///|
+fn[K, V] flat_hash_map_append_to(
+  src : FlatHashMap[K, V],
+  dst : Array[(K, V)],
+) -> Unit {
+  guard src.len > 0 else { return }
+  dst.reserve_capacity(dst.length() + src.len)
+  let ctrl = src.ctrl
+  let keys = src.keys_buf
+  let vals = src.vals_buf
+  for i in 0..<src.cap {
+    if (ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
+      dst.push((keys[i], vals[i]))
+    }
+  }
+}
+
+///|
 /// Appends all `(key, value)` pairs into `dst` without allocating an
 /// intermediate array (Go-style caller-buffer reuse).
 pub fn[K, V] FlatHashMap::append_to(
   self : FlatHashMap[K, V],
   dst : Array[(K, V)],
 ) -> Unit {
-  let ctrl = self.ctrl
-  let keys = self.keys_buf
-  let vals = self.vals_buf
-  for i in 0..<self.cap {
-    if (ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
-      dst.push((keys[i], vals[i]))
-    }
-  }
+  flat_hash_map_append_to(self, dst)
+}
+
+///|
+/// Moves all `(key, value)` pairs into `dst` and clears the map while
+/// retaining allocated buckets.
+pub fn[K, V] FlatHashMap::drain_into(
+  self : FlatHashMap[K, V],
+  dst : Array[(K, V)],
+) -> Unit {
+  flat_hash_map_append_to(self, dst)
+  self.clear()
 }
 
 ///|
