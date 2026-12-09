@@ -18,6 +18,7 @@ pub fn[T] DenseSlotMap::append_to(Self[T], Array[(Key, T)]) -> Unit
 pub fn[T] DenseSlotMap::clear(Self[T]) -> Unit
 pub fn[T] DenseSlotMap::contains(Self[T], Key) -> Bool
 pub fn[T] DenseSlotMap::drain_into(Self[T], Array[(Key, T)]) -> Unit
+pub fn[T] DenseSlotMap::each(Self[T], (Key, T) -> Unit raise?) -> Unit raise?
 pub fn[T] DenseSlotMap::extract_if(Self[T], (Key, T) -> Bool raise?, Array[(Key, T)]) -> Unit raise?
 pub fn[T] DenseSlotMap::get(Self[T], Key) -> T?
 pub fn[T] DenseSlotMap::insert(Self[T], T) -> Key
@@ -29,6 +30,7 @@ pub fn[T] DenseSlotMap::length(Self[T]) -> Int32
 pub fn[T] DenseSlotMap::remove(Self[T], Key) -> T?
 pub fn[T] DenseSlotMap::retain(Self[T], (Key, T) -> Bool raise?) -> Unit raise?
 pub fn[T] DenseSlotMap::set(Self[T], Key, T) -> Bool
+pub fn[T] DenseSlotMap::to_array(Self[T]) -> Array[(Key, T)]
 pub fn[T] DenseSlotMap::update(Self[T], Key, (T) -> T raise?) -> Bool raise?
 pub fn[T] DenseSlotMap::values(Self[T]) -> Iter[T]
 pub impl[T] Default for DenseSlotMap[T]
@@ -52,6 +54,7 @@ pub fn[T] SecondaryMap::append_to(Self[T], Array[(Key, T)]) -> Unit
 pub fn[T] SecondaryMap::clear(Self[T]) -> Unit
 pub fn[T] SecondaryMap::contains(Self[T], Key) -> Bool
 pub fn[T] SecondaryMap::drain_into(Self[T], Array[(Key, T)]) -> Unit
+pub fn[T] SecondaryMap::each(Self[T], (Key, T) -> Unit raise?) -> Unit raise?
 pub fn[T] SecondaryMap::extract_if(Self[T], (Key, T) -> Bool raise?, Array[(Key, T)]) -> Unit raise?
 pub fn[T] SecondaryMap::get(Self[T], Key) -> T?
 pub fn[T] SecondaryMap::is_empty(Self[T]) -> Bool
@@ -62,6 +65,7 @@ pub fn[T] SecondaryMap::length(Self[T]) -> Int32
 pub fn[T] SecondaryMap::remove(Self[T], Key) -> T?
 pub fn[T] SecondaryMap::retain(Self[T], (Key, T) -> Bool raise?) -> Unit raise?
 pub fn[T] SecondaryMap::set(Self[T], Key, T) -> T?
+pub fn[T] SecondaryMap::to_array(Self[T]) -> Array[(Key, T)]
 pub fn[T] SecondaryMap::update(Self[T], Key, (T) -> T raise?) -> Bool raise?
 pub fn[T] SecondaryMap::values(Self[T]) -> Iter[T]
 pub impl[T] Default for SecondaryMap[T]
@@ -75,6 +79,7 @@ pub fn[T] SlotMap::append_to(Self[T], Array[(Key, T)]) -> Unit
 pub fn[T] SlotMap::clear(Self[T]) -> Unit
 pub fn[T] SlotMap::contains(Self[T], Key) -> Bool
 pub fn[T] SlotMap::drain_into(Self[T], Array[(Key, T)]) -> Unit
+pub fn[T] SlotMap::each(Self[T], (Key, T) -> Unit raise?) -> Unit raise?
 pub fn[T] SlotMap::extract_if(Self[T], (Key, T) -> Bool raise?, Array[(Key, T)]) -> Unit raise?
 pub fn[T] SlotMap::get(Self[T], Key) -> T?
 pub fn[T] SlotMap::insert(Self[T], T) -> Key
@@ -87,7 +92,7 @@ pub fn[T] SlotMap::length(Self[T]) -> Int32
 pub fn[T] SlotMap::remove(Self[T], Key) -> T?
 pub fn[T] SlotMap::retain(Self[T], (Key, T) -> Bool raise?) -> Unit raise?
 pub fn[T] SlotMap::set(Self[T], Key, T) -> Bool
-pub fn[T] SlotMap::slot_count(Self[T]) -> Int32
+pub fn[T] SlotMap::to_array(Self[T]) -> Array[(Key, T)]
 pub fn[T] SlotMap::update(Self[T], Key, (T) -> T raise?) -> Bool raise?
 pub fn[T] SlotMap::values(Self[T]) -> Iter[T]
 pub impl[T] Default for SlotMap[T]

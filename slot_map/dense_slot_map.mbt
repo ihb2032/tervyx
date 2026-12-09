@@ -48,12 +48,14 @@ pub fn[T] DenseSlotMap::DenseSlotMap(capacity~ : Int32 = 0) -> DenseSlotMap[T] {
 
 ///|
 /// Returns the number of live entries in `O(1)` time.
+#inline
 pub fn[T] DenseSlotMap::length(self : DenseSlotMap[T]) -> Int32 {
   self.vals_arr.length()
 }
 
 ///|
 /// Returns `true` if no live entries are stored.
+#inline
 pub fn[T] DenseSlotMap::is_empty(self : DenseSlotMap[T]) -> Bool {
   self.vals_arr.is_empty()
 }
@@ -61,6 +63,7 @@ pub fn[T] DenseSlotMap::is_empty(self : DenseSlotMap[T]) -> Bool {
 ///|
 /// Inserts `value` into the dense array in amortized `O(1)` time and returns
 /// its generational `Key`.
+#owned(value)
 pub fn[T] DenseSlotMap::insert(self : DenseSlotMap[T], value : T) -> Key {
   let dense_pos = self.vals_arr.length()
   let key : Key = if self.free_head >= 0 {
@@ -108,6 +111,7 @@ pub fn[T] DenseSlotMap::get(self : DenseSlotMap[T], key : Key) -> T? {
 ///|
 /// Replaces the value for a live `key` in `O(1)` time. Returns `false` if
 /// absent or stale.
+#owned(value)
 pub fn[T] DenseSlotMap::set(
   self : DenseSlotMap[T],
   key : Key,
@@ -128,6 +132,7 @@ pub fn[T] DenseSlotMap::set(
 ///|
 /// Transforms the value for a live `key` in place in a single `O(1)` lookup.
 /// Returns `false` without calling `f` if `key` is absent or stale.
+#locals(f)
 pub fn[T] DenseSlotMap::update(
   self : DenseSlotMap[T],
   key : Key,
@@ -187,6 +192,7 @@ pub fn[T] DenseSlotMap::clear(self : DenseSlotMap[T]) -> Unit {
 
 ///|
 /// Retains only live entries for which `pred(key, value)` returns `true`.
+#locals(pred)
 pub fn[T] DenseSlotMap::retain(
   self : DenseSlotMap[T],
   pred : (Key, T) -> Bool raise?,
@@ -206,6 +212,7 @@ pub fn[T] DenseSlotMap::retain(
 ///|
 /// Removes every live entry for which `pred(key, value)` returns `true` and
 /// appends removed `(key, value)` pairs into `dst`.
+#locals(pred)
 pub fn[T] DenseSlotMap::extract_if(
   self : DenseSlotMap[T],
   pred : (Key, T) -> Bool raise?,
@@ -225,17 +232,26 @@ pub fn[T] DenseSlotMap::extract_if(
 }
 
 ///|
+#inline
+fn[T] dense_slot_map_append_to(
+  src : DenseSlotMap[T],
+  dst : Array[(Key, T)],
+) -> Unit {
+  let keys = src.keys_arr
+  let vals = src.vals_arr
+  for i in 0..<vals.length() {
+    dst.push((keys.unsafe_get(i), vals.unsafe_get(i)))
+  }
+}
+
+///|
 /// Moves all live `(key, value)` pairs into `dst` and invalidates all
 /// outstanding keys (Go-style caller-buffer reuse).
 pub fn[T] DenseSlotMap::drain_into(
   self : DenseSlotMap[T],
   dst : Array[(Key, T)],
 ) -> Unit {
-  let keys = self.keys_arr
-  let vals = self.vals_arr
-  for i in 0..<vals.length() {
-    dst.push((keys.unsafe_get(i), vals.unsafe_get(i)))
-  }
+  dense_slot_map_append_to(self, dst)
   self.clear()
 }
 
@@ -246,10 +262,30 @@ pub fn[T] DenseSlotMap::append_to(
   self : DenseSlotMap[T],
   dst : Array[(Key, T)],
 ) -> Unit {
+  dense_slot_map_append_to(self, dst)
+}
+
+///|
+/// Collects all live `(Key, T)` pairs into a fresh `Array[(Key, T)]`.
+pub fn[T] DenseSlotMap::to_array(self : DenseSlotMap[T]) -> Array[(Key, T)] {
+  let out : Array[(Key, T)] = Array(capacity=self.vals_arr.length())
+  self.append_to(out)
+  out
+}
+
+///|
+/// Visits every live `(Key, T)` entry in contiguous memory order without
+/// allocating an iterator.
+#locals(f)
+pub fn[T] DenseSlotMap::each(
+  self : DenseSlotMap[T],
+  f : (Key, T) -> Unit raise?,
+) -> Unit raise? {
   let keys = self.keys_arr
   let vals = self.vals_arr
-  for i in 0..<vals.length() {
-    dst.push((keys.unsafe_get(i), vals.unsafe_get(i)))
+  let len = vals.length()
+  for i in 0..<len {
+    f(keys.unsafe_get(i), vals.unsafe_get(i))
   }
 }
 

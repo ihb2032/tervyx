@@ -35,16 +35,44 @@ pub struct SlotMap[T] {
 }
 
 ///|
-fn clamp_nonneg(
-  capacity : Int32,
+const SLOT_MAX_CAP : Int32 = 1073741824
+
+///|
+fn slot_grow_cap(
+  cur_cap : Int32,
 ) -> Int32 where {
-  proof_ensure: res => res >= 0 && (capacity >= 0 → res == capacity),
+  proof_require: 0 <= cur_cap && cur_cap <= SLOT_MAX_CAP,
+  proof_ensure: res => slot_grow_cap_post(cur_cap, res),
 } {
-  if capacity < 0 {
-    0
+  if cur_cap < 4 {
+    8
+  } else if cur_cap >= SLOT_MAX_CAP / 2 {
+    SLOT_MAX_CAP
   } else {
-    capacity
+    cur_cap * 2
   }
+}
+
+///|
+#inline
+fn next_live_ver(
+  free_ver : UInt32,
+) -> UInt32 where {
+  proof_require: ver_is_free(free_ver),
+  proof_ensure: res => ver_is_live(res) && res != 0U && res == free_ver + 1U,
+} {
+  free_ver + 1U
+}
+
+///|
+#inline
+fn next_free_ver(
+  live_ver : UInt32,
+) -> UInt32 where {
+  proof_require: ver_is_live(live_ver),
+  proof_ensure: res => ver_is_free(res) && res == live_ver + 1U,
+} {
+  live_ver + 1U
 }
 
 ///|
@@ -64,26 +92,22 @@ pub fn[T] SlotMap::SlotMap(capacity~ : Int32 = 0) -> SlotMap[T] {
 
 ///|
 /// Returns the number of live entries in `O(1)` time.
+#inline
 pub fn[T] SlotMap::length(self : SlotMap[T]) -> Int32 {
   self.len
 }
 
 ///|
 /// Returns `true` if no live entries are stored.
+#inline
 pub fn[T] SlotMap::is_empty(self : SlotMap[T]) -> Bool {
   self.len == 0
 }
 
 ///|
-/// Returns the total number of allocated slots (live + reusable free slots).
-pub fn[T] SlotMap::slot_count(self : SlotMap[T]) -> Int32 {
-  self.slot_len
-}
-
-///|
+#inline(never)
 fn[T] SlotMap::grow_slots(self : SlotMap[T]) -> Unit {
-  let cur_cap = self.vers.length()
-  let new_cap = if cur_cap == 0 { 8 } else { cur_cap * 2 }
+  let new_cap = slot_grow_cap(self.vers.length())
   let new_vers = FixedArray::make(new_cap, 0U)
   let new_next = FixedArray::make(new_cap, -1)
   if self.slot_len > 0 {
@@ -106,7 +130,7 @@ fn[T] SlotMap::alloc_slot(self : SlotMap[T]) -> Key {
     self.free_head = self.next_free.unsafe_get(idx)
     self.next_free.unsafe_set(idx, -1)
     // Free slots hold an even version; incrementing yields an odd, non-zero live version.
-    let ver = self.vers.unsafe_get(idx) + 1U
+    let ver = next_live_ver(self.vers.unsafe_get(idx))
     self.vers.unsafe_set(idx, ver)
     { idx: idx.reinterpret_as_uint(), ver, }
   } else {
@@ -123,6 +147,7 @@ fn[T] SlotMap::alloc_slot(self : SlotMap[T]) -> Key {
 
 ///|
 /// Inserts `value` in amortized `O(1)` time and returns its generational `Key`.
+#owned(value)
 pub fn[T] SlotMap::insert(self : SlotMap[T], value : T) -> Key {
   let key = self.alloc_slot()
   self.vals[key.idx.reinterpret_as_int()] = value
@@ -133,13 +158,24 @@ pub fn[T] SlotMap::insert(self : SlotMap[T], value : T) -> Key {
 ///|
 /// Reserves a `Key`, invokes `f(key)` to construct the value (useful for
 /// self-referential nodes), stores the result, and returns `key`.
+///
+/// If `f(key)` raises an error, the reserved slot is returned to the free list
+/// with an advanced even version so `key` is permanently invalidated and the
+/// map remains consistent.
+#locals(f)
 pub fn[T] SlotMap::insert_with_key(
   self : SlotMap[T],
   f : (Key) -> T raise?,
 ) -> Key raise? {
   let key = self.alloc_slot()
+  let idx = key.idx.reinterpret_as_int()
+  errdefer {
+    self.vers.unsafe_set(idx, next_free_ver(key.ver))
+    self.next_free.unsafe_set(idx, self.free_head)
+    self.free_head = idx
+  }
   let val = f(key)
-  self.vals[key.idx.reinterpret_as_int()] = val
+  self.vals[idx] = val
   self.len += 1
   key
 }
@@ -172,6 +208,7 @@ pub fn[T] SlotMap::get(self : SlotMap[T], key : Key) -> T? {
 ///|
 /// Replaces the value for a live `key` in `O(1)` time. Returns `false` if
 /// absent or stale.
+#owned(value)
 pub fn[T] SlotMap::set(self : SlotMap[T], key : Key, value : T) -> Bool {
   let idx = key.idx.reinterpret_as_int()
   if key.ver != 0U &&
@@ -188,6 +225,7 @@ pub fn[T] SlotMap::set(self : SlotMap[T], key : Key, value : T) -> Bool {
 ///|
 /// Transforms the value for a live `key` in place in a single `O(1)` lookup.
 /// Returns `false` without calling `f` if `key` is absent or stale.
+#locals(f)
 pub fn[T] SlotMap::update(
   self : SlotMap[T],
   key : Key,
@@ -214,7 +252,7 @@ pub fn[T] SlotMap::remove(self : SlotMap[T], key : Key) -> T? {
   guard ver == key.ver else { None }
   let removed = self.vals[idx]
   // Advance to even (free) version so old keys can never match again.
-  self.vers.unsafe_set(idx, ver + 1U)
+  self.vers.unsafe_set(idx, next_free_ver(ver))
   self.next_free.unsafe_set(idx, self.free_head)
   self.free_head = idx
   self.len -= 1
@@ -241,6 +279,7 @@ pub fn[T] SlotMap::clear(self : SlotMap[T]) -> Unit {
 
 ///|
 /// Retains only live entries for which `pred(key, value)` returns `true`.
+#locals(pred)
 pub fn[T] SlotMap::retain(
   self : SlotMap[T],
   pred : (Key, T) -> Bool raise?,
@@ -265,6 +304,7 @@ pub fn[T] SlotMap::retain(
 /// Removes every live entry for which `pred(key, value)` returns `true` and
 /// appends removed `(key, value)` pairs into `dst` (Rust `extract_if` + Go
 /// caller-buffer reuse).
+#locals(pred)
 pub fn[T] SlotMap::extract_if(
   self : SlotMap[T],
   pred : (Key, T) -> Bool raise?,
@@ -318,6 +358,33 @@ pub fn[T] SlotMap::append_to(self : SlotMap[T], dst : Array[(Key, T)]) -> Unit {
     let ver = vers.unsafe_get(i)
     if (ver & 1U) == 1U {
       dst.push(({ idx: i.reinterpret_as_uint(), ver, }, vals[i]))
+    }
+  }
+}
+
+///|
+/// Collects all live `(Key, T)` pairs into a fresh `Array[(Key, T)]`.
+pub fn[T] SlotMap::to_array(self : SlotMap[T]) -> Array[(Key, T)] {
+  let out : Array[(Key, T)] = Array(capacity=self.len)
+  self.append_to(out)
+  out
+}
+
+///|
+/// Visits every live `(Key, T)` entry in slot order without allocating an
+/// iterator.
+#locals(f)
+pub fn[T] SlotMap::each(
+  self : SlotMap[T],
+  f : (Key, T) -> Unit raise?,
+) -> Unit raise? {
+  let vers = self.vers
+  let vals = self.vals
+  let len = self.slot_len
+  for i in 0..<len {
+    let ver = vers.unsafe_get(i)
+    if (ver & 1U) == 1U {
+      f({ idx: i.reinterpret_as_uint(), ver, }, vals[i])
     }
   }
 }

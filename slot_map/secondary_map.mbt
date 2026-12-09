@@ -39,17 +39,20 @@ pub fn[T] SecondaryMap::SecondaryMap(capacity~ : Int32 = 0) -> SecondaryMap[T] {
 
 ///|
 /// Returns the number of entries currently stored in this secondary map (`O(1)`).
+#inline
 pub fn[T] SecondaryMap::length(self : SecondaryMap[T]) -> Int32 {
   self.len
 }
 
 ///|
 /// Returns `true` if this secondary map is empty.
+#inline
 pub fn[T] SecondaryMap::is_empty(self : SecondaryMap[T]) -> Bool {
   self.len == 0
 }
 
 ///|
+#inline(never)
 fn[T] SecondaryMap::ensure_slot(self : SecondaryMap[T], idx : Int32) -> Unit {
   let needed = idx + 1
   if needed > self.vals.length() {
@@ -75,8 +78,12 @@ fn[T] SecondaryMap::ensure_slot(self : SecondaryMap[T], idx : Int32) -> Unit {
 ///|
 /// Associates `value` with `key` in amortized `O(1)` time.
 ///
-/// Ignores null keys (returning `None`). If `key` was already present at the
-/// exact same version, replaces and returns the previous value.
+/// Ignores null keys and stale keys whose version is older than the slot's
+/// current occupant (returning `None`). If `key` was already present at the
+/// exact same version, replaces and returns the previous value. If `key` has a
+/// newer version than the previous occupant of that slot, reclaims the slot
+/// and returns `None`.
+#owned(value)
 pub fn[T] SecondaryMap::set(self : SecondaryMap[T], key : Key, value : T) -> T? {
   guard key.ver != 0U else { None }
   let idx = key.idx.reinterpret_as_int()
@@ -86,6 +93,8 @@ pub fn[T] SecondaryMap::set(self : SecondaryMap[T], key : Key, value : T) -> T? 
     let prev = self.vals[idx]
     self.vals[idx] = value
     Some(prev)
+  } else if cur_ver > key.ver {
+    None
   } else {
     if cur_ver == 0U {
       self.len += 1
@@ -99,6 +108,7 @@ pub fn[T] SecondaryMap::set(self : SecondaryMap[T], key : Key, value : T) -> T? 
 ///|
 /// Transforms the stored value for `key` in place in a single `O(1)` lookup.
 /// Returns `false` without calling `f` if `key` is absent or version-mismatched.
+#locals(f)
 pub fn[T] SecondaryMap::update(
   self : SecondaryMap[T],
   key : Key,
@@ -165,6 +175,7 @@ pub fn[T] SecondaryMap::clear(self : SecondaryMap[T]) -> Unit {
 
 ///|
 /// Retains only entries for which `pred(key, value)` returns `true`.
+#locals(pred)
 pub fn[T] SecondaryMap::retain(
   self : SecondaryMap[T],
   pred : (Key, T) -> Bool raise?,
@@ -185,6 +196,7 @@ pub fn[T] SecondaryMap::retain(
 ///|
 /// Removes every entry for which `pred(key, value)` returns `true` and appends
 /// removed `(key, value)` pairs into `dst`.
+#locals(pred)
 pub fn[T] SecondaryMap::extract_if(
   self : SecondaryMap[T],
   pred : (Key, T) -> Bool raise?,
@@ -238,6 +250,33 @@ pub fn[T] SecondaryMap::append_to(
     let ver = vers.unsafe_get(i)
     if ver != 0U {
       dst.push(({ idx: i.reinterpret_as_uint(), ver, }, vals[i]))
+    }
+  }
+}
+
+///|
+/// Collects all stored `(Key, T)` pairs into a fresh `Array[(Key, T)]`.
+pub fn[T] SecondaryMap::to_array(self : SecondaryMap[T]) -> Array[(Key, T)] {
+  let out : Array[(Key, T)] = Array(capacity=self.len)
+  self.append_to(out)
+  out
+}
+
+///|
+/// Visits every stored `(Key, T)` entry in slot order without allocating an
+/// iterator.
+#locals(f)
+pub fn[T] SecondaryMap::each(
+  self : SecondaryMap[T],
+  f : (Key, T) -> Unit raise?,
+) -> Unit raise? {
+  let vers = self.vers
+  let vals = self.vals
+  let len = vers.length()
+  for i in 0..<len {
+    let ver = vers.unsafe_get(i)
+    if ver != 0U {
+      f({ idx: i.reinterpret_as_uint(), ver, }, vals[i])
     }
   }
 }
