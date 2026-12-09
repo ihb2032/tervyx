@@ -57,9 +57,9 @@ You can browse and install extra skills here:
   structured snapshots rather than `Show`.
 - Run `moon prove` (on Linux / WSL2 with Z3 `4.12.6`) to verify the Why3/Z3
   proof obligations colocated directly in each owning package (`memscan`,
-  `small_vec`, `slot_map`, `flat_map`, and `btree`, each with
-  `proof_enabled = true` and `proof.mbtp`). CI enforces `moon prove` on
-  `ubuntu-latest`.
+  `small_vec`, `slot_map`, `flat_map`, `btree`, `ring`, `cache`, `index_map`,
+  `heap`, `filter`, and `intern`, each with `proof_enabled = true` and
+  `proof.mbtp`). CI enforces `moon prove` on `ubuntu-latest`.
 - Run `moon bench --target all --release` to execute benchmarks across `wasm`,
   `wasm-gc`, `js`, and `native` and confirm they stay runnable without runtime
   errors. Every public sub-package must ship `*_bench_test.mbt` comparing
@@ -75,9 +75,10 @@ elsewhere:
 | Fact | Home |
 | --- | --- |
 | A rule CI enforces | the workflow or guard script that enforces it |
-| What a symbol does and its complexity/contract | its docstring (rendered by `moon doc` and mooncakes.io) |
-| Unified container & scanner API vocabulary | `docs/api_conventions.md` |
-| Per-package design tradeoffs, formal proofs, and 4-backend benchmarks | `docs/packages/<pkg>.md` |
+| What a symbol does, its signature, and complexity/contract | its docstring + `pkg.generated.mbti` (rendered by `moon doc` and mooncakes.io) |
+| Unified cross-package container & scanner API rules | `docs/api_conventions.md` (category rules only — do not duplicate exhaustive per-package method lists) |
+| Per-package design tradeoffs, formal proof inventory/counts, and 4-backend benchmarks | `docs/packages/<pkg>.md` (single home — do not duplicate per-function proof lists or benchmark tables in `README.md` or `docs/README.md`) |
+| Package catalog & cross-language atlas | `README.md` and `docs/README.md` (high-level links only) |
 | Module version and supported backends | `moon.mod` |
 | Toolchain version pin | `.github/workflows/ci.yml` and `.github/workflows/docs.yml` (kept in sync by `open_update_prs.sh`) |
 | What each guard governs and how to run it | this file |
