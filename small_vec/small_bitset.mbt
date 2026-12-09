@@ -42,12 +42,7 @@ pub fn SmallBitSet::SmallBitSet(capacity~ : Int32 = 0) -> SmallBitSet {
 }
 
 ///|
-/// Returns `true` if storage is currently inline (no heap backing array).
-pub fn SmallBitSet::is_inline(self : SmallBitSet) -> Bool {
-  self.heap is None
-}
-
-///|
+#inline(never)
 fn SmallBitSet::ensure_word(
   self : SmallBitSet,
   word : Int32,
@@ -57,20 +52,14 @@ fn SmallBitSet::ensure_word(
       if word < arr.length() {
         arr
       } else {
-        let mut new_len = arr.length() * 2
-        while new_len <= word {
-          new_len *= 2
-        }
+        let new_len = bitset_grow_len(arr.length(), word)
         let next = FixedArray::make(new_len, 0UL)
         arr.blit_to(next, len=arr.length())
         self.heap = Some(next)
         next
       }
     None => {
-      let mut new_len = 2
-      while new_len <= word {
-        new_len *= 2
-      }
+      let new_len = if word < 2 { 2 } else { bitset_grow_len(2, word) }
       let next = FixedArray::make(new_len, 0UL)
       next[0] = self.inline_bits
       self.inline_bits = 0UL
@@ -81,6 +70,7 @@ fn SmallBitSet::ensure_word(
 }
 
 ///|
+#inline
 fn SmallBitSet::word_count(self : SmallBitSet) -> Int32 {
   match self.heap {
     None => 1
@@ -89,6 +79,7 @@ fn SmallBitSet::word_count(self : SmallBitSet) -> Int32 {
 }
 
 ///|
+#inline
 fn SmallBitSet::word_at(self : SmallBitSet, w : Int32) -> UInt64 {
   match self.heap {
     None => if w == 0 { self.inline_bits } else { 0UL }
@@ -156,20 +147,6 @@ pub fn SmallBitSet::contains(self : SmallBitSet, bit : Int32) -> Bool {
       let word = bit >> 6
       word < arr.length() && (arr.unsafe_get(word) & (1UL << (bit & 63))) != 0UL
     }
-  }
-}
-
-///|
-/// Toggles `bit` in the set and returns its new membership state (`false` if
-/// `bit < 0`).
-pub fn SmallBitSet::toggle(self : SmallBitSet, bit : Int32) -> Bool {
-  guard bit >= 0 else { false }
-  if self.contains(bit) {
-    ignore(self.remove(bit))
-    false
-  } else {
-    ignore(self.insert(bit))
-    true
   }
 }
 
@@ -243,12 +220,6 @@ pub fn SmallBitSet::next_one(self : SmallBitSet, from : Int32) -> Int32? {
 }
 
 ///|
-/// Returns the smallest set bit, or `None` if empty.
-pub fn SmallBitSet::min(self : SmallBitSet) -> Int32? {
-  self.next_one(0)
-}
-
-///|
 /// Mutates `self` to hold the union (`self |= other`).
 pub fn SmallBitSet::union_with(self : SmallBitSet, other : SmallBitSet) -> Unit {
   match (self.heap, other.heap) {
@@ -311,30 +282,38 @@ pub fn SmallBitSet::difference_with(
 }
 
 ///|
-/// Iterates over all set bit indices in ascending order.
-pub fn SmallBitSet::iter(self : SmallBitSet) -> Iter[Int32] {
-  let mut cursor = 0
-  Iter(
-    fn() {
-      match self.next_one(cursor) {
-        Some(bit) => {
-          cursor = bit + 1
-          Some(bit)
-        }
-        None => None
-      }
-    },
-    size_hint=self.length(),
-  )
-}
-
-///|
-/// Appends all set bit indices in ascending order into `dst` using word-level
-/// `ctz` bit-clearing (Go-style caller-buffer reuse, zero intermediate array).
-pub fn SmallBitSet::append_to(self : SmallBitSet, dst : Array[Int32]) -> Unit {
+/// Visits every set bit index in ascending order using word-level `ctz`
+/// bit-clearing without allocating an iterator.
+#locals(f)
+pub fn SmallBitSet::each(
+  self : SmallBitSet,
+  f : (Int32) -> Unit raise?,
+) -> Unit raise? {
   match self.heap {
     None => {
       let mut w = self.inline_bits
+      while w != 0UL {
+        f(w.ctz())
+        w = w & (w - 1UL)
+      }
+    }
+    Some(arr) =>
+      for idx in 0..<arr.length() {
+        let mut w = arr[idx]
+        let base = idx << 6
+        while w != 0UL {
+          f(base + w.ctz())
+          w = w & (w - 1UL)
+        }
+      }
+  }
+}
+
+///|
+fn small_bitset_append_to(src : SmallBitSet, dst : Array[Int32]) -> Unit {
+  match src.heap {
+    None => {
+      let mut w = src.inline_bits
       while w != 0UL {
         dst.push(w.ctz())
         w = w & (w - 1UL)
@@ -353,32 +332,16 @@ pub fn SmallBitSet::append_to(self : SmallBitSet, dst : Array[Int32]) -> Unit {
 }
 
 ///|
-/// Collects all set bit indices in ascending order into an `Array[Int32]`.
-pub fn SmallBitSet::to_array(self : SmallBitSet) -> Array[Int32] {
-  let out : Array[Int32] = Array(capacity=self.length())
-  self.append_to(out)
-  out
+/// Appends all set bit indices in ascending order into `dst` using word-level
+/// `ctz` bit-clearing (Go-style caller-buffer reuse, zero intermediate array).
+pub fn SmallBitSet::append_to(self : SmallBitSet, dst : Array[Int32]) -> Unit {
+  small_bitset_append_to(self, dst)
 }
 
 ///|
-pub impl Default for SmallBitSet with fn default() {
-  SmallBitSet()
-}
-
-///|
-pub impl Eq for SmallBitSet with fn equal(self, other) {
-  let n = if self.word_count() > other.word_count() {
-    self.word_count()
-  } else {
-    other.word_count()
-  }
-  for i in 0..<n {
-    guard self.word_at(i) == other.word_at(i) else { return false }
-  }
-  true
-}
-
-///|
-pub impl @debug.Debug for SmallBitSet with fn to_repr(self) {
-  @debug.Repr::opaque_("SmallBitSet", Repr(self.to_array()))
+/// Moves all set bit indices in ascending order into `dst` and resets the set
+/// to empty inline mode (Go-style caller-buffer reuse).
+pub fn SmallBitSet::drain_into(self : SmallBitSet, dst : Array[Int32]) -> Unit {
+  small_bitset_append_to(self, dst)
+  self.clear()
 }

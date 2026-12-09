@@ -1,9 +1,17 @@
 ///|
+predicate clamp_nonneg_post(capacity : Int32, res : Int32) {
+  res >= 0 && (capacity >= 0 → res == capacity) && (capacity < 0 → res == 0)
+}
+
+///|
 predicate bitset_words_ok(capacity : Int32, words : Int32) {
   if capacity <= 64 {
     words == 0
   } else {
-    words >= 2 && words * 64 >= capacity && (words - 1) * 64 < capacity
+    words >= 2 &&
+    words <= 33554432 &&
+    words * 64 >= capacity &&
+    (words - 1) * 64 < capacity
   }
 }
 
@@ -13,4 +21,26 @@ predicate bitset_addr_ok(bit : Int32, res : (Int32, Int32)) {
     (word, offset) =>
       word >= 0 && 0 <= offset && offset < 64 && word * 64 + offset == bit
   }
+}
+
+///|
+predicate bitset_grow_len_ok(cur_len : Int32, word : Int32, res : Int32) {
+  res > word && res >= cur_len && res <= 1073741824
+}
+
+///|
+lemma bitset_addr_injective(
+  w1 : Int32,
+  o1 : Int32,
+  w2 : Int32,
+  o2 : Int32,
+) where {
+  proof_require: 0 <= o1,
+  proof_require: o1 < 64,
+  proof_require: 0 <= o2,
+  proof_require: o2 < 64,
+  proof_require: w1 * 64 + o1 == w2 * 64 + o2,
+  proof_ensure: w1 == w2,
+  proof_ensure: o1 == o2,
+} {
 }
