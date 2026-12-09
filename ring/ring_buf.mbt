@@ -13,21 +13,6 @@
 // those bounds, and removed slots are never read after `head` or `tail` moves.
 
 ///|
-#inline
-fn[T] UninitializedArray::unsafe_get(
-  self : UninitializedArray[T],
-  index : Int32,
-) -> T = "%fixedarray.unsafe_get"
-
-///|
-#inline
-fn[T] UninitializedArray::unsafe_set(
-  self : UninitializedArray[T],
-  index : Int32,
-  value : T,
-) -> Unit = "%fixedarray.unsafe_set"
-
-///|
 /// A fixed-capacity circular buffer that never reallocates after construction.
 ///
 /// Combines Linux `kfifo` / LMAX Disruptor monotonic `head`/`tail` indices with
@@ -177,6 +162,7 @@ pub fn[T] RingBuf::get(self : RingBuf[T], index : Int32) -> T? {
 /// Replaces the element at logical `index` with `value` in `O(1)` time.
 /// Returns `false` if out of bounds.
 #inline
+#owned(value)
 pub fn[T] RingBuf::set(self : RingBuf[T], index : Int32, value : T) -> Bool {
   let head = self.head
   guard index >= 0 && index < self.tail - head else { false }
@@ -188,6 +174,7 @@ pub fn[T] RingBuf::set(self : RingBuf[T], index : Int32, value : T) -> Bool {
 /// Appends `value` to the back in `O(1)` time if space remains.
 /// Returns `false` without modifying the buffer when full.
 #inline
+#owned(value)
 pub fn[T] RingBuf::try_push_back(self : RingBuf[T], value : T) -> Bool {
   let tail = self.tail
   guard tail - self.head < self.max_cap else { false }
@@ -201,6 +188,7 @@ pub fn[T] RingBuf::try_push_back(self : RingBuf[T], value : T) -> Bool {
 /// Prepends `value` to the front in `O(1)` time if space remains.
 /// Returns `false` without modifying the buffer when full.
 #inline
+#owned(value)
 pub fn[T] RingBuf::try_push_front(self : RingBuf[T], value : T) -> Bool {
   let head = self.head
   guard self.tail - head < self.max_cap else { false }
@@ -217,6 +205,7 @@ pub fn[T] RingBuf::try_push_front(self : RingBuf[T], value : T) -> Bool {
 ///
 /// If `capacity() == 0`, returns `Some(value)` immediately without storing it.
 #inline
+#owned(value)
 pub fn[T] RingBuf::push_overwrite(self : RingBuf[T], value : T) -> T? {
   let head = self.head
   let tail = self.tail
@@ -244,6 +233,7 @@ pub fn[T] RingBuf::push_overwrite(self : RingBuf[T], value : T) -> T? {
 ///
 /// If `capacity() == 0`, returns `Some(value)` immediately without storing it.
 #inline
+#owned(value)
 pub fn[T] RingBuf::push_overwrite_front(self : RingBuf[T], value : T) -> T? {
   let head = self.head
   let tail = self.tail
@@ -308,6 +298,9 @@ pub fn[T] RingBuf::clear(self : RingBuf[T]) -> Unit {
 ///
 /// The second slice is empty whenever elements do not wrap across the end of
 /// the backing array.
+///
+/// Note: The returned slices alias internal backing storage directly without
+/// copying; subsequent mutations of `self` overwrite the underlying elements.
 pub fn[T] RingBuf::as_views(self : RingBuf[T]) -> (ArrayView[T], ArrayView[T]) {
   let len = self.tail - self.head
   guard len > 0 else { ([], []) }
@@ -327,6 +320,7 @@ pub fn[T] RingBuf::as_views(self : RingBuf[T]) -> (ArrayView[T], ArrayView[T]) {
 ///|
 /// Retains only elements for which `pred(elem)` returns `true`, preserving
 /// front-to-back order in `O(n)` time with zero allocations.
+#locals(pred)
 pub fn[T] RingBuf::retain(
   self : RingBuf[T],
   pred : (T) -> Bool raise?,
@@ -341,6 +335,17 @@ pub fn[T] RingBuf::retain(
   let second_len = len - first_len
   let mut write = 0
   let mut read_logical = 0
+  errdefer (if write != read_logical {
+    for i in read_logical..<len {
+      buf.unsafe_set(
+        (phys_head + write) & mask,
+        buf.unsafe_get((phys_head + i) & mask),
+      )
+      write += 1
+    }
+    self.head = phys_head
+    self.tail = phys_head + write
+  })
   let first_end = phys_head + first_len
   for phys in phys_head..<first_end {
     let v = buf.unsafe_get(phys)
@@ -375,6 +380,7 @@ pub fn[T] RingBuf::retain(
 /// Removes all elements for which `pred(elem)` returns `true`, appending them
 /// in front-to-back order into `dst` while compacting remaining elements in
 /// place (Rust `extract_if` + Go `dst` buffer reuse).
+#locals(pred)
 pub fn[T] RingBuf::extract_if(
   self : RingBuf[T],
   pred : (T) -> Bool raise?,
@@ -390,6 +396,17 @@ pub fn[T] RingBuf::extract_if(
   let second_len = len - first_len
   let mut write = 0
   let mut read_logical = 0
+  errdefer (if write != read_logical {
+    for i in read_logical..<len {
+      buf.unsafe_set(
+        (phys_head + write) & mask,
+        buf.unsafe_get((phys_head + i) & mask),
+      )
+      write += 1
+    }
+    self.head = phys_head
+    self.tail = phys_head + write
+  })
   let first_end = phys_head + first_len
   for phys in phys_head..<first_end {
     let v = buf.unsafe_get(phys)
@@ -425,13 +442,11 @@ pub fn[T] RingBuf::extract_if(
 }
 
 ///|
-/// Appends all elements in front-to-back order into `dst` using contiguous
-/// bulk blits (Go-style caller-buffer reuse).
-pub fn[T] RingBuf::append_to(self : RingBuf[T], dst : Array[T]) -> Unit {
-  let len = self.tail - self.head
+fn[T] ring_buf_append_to(src : RingBuf[T], dst : Array[T]) -> Unit {
+  let len = src.tail - src.head
   guard len > 0 else { return }
-  let phys_head = self.head & self.mask
-  let buf = self.buf
+  let phys_head = src.head & src.mask
+  let buf = src.buf
   let first_len = ring_first_len(phys_head, len, buf.length())
   let second_len = len - first_len
   dst.reserve_capacity(dst.length() + len)
@@ -442,22 +457,18 @@ pub fn[T] RingBuf::append_to(self : RingBuf[T], dst : Array[T]) -> Unit {
 }
 
 ///|
+/// Appends all elements in front-to-back order into `dst` using contiguous
+/// bulk blits (Go-style caller-buffer reuse).
+pub fn[T] RingBuf::append_to(self : RingBuf[T], dst : Array[T]) -> Unit {
+  ring_buf_append_to(self, dst)
+}
+
+///|
 /// Moves all elements in front-to-back order into `dst` and clears this buffer
 /// while keeping its fixed backing array intact (Go-style caller-buffer reuse).
 pub fn[T] RingBuf::drain_into(self : RingBuf[T], dst : Array[T]) -> Unit {
-  let len = self.tail - self.head
-  guard len > 0 else { return }
-  let phys_head = self.head & self.mask
-  let buf = self.buf
-  let first_len = ring_first_len(phys_head, len, buf.length())
-  let second_len = len - first_len
-  dst.reserve_capacity(dst.length() + len)
-  dst.append(buf.unsafe_view(start=phys_head, end=phys_head + first_len))
-  if second_len > 0 {
-    dst.append(buf.unsafe_view(start=0, end=second_len))
-  }
-  self.head = 0
-  self.tail = 0
+  ring_buf_append_to(self, dst)
+  self.clear()
 }
 
 ///|
@@ -471,6 +482,7 @@ pub fn[T] RingBuf::to_array(self : RingBuf[T]) -> Array[T] {
 ///|
 /// Applies `f` to every element in front-to-back order using wrap-free
 /// contiguous segment loops.
+#locals(f)
 pub fn[T] RingBuf::each(
   self : RingBuf[T],
   f : (T) -> Unit raise?,

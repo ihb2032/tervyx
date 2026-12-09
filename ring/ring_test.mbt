@@ -324,3 +324,59 @@ test "ring_buf differential fuzz across pow2 and non-pow2 capacities" {
     assert_eq(rb.to_array(), model)
   }
 }
+
+///|
+suberror RingTestBoom {
+  Boom
+}
+
+///|
+test "RingBuf retain and extract_if exception safety across wrap boundary" {
+  // Build wrapped RingBuf: cap=6 (phys=8), push 1..6, pop 2, push 7..8 -> wraps across physical end!
+  let rb1 : @ring.RingBuf[Int32] = RingBuf(6)
+  for x in [1, 2, 3, 4, 5, 6] {
+    assert_true(rb1.try_push_back(x))
+  }
+  assert_eq(rb1.pop_front(), Some(1))
+  assert_eq(rb1.pop_front(), Some(2))
+  assert_true(rb1.try_push_back(7))
+  assert_true(rb1.try_push_back(8))
+  // Logical contents: [3, 4, 5, 6, 7, 8]
+  let mut caught1 = false
+  rb1.retain(x => {
+    if x == 6 {
+      raise RingTestBoom::Boom
+    }
+    x % 2 == 1
+  }) catch {
+    Boom => caught1 = true
+  }
+  assert_true(caught1)
+  // 3 kept, 4 dropped, 5 kept, 6 raised -> [6, 7, 8] backshifted cleanly.
+  assert_eq(rb1.to_array(), [3, 5, 6, 7, 8])
+
+  let rb2 : @ring.RingBuf[Int32] = RingBuf(6)
+  for x in [1, 2, 3, 4, 5, 6] {
+    assert_true(rb2.try_push_back(x))
+  }
+  ignore(rb2.pop_front())
+  ignore(rb2.pop_front())
+  ignore(rb2.try_push_back(7))
+  ignore(rb2.try_push_back(8))
+  let ext2 : Array[Int32] = []
+  let mut caught2 = false
+  rb2.extract_if(
+    x => {
+      if x == 6 {
+        raise RingTestBoom::Boom
+      }
+      x % 2 == 0
+    },
+    ext2,
+  ) catch {
+    Boom => caught2 = true
+  }
+  assert_true(caught2)
+  assert_eq(ext2, [4])
+  assert_eq(rb2.to_array(), [3, 5, 6, 7, 8])
+}
