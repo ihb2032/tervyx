@@ -30,6 +30,7 @@ pub fn[K : Eq + Hash, V] LruCache::change(Self[K, V], K, (V?) -> V? raise?) -> U
 pub fn[K, V] LruCache::clear(Self[K, V]) -> Unit
 pub fn[K : Eq + Hash, V] LruCache::contains(Self[K, V], K) -> Bool
 pub fn[K, V] LruCache::drain_into(Self[K, V], Array[(K, V)]) -> Unit
+pub fn[K, V] LruCache::each(Self[K, V], (K, V) -> Unit raise?) -> Unit raise?
 pub fn[K : Eq + Hash, V] LruCache::get(Self[K, V], K) -> V?
 pub fn[K : Eq + Hash, V] LruCache::get_or_init(Self[K, V], K, () -> V raise?) -> V raise?
 pub fn[K, V] LruCache::is_empty(Self[K, V]) -> Bool
@@ -48,7 +49,6 @@ pub fn[K : Eq + Hash, V] LruCache::set(Self[K, V], K, V) -> V?
 pub fn[K : Eq + Hash, V] LruCache::set_evicting(Self[K, V], K, V) -> (K, V)?
 pub fn[K, V] LruCache::stats(Self[K, V]) -> CacheStats
 pub fn[K, V] LruCache::to_array(Self[K, V]) -> Array[(K, V)]
-pub fn[K : Eq + Hash, V] LruCache::update(Self[K, V], K, (V?) -> V raise?) -> Unit raise?
 pub fn[K, V] LruCache::values(Self[K, V]) -> Iter[V]
 pub impl[K : Eq, V : Eq] Eq for LruCache[K, V]
 pub impl[K : @debug.Debug, V : @debug.Debug] @debug.Debug for LruCache[K, V]
@@ -63,6 +63,7 @@ pub fn[K : Eq + Hash, V] S3FifoCache::change(Self[K, V], K, (V?) -> V? raise?) -
 pub fn[K, V] S3FifoCache::clear(Self[K, V]) -> Unit
 pub fn[K : Eq + Hash, V] S3FifoCache::contains(Self[K, V], K) -> Bool
 pub fn[K, V] S3FifoCache::drain_into(Self[K, V], Array[(K, V)]) -> Unit
+pub fn[K, V] S3FifoCache::each(Self[K, V], (K, V) -> Unit raise?) -> Unit raise?
 pub fn[K : Eq + Hash, V] S3FifoCache::get(Self[K, V], K) -> V?
 pub fn[K : Eq + Hash, V] S3FifoCache::get_or_init(Self[K, V], K, () -> V raise?) -> V raise?
 pub fn[K, V] S3FifoCache::ghost_length(Self[K, V]) -> Int32
@@ -81,7 +82,6 @@ pub fn[K : Eq + Hash, V] S3FifoCache::set_evicting(Self[K, V], K, V) -> (K, V)?
 pub fn[K, V] S3FifoCache::small_length(Self[K, V]) -> Int32
 pub fn[K, V] S3FifoCache::stats(Self[K, V]) -> CacheStats
 pub fn[K, V] S3FifoCache::to_array(Self[K, V]) -> Array[(K, V)]
-pub fn[K : Eq + Hash, V] S3FifoCache::update(Self[K, V], K, (V?) -> V raise?) -> Unit raise?
 pub fn[K, V] S3FifoCache::values(Self[K, V]) -> Iter[V]
 pub impl[K : Eq, V : Eq] Eq for S3FifoCache[K, V]
 pub impl[K : @debug.Debug, V : @debug.Debug] @debug.Debug for S3FifoCache[K, V]
@@ -94,10 +94,8 @@ pub fn TinyLfuSketch::add_count(Self) -> Int32
 pub fn TinyLfuSketch::capacity(Self) -> Int32
 pub fn TinyLfuSketch::clear(Self) -> Unit
 pub fn[K : Hash] TinyLfuSketch::estimate(Self, K) -> Int32
-pub fn TinyLfuSketch::estimate_hash(Self, UInt64) -> Int32
 pub fn TinyLfuSketch::estimate_hash32(Self, UInt32) -> Int32
 pub fn[K : Hash] TinyLfuSketch::increment(Self, K) -> Unit
-pub fn TinyLfuSketch::increment_hash(Self, UInt64) -> Unit
 pub fn TinyLfuSketch::increment_hash32(Self, UInt32) -> Unit
 pub fn TinyLfuSketch::reset_halve(Self) -> Unit
 pub fn TinyLfuSketch::sample_size(Self) -> Int32

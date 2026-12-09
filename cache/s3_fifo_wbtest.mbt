@@ -95,6 +95,7 @@ test "cache_common_s3fifo_helpers" {
   assert_eq(s3fifo_ghost_sets(4), 1)
   assert_eq(s3fifo_ghost_sets(5), 2)
   assert_eq(s3fifo_ghost_sets(231), 64)
+  assert_eq(s3fifo_ghost_sets(CACHE_MAX_CAP), GHOST_MAX_SETS)
 
   assert_eq(ghost_fp(0), 1)
   assert_eq(ghost_fp(42), 42)
