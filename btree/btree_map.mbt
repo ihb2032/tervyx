@@ -29,6 +29,7 @@ pub struct BTreeMap[K, V] {
 }
 
 ///|
+#inline
 fn[K, V] BTreeMap::empty() -> BTreeMap[K, V] {
   { root: None, len: 0, height: 0, pending_split: None, }
 }
@@ -63,12 +64,14 @@ pub fn[K : Compare, V] BTreeMap::from_iter(
 
 ///|
 /// Returns the number of entries in this map in `O(1)` time.
+#inline
 pub fn[K, V] BTreeMap::length(self : BTreeMap[K, V]) -> Int32 {
   self.len
 }
 
 ///|
 /// Returns `true` if the map contains no entries.
+#inline
 pub fn[K, V] BTreeMap::is_empty(self : BTreeMap[K, V]) -> Bool {
   self.len == 0
 }
@@ -80,18 +83,6 @@ pub fn[K : Compare, V] BTreeMap::contains(
   key : K,
 ) -> Bool {
   self.get(key) is Some(_)
-}
-
-///|
-fn[K : Compare, V] Node::get_rec(self : Node[K, V], key : K) -> V? {
-  let pos = search_keys(self.keys, self.len, key)
-  if pos >= 0 {
-    return Some(self.vals.unsafe_get(pos))
-  }
-  if self.children.length() == 0 {
-    return None
-  }
-  self.children.unsafe_get(-(pos + 1)).get_rec(key)
 }
 
 ///|
@@ -107,6 +98,7 @@ pub fn[K : Compare, V] BTreeMap::get(self : BTreeMap[K, V], key : K) -> V? {
 ///|
 /// Inserts or updates `(key, value)` in `O(log n)` time, returning the previous
 /// value if `key` already existed.
+#owned(key, value)
 pub fn[K : Compare, V] BTreeMap::set(
   self : BTreeMap[K, V],
   key : K,
@@ -153,6 +145,7 @@ fn[K, V] BTreeMap::collapse_root_if_empty(
 ///|
 /// Returns the existing value for `key`, or computes and inserts `init()` if
 /// absent (`O(log n)`).
+#locals(init)
 pub fn[K : Compare, V] BTreeMap::get_or_init(
   self : BTreeMap[K, V],
   key : K,
@@ -213,17 +206,6 @@ pub fn[K : Compare, V] BTreeMap::change(
       }
     }
   }
-}
-
-///|
-/// Inserts or updates `key` in a single `O(log n)` tree traversal (inspired by
-/// OCaml Jane Street `Core` `Map.update`).
-pub fn[K : Compare, V] BTreeMap::update(
-  self : BTreeMap[K, V],
-  key : K,
-  f : (V?) -> V raise?,
-) -> Unit raise? {
-  self.change(key, prev => Some(f(prev)))
 }
 
 ///|
@@ -314,12 +296,14 @@ pub fn[K, V] BTreeMap::clear(self : BTreeMap[K, V]) -> Unit {
 /// Removes every entry for which `pred(key, value)` returns `true` and appends
 /// the removed `(key, value)` pairs in ascending order into `dst` (combining
 /// Rust `extract_if` with Go-style caller-buffer reuse).
+#locals(pred)
 pub fn[K : Compare, V] BTreeMap::extract_if(
   self : BTreeMap[K, V],
   pred : (K, V) -> Bool raise?,
   dst : Array[(K, V)],
 ) -> Unit raise? {
   let start = dst.length()
+  errdefer dst.truncate(start)
   for k, v in self.iter2() {
     if pred(k, v) {
       dst.push((k, v))
@@ -332,6 +316,7 @@ pub fn[K : Compare, V] BTreeMap::extract_if(
 
 ///|
 /// Retains only entries for which `pred(key, value)` returns `true`.
+#locals(pred)
 pub fn[K : Compare, V] BTreeMap::retain(
   self : BTreeMap[K, V],
   pred : (K, V) -> Bool raise?,
@@ -360,6 +345,18 @@ fn[K, V] push_left_spine(
       break
     }
     continue cur.children.unsafe_get(0)
+  }
+}
+
+///|
+/// Visits every `(key, value)` entry in ascending key order without allocating
+/// an iterator.
+pub fn[K, V] BTreeMap::each(
+  self : BTreeMap[K, V],
+  f : (K, V) -> Unit raise?,
+) -> Unit raise? {
+  if self.root is Some(r) {
+    r.each_rec(f)
   }
 }
 
@@ -414,7 +411,7 @@ pub fn[K : Compare, V] BTreeMap::range(
   let idxs : Array[Int32] = Array(capacity=self.height)
   if lo.compare(hi) <= 0 && self.root is Some(root) {
     for node = root {
-      let pos = node.search(lo)
+      let pos = search_keys(node.keys, node.len, lo)
       let idx = if pos >= 0 { pos } else { -(pos + 1) }
       if idx < node.len {
         nodes.push(node)
@@ -455,15 +452,65 @@ pub fn[K : Compare, V] BTreeMap::range(
 }
 
 ///|
-/// Iterates over all keys in ascending order.
+/// Iterates over all keys in ascending order without allocating `(K, V)` tuples.
 pub fn[K, V] BTreeMap::keys(self : BTreeMap[K, V]) -> Iter[K] {
-  self.iter().map(pair => pair.0)
+  let nodes : Array[Node[K, V]] = Array(capacity=self.height)
+  let idxs : Array[Int32] = Array(capacity=self.height)
+  if self.root is Some(r) {
+    push_left_spine(nodes, idxs, r)
+  }
+  Iter(
+    fn() {
+      let top = nodes.length() - 1
+      guard top >= 0 else { None }
+      let node = nodes.unsafe_get(top)
+      let idx = idxs.unsafe_get(top)
+      let k = node.keys.unsafe_get(idx)
+      let next_idx = idx + 1
+      if next_idx < node.len {
+        idxs.unsafe_set(top, next_idx)
+      } else {
+        ignore(nodes.pop())
+        ignore(idxs.pop())
+      }
+      if !node.is_leaf() {
+        push_left_spine(nodes, idxs, node.children.unsafe_get(next_idx))
+      }
+      Some(k)
+    },
+    size_hint=self.len,
+  )
 }
 
 ///|
-/// Iterates over all values in ascending key order.
+/// Iterates over all values in ascending key order without allocating `(K, V)` tuples.
 pub fn[K, V] BTreeMap::values(self : BTreeMap[K, V]) -> Iter[V] {
-  self.iter().map(pair => pair.1)
+  let nodes : Array[Node[K, V]] = Array(capacity=self.height)
+  let idxs : Array[Int32] = Array(capacity=self.height)
+  if self.root is Some(r) {
+    push_left_spine(nodes, idxs, r)
+  }
+  Iter(
+    fn() {
+      let top = nodes.length() - 1
+      guard top >= 0 else { None }
+      let node = nodes.unsafe_get(top)
+      let idx = idxs.unsafe_get(top)
+      let v = node.vals.unsafe_get(idx)
+      let next_idx = idx + 1
+      if next_idx < node.len {
+        idxs.unsafe_set(top, next_idx)
+      } else {
+        ignore(nodes.pop())
+        ignore(idxs.pop())
+      }
+      if !node.is_leaf() {
+        push_left_spine(nodes, idxs, node.children.unsafe_get(next_idx))
+      }
+      Some(v)
+    },
+    size_hint=self.len,
+  )
 }
 
 ///|
@@ -481,15 +528,32 @@ pub fn[K : Compare, V] BTreeMap::range_into(
 }
 
 ///|
+#inline
+fn[K, V] btree_map_append_to(src : BTreeMap[K, V], dst : Array[(K, V)]) -> Unit {
+  guard src.len > 0 else { return }
+  dst.reserve_capacity(dst.length() + src.len)
+  src.each((k, v) => dst.push((k, v)))
+}
+
+///|
 /// Appends all `(key, value)` pairs in ascending key order into `dst`
 /// (Go-style caller-buffer reuse).
 pub fn[K, V] BTreeMap::append_to(
   self : BTreeMap[K, V],
   dst : Array[(K, V)],
 ) -> Unit {
-  for k, v in self.iter2() {
-    dst.push((k, v))
-  }
+  btree_map_append_to(self, dst)
+}
+
+///|
+/// Moves all `(key, value)` pairs in ascending key order into `dst` and clears
+/// the map.
+pub fn[K, V] BTreeMap::drain_into(
+  self : BTreeMap[K, V],
+  dst : Array[(K, V)],
+) -> Unit {
+  btree_map_append_to(self, dst)
+  self.clear()
 }
 
 ///|

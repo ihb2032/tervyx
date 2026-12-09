@@ -188,7 +188,7 @@ test "BTreeMap/BTreeSet OCaml change/update, Go append_to/range_into, and Rust e
   assert_eq(m.get(1), Some(10))
   // Single-node leaf: absent->None, present->Some, present->None.
   m.change(2, _ => None)
-  m.update(1, prev => prev.unwrap_or(0) + 5)
+  m.change(1, prev => Some(prev.unwrap_or(0) + 5))
   assert_eq(m.get(1), Some(15))
   m.change(1, _ => None)
   assert_true(m.is_empty())
@@ -196,7 +196,7 @@ test "BTreeMap/BTreeSet OCaml change/update, Go append_to/range_into, and Rust e
   // Multi-level tree (>200 keys) exercising internal splits, updates, absent no-ops, and internal/leaf deletes via change.
   let ref_map : @sorted_map.SortedMap[Int32, Int32] = SortedMap([])
   for i in 0..<260 {
-    m.update(i, prev => prev.unwrap_or(0) + i)
+    m.change(i, prev => Some(prev.unwrap_or(0) + i))
     ref_map.set(i, i)
   }
   // Absent no-op on deep tree.
@@ -204,7 +204,7 @@ test "BTreeMap/BTreeSet OCaml change/update, Go append_to/range_into, and Rust e
   // Update internal + leaf keys in place.
   for i in 0..<260 {
     if i % 7 == 0 {
-      m.update(i, prev => prev.unwrap_or(0) + 1000)
+      m.change(i, prev => Some(prev.unwrap_or(0) + 1000))
       ref_map.set(i, i + 1000)
     }
   }
@@ -226,6 +226,19 @@ test "BTreeMap/BTreeSet OCaml change/update, Go append_to/range_into, and Rust e
   let all_buf : Array[(Int32, Int32)] = []
   m.append_to(all_buf)
   assert_eq(all_buf.length(), 50)
+  let visited : Array[(Int32, Int32)] = []
+  m.each((k, v) => visited.push((k, v)))
+  assert_eq(visited, all_buf)
+  let drained : Array[(Int32, Int32)] = []
+  m.drain_into(drained)
+  assert_eq(drained, all_buf)
+  assert_true(m.is_empty())
+  let empty_drain : Array[(Int32, Int32)] = []
+  m.drain_into(empty_drain)
+  assert_eq(empty_drain, [])
+  let mut empty_visited = 0
+  m.each((_, _) => empty_visited += 1)
+  assert_eq(empty_visited, 0)
 
   // BTreeSet append_to, range_into, extract_if.
   let s = @btree.BTreeSet([1, 2, 3, 4, 5, 6])
@@ -238,6 +251,16 @@ test "BTreeMap/BTreeSet OCaml change/update, Go append_to/range_into, and Rust e
   let s_rest : Array[Int32] = []
   s.append_to(s_rest)
   assert_eq(s_rest, [1, 3, 5])
+  let s_visited : Array[Int32] = []
+  s.each(k => s_visited.push(k))
+  assert_eq(s_visited, [1, 3, 5])
+  let s_drained : Array[Int32] = []
+  s.drain_into(s_drained)
+  assert_eq(s_drained, [1, 3, 5])
+  assert_true(s.is_empty())
+  let s_empty : Array[Int32] = []
+  s.drain_into(s_empty)
+  assert_eq(s_empty, [])
 
   // Multi-level range_into across internal node separators and empty/inverted ranges.
   let deep : @btree.BTreeMap[Int32, Int32] = BTreeMap([])
@@ -255,4 +278,77 @@ test "BTreeMap/BTreeSet OCaml change/update, Go append_to/range_into, and Rust e
   let empty_r : Array[(Int32, Int32)] = []
   deep.range_into(200, 100, empty_r)
   assert_eq(empty_r, [])
+}
+
+///|
+suberror BTreeTestBoom {
+  Boom
+}
+
+///|
+test "BTreeMap/BTreeSet extract_if rollback, skewed set ops, and direct keys/values iter" {
+  // BTreeMap::extract_if rollback when predicate raises.
+  let m = @btree.BTreeMap([(1, 10), (2, 20), (3, 30), (4, 40)])
+  let dst : Array[(Int32, Int32)] = [(0, 0)]
+  let mut caught = false
+  m.extract_if(
+    (k, _) => {
+      if k == 3 {
+        raise BTreeTestBoom::Boom
+      }
+      k % 2 == 0
+    },
+    dst,
+  ) catch {
+    Boom => caught = true
+  }
+  assert_true(caught)
+  assert_eq(dst, [(0, 0)])
+  assert_eq(m.to_array(), [(1, 10), (2, 20), (3, 30), (4, 40)])
+
+  // BTreeSet::extract_if rollback when predicate raises.
+  let s = @btree.BTreeSet([1, 2, 3, 4])
+  let sdst : Array[Int32] = [99]
+  let mut scaught = false
+  s.extract_if(
+    k => {
+      if k == 3 {
+        raise BTreeTestBoom::Boom
+      }
+      k % 2 == 0
+    },
+    sdst,
+  ) catch {
+    Boom => scaught = true
+  }
+  assert_true(scaught)
+  assert_eq(sdst, [99])
+  assert_eq(s.to_array(), [1, 2, 3, 4])
+
+  // Skewed BTreeSet intersection & is_disjoint (both self <= other and self > other).
+  let big = @btree.BTreeSet([1, 2, 3, 4, 5, 6, 7, 8])
+  let small = @btree.BTreeSet([3, 7])
+  let disjoint_small = @btree.BTreeSet([9, 10])
+  assert_eq(big.intersection(small).to_array(), [3, 7])
+  assert_eq(small.intersection(big).to_array(), [3, 7])
+  assert_false(big.is_disjoint(small))
+  assert_true(big.is_disjoint(disjoint_small))
+  assert_true(disjoint_small.is_disjoint(big))
+
+  // Direct cursor-stack keys() / values() on empty and multi-level tree.
+  let empty_m : @btree.BTreeMap[Int32, Int32] = BTreeMap([])
+  assert_eq(empty_m.keys().collect(), [])
+  assert_eq(empty_m.values().collect(), [])
+  let deep : @btree.BTreeMap[Int32, Int32] = BTreeMap([])
+  for i in 0..<200 {
+    ignore(deep.set(i, i * 3))
+  }
+  let ks = deep.keys().collect()
+  let vs = deep.values().collect()
+  assert_eq(ks.length(), 200)
+  assert_eq(vs.length(), 200)
+  assert_eq(ks[0], 0)
+  assert_eq(ks[199], 199)
+  assert_eq(vs[0], 0)
+  assert_eq(vs[199], 597)
 }

@@ -19,6 +19,8 @@ pub fn[K, V] BTreeMap::append_to(Self[K, V], Array[(K, V)]) -> Unit
 pub fn[K : Compare, V] BTreeMap::change(Self[K, V], K, (V?) -> V? raise?) -> Unit raise?
 pub fn[K, V] BTreeMap::clear(Self[K, V]) -> Unit
 pub fn[K : Compare, V] BTreeMap::contains(Self[K, V], K) -> Bool
+pub fn[K, V] BTreeMap::drain_into(Self[K, V], Array[(K, V)]) -> Unit
+pub fn[K, V] BTreeMap::each(Self[K, V], (K, V) -> Unit raise?) -> Unit raise?
 pub fn[K : Compare, V] BTreeMap::extract_if(Self[K, V], (K, V) -> Bool raise?, Array[(K, V)]) -> Unit raise?
 pub fn[K : Compare, V] BTreeMap::from_iter(Iter[(K, V)]) -> Self[K, V]
 pub fn[K : Compare, V] BTreeMap::get(Self[K, V], K) -> V?
@@ -38,7 +40,6 @@ pub fn[K : Compare, V] BTreeMap::remove(Self[K, V], K) -> V?
 pub fn[K : Compare, V] BTreeMap::retain(Self[K, V], (K, V) -> Bool raise?) -> Unit raise?
 pub fn[K : Compare, V] BTreeMap::set(Self[K, V], K, V) -> V?
 pub fn[K, V] BTreeMap::to_array(Self[K, V]) -> Array[(K, V)]
-pub fn[K : Compare, V] BTreeMap::update(Self[K, V], K, (V?) -> V raise?) -> Unit raise?
 pub fn[K, V] BTreeMap::values(Self[K, V]) -> Iter[V]
 pub impl[K, V] Default for BTreeMap[K, V]
 pub impl[K : Eq, V : Eq] Eq for BTreeMap[K, V]
@@ -53,6 +54,8 @@ pub fn[K] BTreeSet::append_to(Self[K], Array[K]) -> Unit
 pub fn[K] BTreeSet::clear(Self[K]) -> Unit
 pub fn[K : Compare] BTreeSet::contains(Self[K], K) -> Bool
 pub fn[K : Compare] BTreeSet::difference(Self[K], Self[K]) -> Self[K]
+pub fn[K] BTreeSet::drain_into(Self[K], Array[K]) -> Unit
+pub fn[K] BTreeSet::each(Self[K], (K) -> Unit raise?) -> Unit raise?
 pub fn[K : Compare] BTreeSet::extract_if(Self[K], (K) -> Bool raise?, Array[K]) -> Unit raise?
 pub fn[K : Compare] BTreeSet::from_iter(Iter[K]) -> Self[K]
 pub fn[K : Compare] BTreeSet::insert(Self[K], K) -> Bool

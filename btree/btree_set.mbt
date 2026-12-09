@@ -42,12 +42,14 @@ pub fn[K : Compare] BTreeSet::from_iter(iter : Iter[K]) -> BTreeSet[K] {
 
 ///|
 /// Returns the number of elements in the set in `O(1)` time.
+#inline
 pub fn[K] BTreeSet::length(self : BTreeSet[K]) -> Int32 {
   self.inner.length()
 }
 
 ///|
 /// Returns `true` if the set is empty.
+#inline
 pub fn[K] BTreeSet::is_empty(self : BTreeSet[K]) -> Bool {
   self.inner.is_empty()
 }
@@ -61,6 +63,7 @@ pub fn[K : Compare] BTreeSet::contains(self : BTreeSet[K], key : K) -> Bool {
 ///|
 /// Inserts `key` into the set in `O(log n)` time. Returns `true` if `key` was
 /// newly inserted.
+#owned(key)
 pub fn[K : Compare] BTreeSet::insert(self : BTreeSet[K], key : K) -> Bool {
   self.inner.set(key, ()) is None
 }
@@ -119,12 +122,14 @@ pub fn[K] BTreeSet::clear(self : BTreeSet[K]) -> Unit {
 /// Removes every element for which `pred(key)` returns `true` and appends the
 /// removed elements in ascending order into `dst` (combining Rust `extract_if`
 /// with Go-style caller-buffer reuse).
+#locals(pred)
 pub fn[K : Compare] BTreeSet::extract_if(
   self : BTreeSet[K],
   pred : (K) -> Bool raise?,
   dst : Array[K],
 ) -> Unit raise? {
   let start = dst.length()
+  errdefer dst.truncate(start)
   for k in self.iter() {
     if pred(k) {
       dst.push(k)
@@ -166,9 +171,14 @@ pub fn[K : Compare] BTreeSet::intersection(
   self : BTreeSet[K],
   other : BTreeSet[K],
 ) -> BTreeSet[K] {
+  let (small, large) = if self.length() <= other.length() {
+    (self, other)
+  } else {
+    (other, self)
+  }
   let out : BTreeSet[K] = BTreeSet([])
-  for k in self.iter() {
-    if other.contains(k) {
+  for k in small.iter() {
+    if large.contains(k) {
       ignore(out.insert(k))
     }
   }
@@ -209,10 +219,24 @@ pub fn[K : Compare] BTreeSet::is_disjoint(
   self : BTreeSet[K],
   other : BTreeSet[K],
 ) -> Bool {
-  for k in self.iter() {
-    guard !other.contains(k) else { return false }
+  let (small, large) = if self.length() <= other.length() {
+    (self, other)
+  } else {
+    (other, self)
+  }
+  for k in small.iter() {
+    guard !large.contains(k) else { return false }
   }
   true
+}
+
+///|
+/// Visits every element in ascending order without allocating an iterator.
+pub fn[K] BTreeSet::each(
+  self : BTreeSet[K],
+  f : (K) -> Unit raise?,
+) -> Unit raise? {
+  self.inner.each((k, _) => f(k))
 }
 
 ///|
@@ -236,12 +260,25 @@ pub fn[K : Compare] BTreeSet::range_into(
 }
 
 ///|
+#inline
+fn[K] btree_set_append_to(src : BTreeSet[K], dst : Array[K]) -> Unit {
+  guard src.inner.len > 0 else { return }
+  dst.reserve_capacity(dst.length() + src.inner.len)
+  src.inner.each((k, _) => dst.push(k))
+}
+
+///|
 /// Appends all elements in ascending order into `dst` (Go-style caller-buffer
 /// reuse).
 pub fn[K] BTreeSet::append_to(self : BTreeSet[K], dst : Array[K]) -> Unit {
-  for k in self.iter() {
-    dst.push(k)
-  }
+  btree_set_append_to(self, dst)
+}
+
+///|
+/// Moves all elements in ascending order into `dst` and clears the set.
+pub fn[K] BTreeSet::drain_into(self : BTreeSet[K], dst : Array[K]) -> Unit {
+  btree_set_append_to(self, dst)
+  self.clear()
 }
 
 ///|
