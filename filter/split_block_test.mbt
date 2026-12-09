@@ -3,30 +3,34 @@ test "sbbf_constructors_metadata_and_types" {
   let bf = @filter.SplitBlockBloom(expected_items=100, fp_rate=0.01)
   assert_true(bf.num_blocks() >= 1)
   assert_eq(bf.byte_size(), bf.num_blocks() * 32)
-  assert_eq(bf.bit_size(), bf.num_blocks().to_int64() * 256L)
   assert_true(bf.is_empty())
   assert_eq(bf.fill_ratio(), 0.0)
 
-  // Typed insertion & membership across all input types
+  // Unified FilterKey insertion & membership across all built-in + custom types
   bf.insert_hash(0x1234_5678_9ABC_DEF0UL)
-  bf.insert_bytes(b"parquet-sbbf")
-  bf.insert_string("tervyx-filter")
-  bf.insert_int(42)
-  bf.insert_int(-1)
-  bf.insert_int64(0x1122_3344_5566_7788L)
-  bf.insert_uint64(0xFEDC_BA98_7654_3210UL)
-  bf.insert(("generic", 7))
+  bf.insert(b"parquet-sbbf")
+  bf.insert(b"parquet-view"[:])
+  bf.insert("tervyx-filter")
+  bf.insert("tervyx-view"[:])
+  bf.insert(42)
+  bf.insert(-1)
+  bf.insert(0x1122_3344_5566_7788L)
+  bf.insert(0xFEDC_BA98_7654_3210UL)
+  let ck = CustomFilterKey::{ tag: "generic", id: 7, }
+  bf.insert(ck)
 
   assert_eq(bf.is_empty(), false)
   assert_true(bf.fill_ratio() > 0.0 && bf.fill_ratio() < 1.0)
   assert_true(bf.contains_hash(0x1234_5678_9ABC_DEF0UL))
-  assert_true(bf.contains_bytes(b"parquet-sbbf"))
-  assert_true(bf.contains_string("tervyx-filter"))
-  assert_true(bf.contains_int(42))
-  assert_true(bf.contains_int(-1))
-  assert_true(bf.contains_int64(0x1122_3344_5566_7788L))
-  assert_true(bf.contains_uint64(0xFEDC_BA98_7654_3210UL))
-  assert_true(bf.contains(("generic", 7)))
+  assert_true(bf.contains(b"parquet-sbbf"))
+  assert_true(bf.contains(b"parquet-view"[:]))
+  assert_true(bf.contains("tervyx-filter"))
+  assert_true(bf.contains("tervyx-view"[:]))
+  assert_true(bf.contains(42))
+  assert_true(bf.contains(-1))
+  assert_true(bf.contains(0x1122_3344_5566_7788L))
+  assert_true(bf.contains(0xFEDC_BA98_7654_3210UL))
+  assert_true(bf.contains(ck))
 
   // Edge constructors: expected_items <= 0, extreme fp_rate, NaN, from_blocks
   let tiny = @filter.SplitBlockBloom(expected_items=0)
@@ -47,8 +51,8 @@ test "sbbf_constructors_metadata_and_types" {
 
 ///|
 test "sbbf_bit_exact_hash_int_cross_backend_parity" {
-  // Verifies `insert_int` / `contains_int` (including JS zero-BigInt 32-bit
-  // mix64 path) match `insert_hash(@hash.hash_int(x))` bit-for-bit.
+  // Verifies `Int32` `FilterKey` `insert` / `contains` (including JS zero-BigInt
+  // 32-bit mix64 path) match `insert_hash(@hash.hash_int(x))` bit-for-bit.
   let a = @filter.SplitBlockBloom::from_blocks(16)
   let b = @filter.SplitBlockBloom::from_blocks(16)
   let samples : Array[Int32] = [
@@ -56,26 +60,15 @@ test "sbbf_bit_exact_hash_int_cross_backend_parity" {
     -0x1234_5678,
   ]
   for x in samples {
-    a.insert_int(x)
+    a.insert(x)
     b.insert_hash(@hash.hash_int(x))
   }
   assert_eq(a, b)
   assert_eq(a.to_bytes(), b.to_bytes())
   for x in samples {
-    assert_true(a.contains_int(x))
-    assert_true(b.contains_int(x))
+    assert_true(a.contains(x))
+    assert_true(b.contains(x))
     assert_true(a.contains_hash(@hash.hash_int(x)))
-  }
-  // Check generic `insert` / `contains` parity too
-  let ga = @filter.SplitBlockBloom::from_blocks(8)
-  let gb = @filter.SplitBlockBloom::from_blocks(8)
-  for x in samples {
-    ga.insert(x)
-    gb.insert_hash(@hash.hash_int(x.hash()))
-  }
-  assert_eq(ga, gb)
-  for x in samples {
-    assert_true(ga.contains(x))
   }
 }
 
@@ -84,7 +77,7 @@ test "sbbf_parquet_serialization_and_validation" {
   // Single-block and multi-block serialization round-trip
   let bf = @filter.SplitBlockBloom::from_blocks(4)
   for i in 0..<25 {
-    bf.insert_int(i * 17)
+    bf.insert(i * 17)
   }
   let raw = bf.to_bytes()
   assert_eq(raw.length(), 128)
@@ -123,23 +116,23 @@ test "sbbf_union_intersect_copy_clear_eq_debug" {
   let a = @filter.SplitBlockBloom::from_blocks(8)
   let b = @filter.SplitBlockBloom::from_blocks(8)
   for i in 0..<40 {
-    a.insert_int(i)
+    a.insert(i)
   }
   for i in 20..<60 {
-    b.insert_int(i)
+    b.insert(i)
   }
   let u = a.copy()
   assert_eq(u, a)
   assert_true(u != b)
   assert_true(u.union_with(b))
   for i in 0..<60 {
-    assert_true(u.contains_int(i))
+    assert_true(u.contains(i))
   }
 
   let inter = a.copy()
   assert_true(inter.intersect_with(b))
   for i in 20..<40 {
-    assert_true(inter.contains_int(i))
+    assert_true(inter.contains(i))
   }
 
   // Size mismatch returns false without mutating receiver
@@ -152,7 +145,7 @@ test "sbbf_union_intersect_copy_clear_eq_debug" {
 
   a.clear()
   assert_true(a.is_empty())
-  assert_eq(a.contains_int(0), false)
+  assert_eq(a.contains(0), false)
 
   debug_inspect(
     @filter.SplitBlockBloom::from_blocks(2),
@@ -165,16 +158,16 @@ test "sbbf_zero_false_negatives_and_empirical_fpr" {
   let n = 10000
   let bf = @filter.SplitBlockBloom(expected_items=n, fp_rate=0.01)
   for i in 0..<n {
-    bf.insert_int(i)
+    bf.insert(i)
   }
   // Zero false negatives across all 10,000 inserted keys
   for i in 0..<n {
-    assert_true(bf.contains_int(i))
+    assert_true(bf.contains(i))
   }
   // Empirical false-positive rate on 10,000 disjoint keys should be well under 2%
   let mut fps = 0
   for i in n..<(n * 2) {
-    if bf.contains_int(i) {
+    if bf.contains(i) {
       fps += 1
     }
   }

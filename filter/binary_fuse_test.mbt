@@ -7,11 +7,11 @@ test "bfuse8_and_16_empty_tiny_and_duplicates" {
   assert_eq(e8.byte_size(), 0)
   assert_eq(e8.bits_per_key(), 0.0)
   assert_eq(e8.contains_hash(1UL), false)
-  assert_eq(e8.contains_int(0), false)
-  assert_eq(e8.contains_bytes(b"x"), false)
-  assert_eq(e8.contains_string("x"), false)
-  assert_eq(e8.contains_int64(1L), false)
-  assert_eq(e8.contains_uint64(1UL), false)
+  assert_eq(e8.contains(0), false)
+  assert_eq(e8.contains(b"x"[:]), false)
+  assert_eq(e8.contains("x"[:]), false)
+  assert_eq(e8.contains(1L), false)
+  assert_eq(e8.contains(1UL), false)
   assert_eq(e8.contains(42), false)
   assert_eq(@filter.BinaryFuse8::from_bytes(e8.to_bytes()), Some(e8))
 
@@ -21,11 +21,11 @@ test "bfuse8_and_16_empty_tiny_and_duplicates" {
   assert_eq(e16.byte_size(), 0)
   assert_eq(e16.bits_per_key(), 0.0)
   assert_eq(e16.contains_hash(1UL), false)
-  assert_eq(e16.contains_int(0), false)
-  assert_eq(e16.contains_bytes(b"x"), false)
-  assert_eq(e16.contains_string("x"), false)
-  assert_eq(e16.contains_int64(1L), false)
-  assert_eq(e16.contains_uint64(1UL), false)
+  assert_eq(e16.contains(0), false)
+  assert_eq(e16.contains(b"x"[:]), false)
+  assert_eq(e16.contains("x"[:]), false)
+  assert_eq(e16.contains(1L), false)
+  assert_eq(e16.contains(1UL), false)
   assert_eq(e16.contains(42), false)
   assert_eq(@filter.BinaryFuse16::from_bytes(e16.to_bytes()), Some(e16))
 
@@ -35,8 +35,8 @@ test "bfuse8_and_16_empty_tiny_and_duplicates" {
     for i in 0..<n {
       ks.push(i * 13 - 5)
     }
-    let f8 = @filter.BinaryFuse8::from_ints(ks).unwrap()
-    let f16 = @filter.BinaryFuse16::from_ints(ks).unwrap()
+    let f8 = @filter.BinaryFuse8::from_keys(ks).unwrap()
+    let f16 = @filter.BinaryFuse16::from_keys(ks).unwrap()
     assert_eq(f8.length(), n)
     assert_eq(f16.length(), n)
     assert_eq(f8.is_empty(), false)
@@ -44,8 +44,8 @@ test "bfuse8_and_16_empty_tiny_and_duplicates" {
     assert_true(f8.bits_per_key() > 0.0)
     assert_true(f16.bits_per_key() > 0.0)
     for k in ks {
-      assert_true(f8.contains_int(k))
-      assert_true(f16.contains_int(k))
+      assert_true(f8.contains(k))
+      assert_true(f16.contains(k))
     }
     assert_eq(@filter.BinaryFuse8::from_bytes(f8.to_bytes()), Some(f8))
     assert_eq(@filter.BinaryFuse16::from_bytes(f16.to_bytes()), Some(f16))
@@ -73,53 +73,48 @@ test "bfuse8_and_16_empty_tiny_and_duplicates" {
 ///|
 test "bfuse8_and_16_typed_constructors_and_queries" {
   let bkeys : Array[BytesView] = [b"alpha", b"beta", b"gamma", b"delta"]
-  let fb8 = @filter.BinaryFuse8::from_bytes_keys(bkeys).unwrap()
-  let fb16 = @filter.BinaryFuse16::from_bytes_keys(bkeys).unwrap()
+  let fb8 = @filter.BinaryFuse8::from_keys(bkeys).unwrap()
+  let fb16 = @filter.BinaryFuse16::from_keys(bkeys).unwrap()
   for k in bkeys {
-    assert_true(fb8.contains_bytes(k))
-    assert_true(fb16.contains_bytes(k))
+    assert_true(fb8.contains(k))
+    assert_true(fb16.contains(k))
+  }
+  let owned_bytes : Array[Bytes] = [b"alpha", b"beta", b"gamma", b"delta"]
+  let fob8 = @filter.BinaryFuse8::from_keys(owned_bytes).unwrap()
+  let fob16 = @filter.BinaryFuse16::from_keys(owned_bytes).unwrap()
+  for k in owned_bytes {
+    assert_true(fob8.contains(k))
+    assert_true(fob16.contains(k))
   }
 
   let skeys : Array[StringView] = ["one", "two", "three", "four", "five"]
-  let fs8 = @filter.BinaryFuse8::from_strings(skeys).unwrap()
-  let fs16 = @filter.BinaryFuse16::from_strings(skeys).unwrap()
+  let fs8 = @filter.BinaryFuse8::from_keys(skeys).unwrap()
+  let fs16 = @filter.BinaryFuse16::from_keys(skeys).unwrap()
   for k in skeys {
-    assert_true(fs8.contains_string(k))
-    assert_true(fs16.contains_string(k))
+    assert_true(fs8.contains(k))
+    assert_true(fs16.contains(k))
   }
 
-  // Int64, UInt64, and generic T : Hash queries
+  // Int64, UInt64, and Int32 FilterKey queries
   let i64s : Array[Int64] = [-100L, 0L, 1234567890123L]
-  let h64 : Array[UInt64] = []
+  let fi64_8 = @filter.BinaryFuse8::from_keys(i64s).unwrap()
+  let fi64_16 = @filter.BinaryFuse16::from_keys(i64s).unwrap()
   for v in i64s {
-    h64.push(@hash.hash_int64(v))
-  }
-  let fi64_8 = @filter.BinaryFuse8::from_hashes(h64).unwrap()
-  let fi64_16 = @filter.BinaryFuse16::from_hashes(h64).unwrap()
-  for v in i64s {
-    assert_true(fi64_8.contains_int64(v))
-    assert_true(fi64_16.contains_int64(v))
+    assert_true(fi64_8.contains(v))
+    assert_true(fi64_16.contains(v))
   }
 
   let u64s : Array[UInt64] = [0UL, 42UL, 0xFFFF_FFFF_FFFF_FFFFUL]
-  let hu64 : Array[UInt64] = []
+  let fu64_8 = @filter.BinaryFuse8::from_keys(u64s).unwrap()
+  let fu64_16 = @filter.BinaryFuse16::from_keys(u64s).unwrap()
   for v in u64s {
-    hu64.push(@hash.hash_uint64(v))
-  }
-  let fu64_8 = @filter.BinaryFuse8::from_hashes(hu64).unwrap()
-  let fu64_16 = @filter.BinaryFuse16::from_hashes(hu64).unwrap()
-  for v in u64s {
-    assert_true(fu64_8.contains_uint64(v))
-    assert_true(fu64_16.contains_uint64(v))
+    assert_true(fu64_8.contains(v))
+    assert_true(fu64_16.contains(v))
   }
 
   let gkeys : Array[Int32] = [10, 20, 30, 40]
-  let gh : Array[UInt64] = []
-  for v in gkeys {
-    gh.push(@hash.hash_int(v.hash()))
-  }
-  let fg8 = @filter.BinaryFuse8::from_hashes(gh).unwrap()
-  let fg16 = @filter.BinaryFuse16::from_hashes(gh).unwrap()
+  let fg8 = @filter.BinaryFuse8::from_keys(gkeys).unwrap()
+  let fg16 = @filter.BinaryFuse16::from_keys(gkeys).unwrap()
   for v in gkeys {
     assert_true(fg8.contains(v))
     assert_true(fg16.contains(v))
@@ -128,8 +123,8 @@ test "bfuse8_and_16_typed_constructors_and_queries" {
 
 ///|
 test "bfuse_cross_backend_js_zero_bigint_parity" {
-  // Verifies `contains_int` matches `contains_hash(@hash.hash_int(x))` on
-  // hits AND misses across edge signed/unsigned 32-bit values (including JS
+  // Verifies `Int32` `FilterKey` `contains` matches `contains_hash(@hash.hash_int(x))`
+  // on hits AND misses across edge signed/unsigned 32-bit values (including JS
   // zero-BigInt 32-bit fastrange + double mix64).
   let samples : Array[Int32] = [
     0, 1, -1, 2, -2, 42, -42, 123456789, -987654321, 0x7FFF_FFFF, -0x8000_0000, 0x1234_5678,
@@ -138,17 +133,17 @@ test "bfuse_cross_backend_js_zero_bigint_parity" {
   for i in 0..<200 {
     samples.push(i * 97 - 500)
   }
-  let f8 = @filter.BinaryFuse8::from_ints(samples).unwrap()
-  let f16 = @filter.BinaryFuse16::from_ints(samples).unwrap()
+  let f8 = @filter.BinaryFuse8::from_keys(samples).unwrap()
+  let f16 = @filter.BinaryFuse16::from_keys(samples).unwrap()
   for x in samples {
-    assert_true(f8.contains_int(x))
+    assert_true(f8.contains(x))
     assert_true(f8.contains_hash(@hash.hash_int(x)))
-    assert_true(f16.contains_int(x))
+    assert_true(f16.contains(x))
     assert_true(f16.contains_hash(@hash.hash_int(x)))
   }
   for i in 10000..<10500 {
-    assert_eq(f8.contains_int(i), f8.contains_hash(@hash.hash_int(i)))
-    assert_eq(f16.contains_int(i), f16.contains_hash(@hash.hash_int(i)))
+    assert_eq(f8.contains(i), f8.contains_hash(@hash.hash_int(i)))
+    assert_eq(f16.contains(i), f16.contains_hash(@hash.hash_int(i)))
   }
 }
 
@@ -159,8 +154,8 @@ test "bfuse_zero_false_negatives_compactness_and_fpr" {
   for i in 0..<n {
     ks.push(i)
   }
-  let f8 = @filter.BinaryFuse8::from_ints(ks).unwrap()
-  let f16 = @filter.BinaryFuse16::from_ints(ks).unwrap()
+  let f8 = @filter.BinaryFuse8::from_keys(ks).unwrap()
+  let f16 = @filter.BinaryFuse16::from_keys(ks).unwrap()
   assert_eq(f8.length(), n)
   assert_eq(f16.length(), n)
   // Compactness: ~10.2 bits/key for n=10k on BinaryFuse8, ~20.5 on BinaryFuse16
@@ -169,18 +164,18 @@ test "bfuse_zero_false_negatives_compactness_and_fpr" {
 
   // Zero false negatives across all 10,000 source keys
   for i in 0..<n {
-    assert_true(f8.contains_int(i))
-    assert_true(f16.contains_int(i))
+    assert_true(f8.contains(i))
+    assert_true(f16.contains(i))
   }
 
   // Empirical FPR over 20,000 disjoint keys
   let mut fp8 = 0
   let mut fp16 = 0
   for i in n..<(n + 20000) {
-    if f8.contains_int(i) {
+    if f8.contains(i) {
       fp8 += 1
     }
-    if f16.contains_int(i) {
+    if f16.contains(i) {
       fp16 += 1
     }
   }
@@ -191,8 +186,8 @@ test "bfuse_zero_false_negatives_compactness_and_fpr" {
 
 ///|
 test "bfuse_serialization_validation_eq_and_debug" {
-  let f8 = @filter.BinaryFuse8::from_ints([1, 2, 3, 4, 5]).unwrap()
-  let f16 = @filter.BinaryFuse16::from_ints([1, 2, 3, 4, 5]).unwrap()
+  let f8 = @filter.BinaryFuse8::from_keys([1, 2, 3, 4, 5]).unwrap()
+  let f16 = @filter.BinaryFuse16::from_keys([1, 2, 3, 4, 5]).unwrap()
   let raw8 = f8.to_bytes()
   let raw16 = f16.to_bytes()
   assert_eq(@filter.BinaryFuse8::from_bytes(raw8), Some(f8))
@@ -251,13 +246,13 @@ test "bfuse_serialization_validation_eq_and_debug" {
   assert_eq(@filter.BinaryFuse16::from_bytes(patch_header(raw16, 20, 0)), None)
 
   // Eq (header mismatch, fingerprint mismatch) & Debug
-  let other8 = @filter.BinaryFuse8::from_ints([1, 2, 3]).unwrap()
+  let other8 = @filter.BinaryFuse8::from_keys([1, 2, 3]).unwrap()
   assert_true(f8 != other8)
   let flip8 = patch_header(raw8, 24, raw8[24].to_int() ^ 1)
   let f8_mut = @filter.BinaryFuse8::from_bytes(flip8).unwrap()
   assert_true(f8 != f8_mut)
 
-  let other16 = @filter.BinaryFuse16::from_ints([1, 2, 3]).unwrap()
+  let other16 = @filter.BinaryFuse16::from_keys([1, 2, 3]).unwrap()
   assert_true(f16 != other16)
   let flip16 = patch_header(raw16, 24, raw16[24].to_int() ^ 1)
   let f16_mut = @filter.BinaryFuse16::from_bytes(flip16).unwrap()
@@ -265,4 +260,49 @@ test "bfuse_serialization_validation_eq_and_debug" {
 
   debug_inspect(f8, content="<BinaryFuse8: (5, 24)>")
   debug_inspect(f16, content="<BinaryFuse16: (5, 48)>")
+
+  // Verify canonical empty header validation rejects non-canonical empty headers.
+  let empty_ints : Array[Int32] = []
+  let empty8 = @filter.BinaryFuse8::from_keys(empty_ints).unwrap().to_bytes()
+  assert_eq(@filter.BinaryFuse8::from_bytes(patch_header(empty8, 8, 99)), None)
+  let empty16 = @filter.BinaryFuse16::from_keys(empty_ints).unwrap().to_bytes()
+  assert_eq(
+    @filter.BinaryFuse16::from_bytes(patch_header(empty16, 16, 4)),
+    None,
+  )
+}
+
+///|
+priv struct CustomFilterKey {
+  tag : String
+  id : Int32
+}
+
+///|
+impl @filter.FilterKey for CustomFilterKey with fn filter_hash(self) {
+  let h = @hash.RapidHasher()
+  h..write_string(self.tag)..write_int(self.id).finish()
+}
+
+///|
+test "BinaryFuse8 and BinaryFuse16 unified FilterKey impls" {
+  let keys : Array[String] = ["alpha", "beta", "gamma", "delta", "epsilon"]
+  let f8_keys = @filter.BinaryFuse8::from_keys(keys).unwrap()
+  let f16_keys = @filter.BinaryFuse16::from_keys(keys).unwrap()
+  for k in keys {
+    assert_true(f8_keys.contains(k))
+    assert_true(f16_keys.contains(k))
+  }
+
+  let custom : Array[CustomFilterKey] = [
+    { tag: "u", id: 1, },
+    { tag: "u", id: 2, },
+    { tag: "v", id: 3, },
+  ]
+  let f8_custom = @filter.BinaryFuse8::from_keys(custom).unwrap()
+  let f16_custom = @filter.BinaryFuse16::from_keys(custom).unwrap()
+  for k in custom {
+    assert_true(f8_custom.contains(k))
+    assert_true(f16_custom.contains(k))
+  }
 }

@@ -27,13 +27,13 @@ Why3/Z3 formal verification, and 4-backend benchmarks.
 ///|
 test {
   let bf = @filter.SplitBlockBloom(expected_items=1000, fp_rate=0.01)
-  bf.insert_string("parquet")
-  bf.insert_bytes(b"arrow")
-  bf.insert_int(42)
+  bf.insert("parquet")
+  bf.insert(b"arrow")
+  bf.insert(42)
 
-  assert_true(bf.contains_string("parquet"))
-  assert_true(bf.contains_bytes(b"arrow"))
-  assert_true(bf.contains_int(42))
+  assert_true(bf.contains("parquet"))
+  assert_true(bf.contains(b"arrow"))
+  assert_true(bf.contains(42))
 
   // Little-endian 32-byte blocks round-trip cleanly with zero header overhead.
   let raw = bf.to_bytes()
@@ -46,13 +46,13 @@ test {
 ```mbt check
 ///|
 test {
-  let f8 = @filter.BinaryFuse8::from_strings(["alpha", "beta", "gamma"]).unwrap()
+  let f8 = @filter.BinaryFuse8::from_keys(["alpha", "beta", "gamma"]).unwrap()
   assert_eq(f8.length(), 3)
-  assert_true(f8.contains_string("alpha"))
+  assert_true(f8.contains("alpha"))
   assert_eq(@filter.BinaryFuse8::from_bytes(f8.to_bytes()), Some(f8))
 
-  let f16 = @filter.BinaryFuse16::from_ints([10, 20, 30, 40]).unwrap()
-  assert_true(f16.contains_int(30))
+  let f16 = @filter.BinaryFuse16::from_keys([10, 20, 30, 40]).unwrap()
+  assert_true(f16.contains(30))
   assert_eq(@filter.BinaryFuse16::from_bytes(f16.to_bytes()), Some(f16))
 }
 ```

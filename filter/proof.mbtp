@@ -1,41 +1,84 @@
 ///|
-fn filter_pow2_measure(cur : Int32, target : Int32) -> Int32 {
-  if cur >= target {
-    0
-  } else {
-    target - cur
-  }
+predicate sbbf_is_pow2(n : Int32) {
+  n == 1 ||
+  n == 2 ||
+  n == 4 ||
+  n == 8 ||
+  n == 16 ||
+  n == 32 ||
+  n == 64 ||
+  n == 128 ||
+  n == 256 ||
+  n == 512 ||
+  n == 1024 ||
+  n == 2048 ||
+  n == 4096 ||
+  n == 8192 ||
+  n == 16384 ||
+  n == 32768 ||
+  n == 65536 ||
+  n == 131072 ||
+  n == 262144 ||
+  n == 524288 ||
+  n == 1048576 ||
+  n == 2097152 ||
+  n == 4194304 ||
+  n == 8388608 ||
+  n == 16777216 ||
+  n == 33554432
+}
+
+///|
+predicate sbbf_pow2_exp(n : Int32, k : Int32) {
+  (n == 1 && k == 0) ||
+  (n == 2 && k == 1) ||
+  (n == 4 && k == 2) ||
+  (n == 8 && k == 3) ||
+  (n == 16 && k == 4) ||
+  (n == 32 && k == 5) ||
+  (n == 64 && k == 6) ||
+  (n == 128 && k == 7) ||
+  (n == 256 && k == 8) ||
+  (n == 512 && k == 9) ||
+  (n == 1024 && k == 10) ||
+  (n == 2048 && k == 11) ||
+  (n == 4096 && k == 12) ||
+  (n == 8192 && k == 13) ||
+  (n == 16384 && k == 14) ||
+  (n == 32768 && k == 15) ||
+  (n == 65536 && k == 16) ||
+  (n == 131072 && k == 17) ||
+  (n == 262144 && k == 18) ||
+  (n == 524288 && k == 19) ||
+  (n == 1048576 && k == 20) ||
+  (n == 2097152 && k == 21) ||
+  (n == 4194304 && k == 22) ||
+  (n == 8388608 && k == 23) ||
+  (n == 16777216 && k == 24) ||
+  (n == 33554432 && k == 25)
 }
 
 ///|
 predicate sbbf_num_blocks_ok(min_blocks : Int32, res : Int32) {
-  1 <= res &&
-  res <= 33554432 &&
+  sbbf_is_pow2(res) &&
   (if min_blocks <= 1 {
     res == 1
   } else {
-    res >= min_blocks
+    if min_blocks > 33554432 {
+      res == 33554432
+    } else {
+      res >= min_blocks
+    }
   })
-}
-
-///|
-fn log2_measure(x : Int32) -> Int32 {
-  if x <= 1 {
-    0
-  } else {
-    x
-  }
 }
 
 ///|
 predicate sbbf_block_shift_ok(num_blocks : Int32, shift : Int32) {
-  0 <= shift &&
-  shift <= 31 &&
-  (if num_blocks <= 1 {
+  if num_blocks == 1 {
     shift == 0
   } else {
-    1 <= shift && shift <= 31
-  })
+    7 <= shift && shift <= 31 && sbbf_pow2_exp(num_blocks, 32 - shift)
+  }
 }
 
 ///|
@@ -97,3 +140,20 @@ predicate bfuse_h2_base_ok(
   h2 < seg_count_len + 2 * seg_len &&
   h2 == h0 + 2 * seg_len
 }
+
+///|
+lemma bfuse_blocks_distinct(
+  h0 : Int32,
+  seg_len : Int32,
+  seg_count_len : Int32,
+) where {
+  proof_require: 4 <= seg_len,
+  proof_require: seg_len <= 262144,
+  proof_require: seg_len <= seg_count_len,
+  proof_require: seg_count_len <= 268435456,
+  proof_require: 0 <= h0,
+  proof_require: h0 < seg_count_len,
+  proof_ensure: h0 / seg_len < (h0 + seg_len) / seg_len,
+  proof_ensure: (h0 + seg_len) / seg_len < (h0 + 2 * seg_len) / seg_len,
+  proof_ensure: h0 + 2 * seg_len < seg_count_len + 2 * seg_len,
+} {}

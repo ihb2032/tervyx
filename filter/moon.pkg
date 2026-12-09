@@ -12,10 +12,5 @@ import {
 proof_enabled = true
 
 options(
-  targets: {
-    "split_block_u64.mbt": [ "not", "js" ],
-    "split_block_js.mbt": [ "js" ],
-    "binary_fuse_u64.mbt": [ "not", "js" ],
-    "binary_fuse_js.mbt": [ "js" ],
-  },
+  targets: { "filter_u64.mbt": [ "not", "js" ], "filter_js.mbt": [ "js" ] },
 )
