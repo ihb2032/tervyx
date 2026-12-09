@@ -13,7 +13,8 @@ import {
 pub struct BytesInterner {
   // private fields
 }
-pub fn BytesInterner::BytesInterner(capacity? : Int32) -> Self
+#alias(from_array)
+pub fn BytesInterner::BytesInterner(ArrayView[BytesView], capacity? : Int32) -> Self
 pub fn BytesInterner::append_to(Self, Array[(Symbol, Bytes)]) -> Unit
 pub fn BytesInterner::bytes(Self) -> Iter[Bytes]
 pub fn BytesInterner::capacity(Self) -> Int32
@@ -21,7 +22,6 @@ pub fn BytesInterner::clear(Self) -> Unit
 pub fn BytesInterner::contains(Self, BytesView) -> Bool
 pub fn BytesInterner::contains_symbol(Self, Symbol) -> Bool
 pub fn BytesInterner::each(Self, (Symbol, Bytes) -> Unit raise?) -> Unit raise?
-pub fn BytesInterner::from_array(ArrayView[BytesView], capacity? : Int32) -> Self
 pub fn BytesInterner::from_iter(Iter[BytesView]) -> Self
 pub fn BytesInterner::get(Self, BytesView) -> Symbol?
 pub fn BytesInterner::intern(Self, BytesView) -> Symbol
@@ -41,14 +41,14 @@ pub impl @debug.Debug for BytesInterner
 pub struct StringInterner {
   // private fields
 }
-pub fn StringInterner::StringInterner(capacity? : Int32) -> Self
+#alias(from_array)
+pub fn StringInterner::StringInterner(ArrayView[StringView], capacity? : Int32) -> Self
 pub fn StringInterner::append_to(Self, Array[(Symbol, String)]) -> Unit
 pub fn StringInterner::capacity(Self) -> Int32
 pub fn StringInterner::clear(Self) -> Unit
 pub fn StringInterner::contains(Self, StringView) -> Bool
 pub fn StringInterner::contains_symbol(Self, Symbol) -> Bool
 pub fn StringInterner::each(Self, (Symbol, String) -> Unit raise?) -> Unit raise?
-pub fn StringInterner::from_array(ArrayView[StringView], capacity? : Int32) -> Self
 pub fn StringInterner::from_iter(Iter[StringView]) -> Self
 pub fn StringInterner::get(Self, StringView) -> Symbol?
 pub fn StringInterner::intern(Self, StringView) -> Symbol

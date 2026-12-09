@@ -9,6 +9,47 @@
 //   converting `view.to_bytes()` only when inserting a new unique byte slice.
 
 ///|
+/// Fast, zero-BigInt, full-avalanche 32-bit hash of a `BytesView` directly
+/// over its backing byte buffer (4 bytes / 32 bits per step + Murmur3 `fmix32`
+/// finalizer).
+///
+/// Produces bit-exact identical hashes across `wasm`, `wasm-gc`, `js`, and
+/// `native` with zero allocations.
+fn hash_bytes_view32(v : BytesView) -> UInt32 {
+  let buf = v.data()
+  let start = v.start_offset()
+  let len = v.length()
+  let end = start + len
+  let mut h : Int32 = len ^ -1640531535 // 0x9E3779B1
+  let mut i = start
+  let limit = end - 3
+  while i < limit {
+    let w = buf.unsafe_get(i).to_int() |
+      (buf.unsafe_get(i + 1).to_int() << 8) |
+      (buf.unsafe_get(i + 2).to_int() << 16) |
+      (buf.unsafe_get(i + 3).to_int() << 24)
+    h = (h ^ w) * -2048144777 // 0x85EBCA77
+    let hu = h.reinterpret_as_uint()
+    h = ((hu << 13) | (hu >> 19)).reinterpret_as_int()
+    i += 4
+  }
+  if i < end {
+    let mut tail = 0
+    let mut shift = 0
+    while i < end {
+      tail = tail | (buf.unsafe_get(i).to_int() << shift)
+      shift += 8
+      i += 1
+    }
+    h = (h ^ tail) * -2048144777
+  }
+  let u1 = h.reinterpret_as_uint()
+  let h1 = ((u1 ^ (u1 >> 16)).reinterpret_as_int() * -2048144789).reinterpret_as_uint()
+  let h2 = ((h1 ^ (h1 >> 13)).reinterpret_as_int() * -1028477387).reinterpret_as_uint()
+  h2 ^ (h2 >> 16)
+}
+
+///|
 /// A zero-allocation-on-hit byte-slice interning pool mapping unique byte
 /// sequences to compact 32-bit `#valtype Symbol` handles.
 ///
@@ -26,7 +67,7 @@
 /// # Example
 /// ```mbt check
 /// test {
-///   let pool = @intern.BytesInterner()
+///   let pool = @intern.BytesInterner([])
 ///   let frame = b"GET /index HTTP/1.1"
 ///   let s1 = pool.intern(frame[0:3])
 ///   let s2 = pool.intern(b"GET")
@@ -46,9 +87,7 @@ pub struct BytesInterner {
 }
 
 ///|
-/// Creates an empty `BytesInterner`, optionally preallocating sparse and dense
-/// storage for at least `capacity` unique byte sequences.
-pub fn BytesInterner::BytesInterner(capacity~ : Int32 = 0) -> BytesInterner {
+fn BytesInterner::empty(capacity~ : Int32 = 0) -> BytesInterner {
   let clamped = intern_clamp_entries(capacity)
   let bcap = intern_next_pow2_cap(clamped)
   if bcap == 0 {
@@ -75,8 +114,11 @@ pub fn BytesInterner::BytesInterner(capacity~ : Int32 = 0) -> BytesInterner {
 }
 
 ///|
-/// Builds a `BytesInterner` populated with `values` in order.
-pub fn BytesInterner::from_array(
+/// Builds a `BytesInterner` populated with `values` in order, optionally
+/// preallocating sparse and dense storage for at least `capacity` unique byte
+/// sequences.
+#alias(from_array)
+pub fn BytesInterner::BytesInterner(
   values : ArrayView[BytesView],
   capacity~ : Int32 = 0,
 ) -> BytesInterner {
@@ -85,7 +127,7 @@ pub fn BytesInterner::from_array(
   } else {
     values.length()
   }
-  let pool = BytesInterner(capacity=init_cap)
+  let pool = BytesInterner::empty(capacity=init_cap)
   for v in values {
     ignore(pool.intern(v))
   }
@@ -95,7 +137,7 @@ pub fn BytesInterner::from_array(
 ///|
 /// Builds a `BytesInterner` populated from `iter`.
 pub fn BytesInterner::from_iter(iter : Iter[BytesView]) -> BytesInterner {
-  let pool = BytesInterner()
+  let pool = BytesInterner::empty()
   for v in iter {
     ignore(pool.intern(v))
   }
@@ -103,6 +145,7 @@ pub fn BytesInterner::from_iter(iter : Iter[BytesView]) -> BytesInterner {
 }
 
 ///|
+#inline(never)
 fn BytesInterner::rehash(self : BytesInterner, new_bcap : Int32) -> Unit {
   self.ctrl = FixedArray::make(new_bcap + GROUP_WIDTH, CTRL_EMPTY)
   self.indices = FixedArray::make(new_bcap, 0)
@@ -121,15 +164,11 @@ fn BytesInterner::rehash(self : BytesInterner, new_bcap : Int32) -> Unit {
 }
 
 ///|
+#inline
 fn BytesInterner::ensure_capacity_for_one(self : BytesInterner) -> Unit {
   let next_len = self.items.length() + 1
   if next_len > self.max_load {
-    let new_bcap = if self.bucket_cap == 0 {
-      16
-    } else {
-      intern_grow_pow2(self.bucket_cap, self.bucket_cap * 2)
-    }
-    self.rehash(new_bcap)
+    self.rehash(intern_next_bucket_cap(self.bucket_cap))
   }
 }
 
@@ -167,6 +206,7 @@ pub fn BytesInterner::intern(self : BytesInterner, b : BytesView) -> Symbol {
 
 ///|
 /// Interns an already-owned `Bytes` value without copying it on insertion.
+#owned(b)
 pub fn BytesInterner::intern_bytes(self : BytesInterner, b : Bytes) -> Symbol {
   let view : BytesView = b
   let h = hash_bytes_view32(view)
@@ -238,12 +278,14 @@ pub fn BytesInterner::contains_symbol(
 
 ///|
 /// Returns the number of unique interned byte sequences.
+#inline
 pub fn BytesInterner::length(self : BytesInterner) -> Int32 {
   self.items.length()
 }
 
 ///|
 /// Returns `true` when zero byte sequences are interned.
+#inline
 pub fn BytesInterner::is_empty(self : BytesInterner) -> Bool {
   self.items.length() == 0
 }
@@ -251,6 +293,7 @@ pub fn BytesInterner::is_empty(self : BytesInterner) -> Bool {
 ///|
 /// Returns the number of unique byte sequences the current sparse index can
 /// hold without rehashing (`7/8` of the backing bucket count).
+#inline
 pub fn BytesInterner::capacity(self : BytesInterner) -> Int32 {
   self.max_load
 }
@@ -260,9 +303,8 @@ pub fn BytesInterner::capacity(self : BytesInterner) -> Int32 {
 /// rehashing.
 pub fn BytesInterner::reserve(self : BytesInterner, additional : Int32) -> Unit {
   guard additional > 0 else { return }
-  let needed = self.items.length() + additional
-  if needed > self.max_load {
-    let clamped = intern_clamp_entries(needed)
+  let clamped = intern_reserve_target(self.items.length(), additional)
+  if clamped > self.max_load {
     let new_bcap = intern_next_pow2_cap(clamped)
     self.rehash(new_bcap)
     self.items.reserve_capacity(clamped)
@@ -282,6 +324,7 @@ pub fn BytesInterner::clear(self : BytesInterner) -> Unit {
 
 ///|
 /// Visits each `(Symbol, Bytes)` pair in insertion order.
+#locals(f)
 pub fn BytesInterner::each(
   self : BytesInterner,
   f : (Symbol, Bytes) -> Unit raise?,
@@ -369,7 +412,7 @@ pub fn BytesInterner::to_array(self : BytesInterner) -> Array[(Symbol, Bytes)] {
 
 ///|
 pub impl Default for BytesInterner with fn default() {
-  BytesInterner()
+  BytesInterner::empty()
 }
 
 ///|

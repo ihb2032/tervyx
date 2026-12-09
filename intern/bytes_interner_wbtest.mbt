@@ -1,6 +1,6 @@
 ///|
 test "wb_bytes_interner_multi_group_probe_and_collision_paths" {
-  let pool = BytesInterner(capacity=20)
+  let pool = BytesInterner([], capacity=20)
   assert_eq(pool.bucket_cap, 32)
 
   let target = b"bytes_multi_group_target"

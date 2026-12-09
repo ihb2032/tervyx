@@ -61,16 +61,20 @@ and turning slice equality into a single integer comparison.
 
 ## 3. Invariants & Formal Verification
 
-- **Colocated Why3/Z3 formal verification (`intern/symbol.mbt` + `intern/intern_common.mbt` + `intern/proof.mbtp`, `proof_enabled = true`, 7 proved goals)**:
+- **Colocated Why3/Z3 formal verification (`intern/symbol.mbt` + `intern/intern_common.mbt` + `intern/proof.mbtp`, `proof_enabled = true`, 10 proved goals)**:
   - `Symbol::null` & `Symbol::is_null`: prove `Symbol::null().is_null() == true`
     and `raw == 0` characterization.
-  - `symbol_from_index` & `Symbol::index`: prove the exact bijection
+  - `symbol_from_index`, total `Symbol::index` (`raw <= 0 -> -1`), &
+    `lemma symbol_roundtrip`: prove the exact bijection
     `symbol_from_index(idx).index() == idx` for `0 <= idx < 2^27`,
     `!symbol_from_index(idx).is_null()`, and `Symbol::null().index() == -1`.
-  - `intern_max_load`: proves `0 < cap - cap / 8 < cap` for `16 <= cap <= 2^28`,
-    guaranteeing at least one `CTRL_EMPTY` slot for probe termination.
-  - `intern_grow_pow2` & `intern_next_pow2_cap`: prove power-of-two growth
-    terminates within `[16, 2^28]` and meets the `7/8` load bound.
+  - `intern_max_load` & `lemma intern_empty_slot_exists`: proves
+    `0 < cap - cap / 8 < cap` for `16 <= cap <= 2^28`, guaranteeing at least one
+    `CTRL_EMPTY` slot for probe termination.
+  - `intern_reserve_target`, `intern_next_bucket_cap`, & iterative
+    `intern_next_pow2_cap`: prove overflow-safe target sizing, exact
+    power-of-two growth (`intern_is_pow2(res)`) within `[16, 2^28]`, and the
+    `7/8` load bound.
   - Unit tests (`intern/string_interner_test.mbt`,
     `intern/string_interner_wbtest.mbt`, `intern/bytes_interner_test.mbt`,
     `intern/bytes_interner_wbtest.mbt`) verify slice interning (ASCII, Unicode,

@@ -6,7 +6,7 @@ test "symbol_null_order_and_traits" {
   assert_true(null_sym.is_null())
   assert_eq(null_sym.index(), -1)
 
-  let pool = @intern.StringInterner()
+  let pool = @intern.StringInterner([])
   let s0 = pool.intern("zero")
   let s1 = pool.intern("one")
   assert_eq(s0.is_null(), false)
@@ -42,11 +42,11 @@ test "string_interner_empty_default_and_slice_views" {
   assert_eq(empty.to_array(), [])
 
   // Negative capacity clamps cleanly to 0
-  let neg = @intern.StringInterner(capacity=-10)
+  let neg = @intern.StringInterner([], capacity=-10)
   assert_eq(neg.capacity(), 0)
 
   // Intern sliced StringViews (odd, even, empty, non-zero start, Unicode)
-  let pool = @intern.StringInterner()
+  let pool = @intern.StringInterner([])
   let src = "prefix_a_ab_abc_abcd_你好世界🌍_suffix"
   let s_empty = pool.intern("")
   let s_a = pool.intern(src[7:8])
@@ -78,7 +78,7 @@ test "string_interner_empty_default_and_slice_views" {
 ///|
 test "string_interner_intern_string_growth_reserve_and_clear" {
   // Start from empty and grow via intern_string across multiple rehashes
-  let pool = @intern.StringInterner()
+  let pool = @intern.StringInterner([])
   let syms : Array[@intern.Symbol] = []
   for i in 0..<60 {
     let s = "owned_" + i.to_string()
@@ -164,7 +164,7 @@ test "string_interner_constructors_iteration_eq_and_debug" {
 
 ///|
 test "string_interner_stress_2000_unique_and_lookup_model" {
-  let pool = @intern.StringInterner()
+  let pool = @intern.StringInterner([])
   let ref_map : Map[String, @intern.Symbol] = Map([])
   let ref_arr : Array[String] = []
   for i in 0..<2000 {

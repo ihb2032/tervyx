@@ -9,6 +9,38 @@
 //   converting `view.to_string()` only when inserting a new unique string.
 
 ///|
+/// Fast, zero-BigInt, full-avalanche 32-bit hash of a `StringView` directly
+/// over its backing UTF-16 code units (2 code units / 32 bits per step +
+/// Murmur3 `fmix32` finalizer).
+///
+/// Produces bit-exact identical hashes across `wasm`, `wasm-gc`, `js`, and
+/// `native` with zero allocations.
+fn hash_string_view32(s : StringView) -> UInt32 {
+  let raw = s.data()
+  let start = s.start_offset()
+  let len = s.length()
+  let end = start + len
+  let mut h : Int32 = len ^ -1640531535 // 0x9E3779B1
+  let mut i = start
+  let limit = end - 1
+  while i < limit {
+    let w = raw.unsafe_get(i).to_int() | (raw.unsafe_get(i + 1).to_int() << 16)
+    h = (h ^ w) * -2048144777 // 0x85EBCA77
+    let hu = h.reinterpret_as_uint()
+    h = ((hu << 13) | (hu >> 19)).reinterpret_as_int()
+    i += 2
+  }
+  if i < end {
+    h = (h ^ raw.unsafe_get(i).to_int()) * -2048144777
+  }
+  // Murmur3 fmix32 finalizer for full H1/H2 bit avalanche
+  let u1 = h.reinterpret_as_uint()
+  let h1 = ((u1 ^ (u1 >> 16)).reinterpret_as_int() * -2048144789).reinterpret_as_uint() // 0x85EBCA6B
+  let h2 = ((h1 ^ (h1 >> 13)).reinterpret_as_int() * -1028477387).reinterpret_as_uint() // 0xC2B2AE35
+  h2 ^ (h2 >> 16)
+}
+
+///|
 /// A zero-allocation-on-hit string interning pool mapping unique strings to
 /// compact 32-bit `#valtype Symbol` handles.
 ///
@@ -26,7 +58,7 @@
 /// # Example
 /// ```mbt check
 /// test {
-///   let pool = @intern.StringInterner()
+///   let pool = @intern.StringInterner([])
 ///   let s1 = pool.intern("hello")
 ///   let s2 = pool.intern("hello world"[:5])
 ///   assert_eq(s1, s2)
@@ -45,18 +77,7 @@ pub struct StringInterner {
 }
 
 ///|
-fn intern_clamp_entries(n : Int32) -> Int32 {
-  if n > INTERN_MAX_ENTRIES {
-    INTERN_MAX_ENTRIES
-  } else {
-    n
-  }
-}
-
-///|
-/// Creates an empty `StringInterner`, optionally preallocating sparse and dense
-/// storage for at least `capacity` unique strings.
-pub fn StringInterner::StringInterner(capacity~ : Int32 = 0) -> StringInterner {
+fn StringInterner::empty(capacity~ : Int32 = 0) -> StringInterner {
   let clamped = intern_clamp_entries(capacity)
   let bcap = intern_next_pow2_cap(clamped)
   if bcap == 0 {
@@ -83,8 +104,11 @@ pub fn StringInterner::StringInterner(capacity~ : Int32 = 0) -> StringInterner {
 }
 
 ///|
-/// Builds a `StringInterner` populated with `values` in order.
-pub fn StringInterner::from_array(
+/// Builds a `StringInterner` populated with `values` in order, optionally
+/// preallocating sparse and dense storage for at least `capacity` unique
+/// strings.
+#alias(from_array)
+pub fn StringInterner::StringInterner(
   values : ArrayView[StringView],
   capacity~ : Int32 = 0,
 ) -> StringInterner {
@@ -93,7 +117,7 @@ pub fn StringInterner::from_array(
   } else {
     values.length()
   }
-  let pool = StringInterner(capacity=init_cap)
+  let pool = StringInterner::empty(capacity=init_cap)
   for v in values {
     ignore(pool.intern(v))
   }
@@ -103,7 +127,7 @@ pub fn StringInterner::from_array(
 ///|
 /// Builds a `StringInterner` populated from `iter`.
 pub fn StringInterner::from_iter(iter : Iter[StringView]) -> StringInterner {
-  let pool = StringInterner()
+  let pool = StringInterner::empty()
   for v in iter {
     ignore(pool.intern(v))
   }
@@ -111,6 +135,7 @@ pub fn StringInterner::from_iter(iter : Iter[StringView]) -> StringInterner {
 }
 
 ///|
+#inline(never)
 fn StringInterner::rehash(self : StringInterner, new_bcap : Int32) -> Unit {
   self.ctrl = FixedArray::make(new_bcap + GROUP_WIDTH, CTRL_EMPTY)
   self.indices = FixedArray::make(new_bcap, 0)
@@ -129,15 +154,11 @@ fn StringInterner::rehash(self : StringInterner, new_bcap : Int32) -> Unit {
 }
 
 ///|
+#inline
 fn StringInterner::ensure_capacity_for_one(self : StringInterner) -> Unit {
   let next_len = self.strings.length() + 1
   if next_len > self.max_load {
-    let new_bcap = if self.bucket_cap == 0 {
-      16
-    } else {
-      intern_grow_pow2(self.bucket_cap, self.bucket_cap * 2)
-    }
-    self.rehash(new_bcap)
+    self.rehash(intern_next_bucket_cap(self.bucket_cap))
   }
 }
 
@@ -175,6 +196,7 @@ pub fn StringInterner::intern(self : StringInterner, s : StringView) -> Symbol {
 
 ///|
 /// Interns an already-owned `String` without copying it on insertion.
+#owned(s)
 pub fn StringInterner::intern_string(
   self : StringInterner,
   s : String,
@@ -249,12 +271,14 @@ pub fn StringInterner::contains_symbol(
 
 ///|
 /// Returns the number of unique interned strings.
+#inline
 pub fn StringInterner::length(self : StringInterner) -> Int32 {
   self.strings.length()
 }
 
 ///|
 /// Returns `true` when zero strings are interned.
+#inline
 pub fn StringInterner::is_empty(self : StringInterner) -> Bool {
   self.strings.length() == 0
 }
@@ -262,6 +286,7 @@ pub fn StringInterner::is_empty(self : StringInterner) -> Bool {
 ///|
 /// Returns the number of unique strings the current sparse index can hold
 /// without rehashing (`7/8` of the backing bucket count).
+#inline
 pub fn StringInterner::capacity(self : StringInterner) -> Int32 {
   self.max_load
 }
@@ -274,9 +299,8 @@ pub fn StringInterner::reserve(
   additional : Int32,
 ) -> Unit {
   guard additional > 0 else { return }
-  let needed = self.strings.length() + additional
-  if needed > self.max_load {
-    let clamped = intern_clamp_entries(needed)
+  let clamped = intern_reserve_target(self.strings.length(), additional)
+  if clamped > self.max_load {
     let new_bcap = intern_next_pow2_cap(clamped)
     self.rehash(new_bcap)
     self.strings.reserve_capacity(clamped)
@@ -296,6 +320,7 @@ pub fn StringInterner::clear(self : StringInterner) -> Unit {
 
 ///|
 /// Visits each `(Symbol, String)` pair in insertion order.
+#locals(f)
 pub fn StringInterner::each(
   self : StringInterner,
   f : (Symbol, String) -> Unit raise?,
@@ -385,7 +410,7 @@ pub fn StringInterner::to_array(
 
 ///|
 pub impl Default for StringInterner with fn default() {
-  StringInterner()
+  StringInterner::empty()
 }
 
 ///|

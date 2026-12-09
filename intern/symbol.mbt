@@ -51,7 +51,7 @@ pub fn Symbol::is_null(
 fn symbol_from_index(
   idx : Int32,
 ) -> Symbol where {
-  proof_require: 0 <= idx && idx < INTERN_MAX_ENTRIES,
+  proof_require: 0 <= idx && idx < 134217728,
   proof_ensure: sym => symbol_from_index_ok(idx, sym),
 } {
   { raw: idx + 1, }
@@ -63,10 +63,9 @@ fn symbol_from_index(
 pub fn Symbol::index(
   self : Symbol,
 ) -> Int32 where {
-  proof_require: self.raw >= 0,
   proof_ensure: idx => symbol_index_ok(self, idx),
 } {
-  if self.raw == 0 {
+  if self.raw <= 0 {
     -1
   } else {
     self.raw - 1

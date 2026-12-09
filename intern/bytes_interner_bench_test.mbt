@@ -26,7 +26,7 @@ fn bench_bytes_corpus(n : Int32) -> (Bytes, Array[(Int32, Int32)]) {
 ///|
 test "bench_bytes_interner_hit_views_1000" (b : @bench.T) {
   let (buf, spans) = bench_bytes_corpus(1000)
-  let pool = @intern.BytesInterner(capacity=1000)
+  let pool = @intern.BytesInterner([], capacity=1000)
   for sp in spans {
     ignore(pool.intern(buf[sp.0:sp.1]))
   }
@@ -75,7 +75,7 @@ test "bench_core_map_bytes_hit_views_1000" (b : @bench.T) {
 test "bench_bytes_interner_insert_unique_1000" (b : @bench.T) {
   let (buf, spans) = bench_bytes_corpus(1000)
   b.bench(fn() {
-    let pool = @intern.BytesInterner(capacity=1000)
+    let pool = @intern.BytesInterner([], capacity=1000)
     for i in 0..<spans.length() {
       let sp = spans.unsafe_get(i)
       ignore(pool.intern(buf[sp.0:sp.1]))
