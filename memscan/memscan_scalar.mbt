@@ -33,13 +33,7 @@ fn find_byte_impl(haystack : BytesView, needle : Byte) -> Int32? {
     }
     i += 8
   }
-  while i < end {
-    if buf.unsafe_get(i) == needle {
-      return Some(i - start)
-    }
-    i += 1
-  }
-  None
+  find_byte_tail(haystack, i - start, needle)
 }
 
 ///|
@@ -61,46 +55,24 @@ fn rfind_byte_impl(haystack : BytesView, needle : Byte) -> Int32? {
     }
     i = base
   }
-  while i > start {
-    i -= 1
-    if buf.unsafe_get(i) == needle {
-      return Some(i - start)
-    }
-  }
-  None
+  rfind_byte_tail(haystack, i - start, needle)
 }
 
 ///|
+#inline
 fn find_byte2_impl(haystack : BytesView, b1 : Byte, b2 : Byte) -> Int32? {
-  let buf = haystack.data()
-  let start = haystack.start_offset()
-  let end = start + haystack.length()
-  for i in start..<end {
-    let c = buf.unsafe_get(i)
-    if c == b1 || c == b2 {
-      return Some(i - start)
-    }
-  }
-  None
+  find_byte2_tail(haystack, 0, b1, b2)
 }
 
 ///|
+#inline
 fn find_byte3_impl(
   haystack : BytesView,
   b1 : Byte,
   b2 : Byte,
   b3 : Byte,
 ) -> Int32? {
-  let buf = haystack.data()
-  let start = haystack.start_offset()
-  let end = start + haystack.length()
-  for i in start..<end {
-    let c = buf.unsafe_get(i)
-    if c == b1 || c == b2 || c == b3 {
-      return Some(i - start)
-    }
-  }
-  None
+  find_byte3_tail(haystack, 0, b1, b2, b3)
 }
 
 ///|
@@ -174,13 +146,7 @@ fn find_non_ascii_impl(data : BytesView) -> Int32? {
     }
     i += 8
   }
-  while i < end {
-    if (buf.unsafe_get(i).to_int() & 0x80) != 0 {
-      return Some(i - start)
-    }
-    i += 1
-  }
-  None
+  find_non_ascii_tail(data, i - start)
 }
 
 ///|

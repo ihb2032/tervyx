@@ -19,11 +19,6 @@ const PRIME64_4 : UInt64 = 0x85EBCA77C2B2AE63UL
 const PRIME64_5 : UInt64 = 0x27D4EB2F165667C5UL
 
 ///|
-fn rotl64(x : UInt64, r : Int32) -> UInt64 {
-  (x << r) | (x >> (64 - r))
-}
-
-///|
 /// Full-avalanche 64-bit bijective integer mixer (Stafford Mix13 / SplitMix64).
 ///
 /// Runs in `O(1)` time (two 64-bit multiplies and three shifts) and maps every
@@ -37,6 +32,7 @@ fn rotl64(x : UInt64, r : Int32) -> UInt64 {
 ///   assert_eq(@hash.mix64(42UL), @hash.mix64(42UL))
 /// }
 /// ```
+#inline
 pub fn mix64(x : UInt64) -> UInt64 {
   let z = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9UL
   let z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL
@@ -83,6 +79,7 @@ pub fn fold_mul(a : UInt64, b : UInt64) -> UInt64 {
 ///   assert_not_eq(@hash.hash_int(42, seed=1UL), @hash.hash_int(42, seed=2UL))
 /// }
 /// ```
+#inline
 pub fn hash_int(x : Int32, seed~ : UInt64 = DEFAULT_SEED) -> UInt64 {
   mix64(x.reinterpret_as_uint().to_uint64() ^ seed ^ PRIME64_1)
 }
@@ -98,6 +95,7 @@ pub fn hash_int(x : Int32, seed~ : UInt64 = DEFAULT_SEED) -> UInt64 {
 ///   assert_not_eq(@hash.hash_int64(-1L), @hash.hash_int64(1L))
 /// }
 /// ```
+#inline
 pub fn hash_int64(x : Int64, seed~ : UInt64 = DEFAULT_SEED) -> UInt64 {
   mix64(x.reinterpret_as_uint64() ^ seed ^ PRIME64_2)
 }
@@ -113,6 +111,7 @@ pub fn hash_int64(x : Int64, seed~ : UInt64 = DEFAULT_SEED) -> UInt64 {
 ///   assert_not_eq(@hash.hash_uint64(99UL), @hash.hash_uint64(100UL))
 /// }
 /// ```
+#inline
 pub fn hash_uint64(x : UInt64, seed~ : UInt64 = DEFAULT_SEED) -> UInt64 {
   mix64(x ^ seed ^ PRIME64_3)
 }

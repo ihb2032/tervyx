@@ -155,6 +155,136 @@ pub fn SearchValues::contains(self : SearchValues, b : Byte) -> Bool {
 }
 
 ///|
+fn find_byte_tail(
+  haystack : BytesView,
+  start : Int32,
+  needle : Byte,
+) -> Int32? where {
+  proof_require: 0 <= start && start <= haystack.length(),
+  proof_ensure: res => find_byte_from_post(haystack, start, needle, res),
+} {
+  let len = haystack.length()
+  for j = start; j < len; {
+    if haystack[j] == needle {
+      break Some(j)
+    }
+    continue j + 1
+  } nobreak {
+    None
+  } where {
+    proof_invariant: start <= j && j <= len,
+    proof_invariant: ∀ k : Int32,
+      start <= k && k < j → haystack[k] != needle,
+    proof_yield: res => find_byte_from_post(haystack, start, needle, res),
+  }
+}
+
+///|
+fn rfind_byte_tail(
+  haystack : BytesView,
+  stop : Int32,
+  needle : Byte,
+) -> Int32? where {
+  proof_require: 0 <= stop && stop <= haystack.length(),
+  proof_ensure: res => rfind_byte_prefix_post(haystack, stop, needle, res),
+} {
+  for step = 0; step < stop; {
+    let cur = stop - 1 - step
+    if haystack[cur] == needle {
+      break Some(cur)
+    }
+    continue step + 1
+  } nobreak {
+    None
+  } where {
+    proof_invariant: 0 <= step && step <= stop,
+    proof_invariant: ∀ k : Int32,
+      stop - step <= k && k < stop → haystack[k] != needle,
+    proof_yield: res => rfind_byte_prefix_post(haystack, stop, needle, res),
+  }
+}
+
+///|
+fn find_byte2_tail(
+  haystack : BytesView,
+  start : Int32,
+  b1 : Byte,
+  b2 : Byte,
+) -> Int32? where {
+  proof_require: 0 <= start && start <= haystack.length(),
+  proof_ensure: res => find_byte2_from_post(haystack, start, b1, b2, res),
+} {
+  let len = haystack.length()
+  for j = start; j < len; {
+    let c = haystack[j]
+    if c == b1 || c == b2 {
+      break Some(j)
+    }
+    continue j + 1
+  } nobreak {
+    None
+  } where {
+    proof_invariant: start <= j && j <= len,
+    proof_invariant: ∀ k : Int32,
+      start <= k && k < j → haystack[k] != b1 && haystack[k] != b2,
+    proof_yield: res => find_byte2_from_post(haystack, start, b1, b2, res),
+  }
+}
+
+///|
+fn find_byte3_tail(
+  haystack : BytesView,
+  start : Int32,
+  b1 : Byte,
+  b2 : Byte,
+  b3 : Byte,
+) -> Int32? where {
+  proof_require: 0 <= start && start <= haystack.length(),
+  proof_ensure: res => find_byte3_from_post(haystack, start, b1, b2, b3, res),
+} {
+  let len = haystack.length()
+  for j = start; j < len; {
+    let c = haystack[j]
+    if c == b1 || c == b2 || c == b3 {
+      break Some(j)
+    }
+    continue j + 1
+  } nobreak {
+    None
+  } where {
+    proof_invariant: start <= j && j <= len,
+    proof_invariant: ∀ k : Int32,
+      start <= k && k < j →
+      haystack[k] != b1 && haystack[k] != b2 && haystack[k] != b3,
+    proof_yield: res => find_byte3_from_post(haystack, start, b1, b2, b3, res),
+  }
+}
+
+///|
+fn find_non_ascii_tail(
+  data : BytesView,
+  start : Int32,
+) -> Int32? where {
+  proof_require: 0 <= start && start <= data.length(),
+  proof_ensure: res => find_non_ascii_from_post(data, start, res),
+} {
+  let len = data.length()
+  for j = start; j < len; {
+    if data[j].to_int() >= 128 {
+      break Some(j)
+    }
+    continue j + 1
+  } nobreak {
+    None
+  } where {
+    proof_invariant: start <= j && j <= len,
+    proof_invariant: ∀ k : Int32,
+      start <= k && k < j → is_ascii_byte(data[k]),
+    proof_yield: res => find_non_ascii_from_post(data, start, res),
+  }
+}
+
+///|
 fn bytes_match_inner(
   haystack : BytesView,
   pos : Int32,

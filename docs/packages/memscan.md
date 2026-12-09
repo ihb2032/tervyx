@@ -29,8 +29,9 @@ provides portable per-backend-specialized scanning primitives:
 
 ## 3. Invariants & Formal Verification
 
-- **Colocated Why3/Z3 formal verification (`memscan/memscan.mbt` + `memscan/proof.mbtp`, `proof_enabled = true`)**:
+- **Colocated Why3/Z3 formal verification (`memscan/memscan.mbt` + `memscan/proof.mbtp`, `proof_enabled = true`, 6 proved goals)**:
   - `bytes_match_inner` (the live inner-range verification function called by `find_bytes`) carries direct `where { proof_require / proof_ensure }` contracts and loop invariants proved by Z3, guaranteeing exact equivalence to `∀ j, 1 <= j < nlen - 1 → haystack[pos + j] == needle[j]` and strict bounds safety.
+  - `find_byte_tail`, `rfind_byte_tail`, `find_byte2_tail`, `find_byte3_tail`, and `find_non_ascii_tail` (shared verified scalar/tail `BytesView` scan kernels used across both SIMD tails and scalar loops): Z3 proves exact first/last match index postconditions (no earlier/later match exists, and `None` implies full-range absence) and strict `BytesView` bounds safety.
   - Scope note: `memscan/memscan_simd.mbt` uses `V128` intrinsics, which `moonc-prove 1.0.0-rc1` does not yet model in Why3. Both `memscan/memscan_simd.mbt` and `memscan/memscan_scalar.mbt` are verified across the 4 backends by exhaustive boundary tests (`0..=130` bytes, misaligned subviews, non-ASCII injection at each offset) with 100% line coverage.
 
 ## 4. 4-Backend `--release` Benchmarks (WSL2 Local)

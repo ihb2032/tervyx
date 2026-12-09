@@ -40,12 +40,7 @@ fn find_byte_impl(haystack : BytesView, needle : Byte) -> Int32? {
       i += 16
     }
   }
-  for j in i..<len {
-    if haystack.unsafe_get(j) == needle {
-      return Some(j)
-    }
-  }
-  None
+  find_byte_tail(haystack, i, needle)
 }
 
 ///|
@@ -65,12 +60,7 @@ fn rfind_byte_impl(haystack : BytesView, needle : Byte) -> Int32? {
       i = base
     }
   }
-  for j in i>..0 {
-    if haystack.unsafe_get(j) == needle {
-      return Some(j)
-    }
-  }
-  None
+  rfind_byte_tail(haystack, i, needle)
 }
 
 ///|
@@ -92,13 +82,7 @@ fn find_byte2_impl(haystack : BytesView, b1 : Byte, b2 : Byte) -> Int32? {
       i += 16
     }
   }
-  for j in i..<len {
-    let c = haystack.unsafe_get(j)
-    if c == b1 || c == b2 {
-      return Some(j)
-    }
-  }
-  None
+  find_byte2_tail(haystack, i, b1, b2)
 }
 
 ///|
@@ -127,13 +111,7 @@ fn find_byte3_impl(
       i += 16
     }
   }
-  for j in i..<len {
-    let c = haystack.unsafe_get(j)
-    if c == b1 || c == b2 || c == b3 {
-      return Some(j)
-    }
-  }
-  None
+  find_byte3_tail(haystack, i, b1, b2, b3)
 }
 
 ///|
@@ -212,12 +190,7 @@ fn find_non_ascii_impl(data : BytesView) -> Int32? {
     }
     i += 16
   }
-  for j in i..<len {
-    if (data.unsafe_get(j).to_int() & 0x80) != 0 {
-      return Some(j)
-    }
-  }
-  None
+  find_non_ascii_tail(data, i)
 }
 
 // SearchValues strategy codes:

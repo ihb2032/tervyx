@@ -1,14 +1,23 @@
 ///|
+#inline
+fn rotl64(x : UInt64, r : Int32) -> UInt64 {
+  (x << r) | (x >> (64 - r))
+}
+
+///|
+#inline
 fn xxh64_round(acc : UInt64, lane : UInt64) -> UInt64 {
   rotl64(acc + lane * PRIME64_2, 31) * PRIME64_1
 }
 
 ///|
+#inline
 fn xxh64_merge_round(acc : UInt64, val : UInt64) -> UInt64 {
   (acc ^ xxh64_round(0UL, val)) * PRIME64_1 + PRIME64_4
 }
 
 ///|
+#inline
 fn xxh64_avalanche(h : UInt64) -> UInt64 {
   let x = (h ^ (h >> 33)) * PRIME64_2
   let x = (x ^ (x >> 29)) * PRIME64_3
@@ -64,7 +73,7 @@ pub fn hash_string(s : StringView, seed~ : UInt64 = DEFAULT_SEED) -> UInt64 {
 /// test {
 ///   let h = @hash.RapidHasher()
 ///   let d1 = h..write_string("user")..write_int(42).finish()
-///   let h2 = @hash.RapidHasher::default()
+///   let h2 : @hash.RapidHasher = Default::default()
 ///   let d2 = h2..write_string("user")..write_int(42).finish()
 ///   assert_eq(d1, d2)
 /// }
@@ -73,12 +82,6 @@ pub fn hash_string(s : StringView, seed~ : UInt64 = DEFAULT_SEED) -> UInt64 {
 pub struct RapidHasher {
   priv mut state : UInt64
 }
-
-///|
-pub extend RapidHasher with Debug::{to_repr}
-
-///|
-pub extend RapidHasher with Default::{default}
 
 ///|
 /// Creates a new `RapidHasher` initialized with `seed`.
@@ -93,24 +96,28 @@ pub impl Default for RapidHasher with fn default() {
 
 ///|
 /// Mixes a single byte into the hasher state in `O(1)` time.
+#inline
 pub fn RapidHasher::write_byte(self : RapidHasher, b : Byte) -> Unit {
   self.state = rotl64(self.state ^ (b.to_uint64() * PRIME64_5), 11) * PRIME64_1
 }
 
 ///|
 /// Mixes a 32-bit signed integer into the hasher state in `O(1)` time.
+#inline
 pub fn RapidHasher::write_int(self : RapidHasher, x : Int32) -> Unit {
   self.state = xxh64_round(self.state, x.reinterpret_as_uint().to_uint64())
 }
 
 ///|
 /// Mixes a 64-bit signed integer into the hasher state in `O(1)` time.
+#inline
 pub fn RapidHasher::write_int64(self : RapidHasher, x : Int64) -> Unit {
   self.state = xxh64_round(self.state, x.reinterpret_as_uint64())
 }
 
 ///|
 /// Mixes a 64-bit unsigned integer into the hasher state in `O(1)` time.
+#inline
 pub fn RapidHasher::write_uint64(self : RapidHasher, x : UInt64) -> Unit {
   self.state = xxh64_round(self.state, x)
 }
@@ -137,6 +144,7 @@ pub fn RapidHasher::write_string(self : RapidHasher, s : StringView) -> Unit {
 
 ///|
 /// Finalizes and returns the 64-bit hash digest without mutating the hasher.
+#inline
 pub fn RapidHasher::finish(self : RapidHasher) -> UInt64 {
   xxh64_avalanche(self.state)
 }

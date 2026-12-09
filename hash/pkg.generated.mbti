@@ -30,9 +30,7 @@ pub struct RapidHasher {
   // private fields
 }
 pub fn RapidHasher::RapidHasher(seed? : UInt64) -> Self
-pub fn RapidHasher::default() -> Self
 pub fn RapidHasher::finish(Self) -> UInt64
-pub fn RapidHasher::to_repr(Self) -> @debug.Repr
 pub fn RapidHasher::write_byte(Self, Byte) -> Unit
 pub fn RapidHasher::write_bytes(Self, BytesView) -> Unit
 pub fn RapidHasher::write_int(Self, Int32) -> Unit
