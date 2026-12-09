@@ -37,7 +37,7 @@
 ///   assert_eq(top.peek_threshold(), Some(19))
 ///   assert_eq(top.to_sorted_array(), [42, 25, 19])
 ///
-///   let bot = @heap.TopK::smallest_from(3, [10, 4, 25, 8, 19, 3, 42, 17])
+///   let bot = @heap.TopK::smallest(3, values=[10, 4, 25, 8, 19, 3, 42, 17])
 ///   assert_eq(bot.peek_threshold(), Some(8))
 ///   assert_eq(bot.to_sorted_array(), [3, 4, 8])
 /// }
@@ -56,17 +56,33 @@ fn[T] TopK::make(k : Int32, keep_largest : Bool) -> TopK[T] {
 }
 
 ///|
-/// Creates an empty streaming selector retaining up to the `k` largest
-/// elements (`k <= 0` creates a zero-capacity selector).
-pub fn[T] TopK::largest(k : Int32) -> TopK[T] {
-  TopK::make(k, true)
+/// Creates a streaming selector retaining up to the `k` largest elements
+/// (`k <= 0` creates a zero-capacity selector), optionally seeded with
+/// `values`.
+pub fn[T : Compare] TopK::largest(
+  k : Int32,
+  values~ : ArrayView[T] = [],
+) -> TopK[T] {
+  let selector : TopK[T] = TopK::make(k, true)
+  if values.length() > 0 {
+    selector.offer_all(values)
+  }
+  selector
 }
 
 ///|
-/// Creates an empty streaming selector retaining up to the `k` smallest
-/// elements (`k <= 0` creates a zero-capacity selector).
-pub fn[T] TopK::smallest(k : Int32) -> TopK[T] {
-  TopK::make(k, false)
+/// Creates a streaming selector retaining up to the `k` smallest elements
+/// (`k <= 0` creates a zero-capacity selector), optionally seeded with
+/// `values`.
+pub fn[T : Compare] TopK::smallest(
+  k : Int32,
+  values~ : ArrayView[T] = [],
+) -> TopK[T] {
+  let selector : TopK[T] = TopK::make(k, false)
+  if values.length() > 0 {
+    selector.offer_all(values)
+  }
+  selector
 }
 
 ///|
@@ -240,87 +256,22 @@ fn[T : Compare] TopK::sift_down_max(
 }
 
 ///|
-fn[T : Compare] TopK::heapify_min(self : TopK[T]) -> Unit {
-  let len = self.len
-  guard len >= 2 else { return }
-  let data = self.data
-  for i = heap_last_parent(len); i >= 0; i = i - 1 {
-    self.sift_down_min(i, data.unsafe_get(i))
-  }
-}
-
-///|
-fn[T : Compare] TopK::heapify_max(self : TopK[T]) -> Unit {
-  let len = self.len
-  guard len >= 2 else { return }
-  let data = self.data
-  for i = heap_last_parent(len); i >= 0; i = i - 1 {
-    self.sift_down_max(i, data.unsafe_get(i))
-  }
-}
-
-///|
-/// Builds a `TopK` selector retaining the `k` largest elements from `values`
-/// in `O(k + (n - k) log k)` worst-case (`O(n)` typical) time with `O(k)`
-/// space.
-pub fn[T : Compare] TopK::largest_from(
-  k : Int32,
-  values : ArrayView[T],
-) -> TopK[T] {
-  let selector : TopK[T] = TopK::make(k, true)
-  selector.offer_all(values)
-  selector
-}
-
-///|
-/// Builds a `TopK` selector retaining the `k` smallest elements from `values`
-/// in `O(k + (n - k) log k)` worst-case (`O(n)` typical) time with `O(k)`
-/// space.
-pub fn[T : Compare] TopK::smallest_from(
-  k : Int32,
-  values : ArrayView[T],
-) -> TopK[T] {
-  let selector : TopK[T] = TopK::make(k, false)
-  selector.offer_all(values)
-  selector
-}
-
-///|
-/// Builds a `TopK` selector retaining the `k` largest elements from `iter`.
-pub fn[T : Compare] TopK::largest_from_iter(
-  k : Int32,
-  iter : Iter[T],
-) -> TopK[T] {
-  let selector : TopK[T] = TopK::make(k, true)
-  selector.offer_iter(iter)
-  selector
-}
-
-///|
-/// Builds a `TopK` selector retaining the `k` smallest elements from `iter`.
-pub fn[T : Compare] TopK::smallest_from_iter(
-  k : Int32,
-  iter : Iter[T],
-) -> TopK[T] {
-  let selector : TopK[T] = TopK::make(k, false)
-  selector.offer_iter(iter)
-  selector
-}
-
-///|
 /// Returns the number of elements currently retained (`0 <= length() <= capacity()`).
+#inline
 pub fn[T] TopK::length(self : TopK[T]) -> Int32 {
   self.len
 }
 
 ///|
 /// Returns the fixed maximum number of retained elements (`k`).
+#inline
 pub fn[T] TopK::capacity(self : TopK[T]) -> Int32 {
   self.cap
 }
 
 ///|
 /// Returns `true` when no elements are retained.
+#inline
 pub fn[T] TopK::is_empty(self : TopK[T]) -> Bool {
   self.len == 0
 }
@@ -328,6 +279,7 @@ pub fn[T] TopK::is_empty(self : TopK[T]) -> Bool {
 ///|
 /// Returns `true` when `length() == capacity()` (the admission threshold is
 /// active).
+#inline
 pub fn[T] TopK::is_full(self : TopK[T]) -> Bool {
   self.len == self.cap
 }
@@ -335,6 +287,7 @@ pub fn[T] TopK::is_full(self : TopK[T]) -> Bool {
 ///|
 /// Returns `true` when this selector retains the `k` largest elements, or
 /// `false` when it retains the `k` smallest elements.
+#inline
 pub fn[T] TopK::is_largest(self : TopK[T]) -> Bool {
   self.keep_largest
 }
@@ -355,6 +308,7 @@ pub fn[T] TopK::peek_threshold(self : TopK[T]) -> T? {
 ///
 /// Returns `true` if `value` was admitted into the Top-K set, or `false` if
 /// `capacity() == 0` or `value` did not beat the current threshold.
+#owned(value)
 pub fn[T : Compare] TopK::offer(self : TopK[T], value : T) -> Bool {
   let cap = self.cap
   let len = self.len
@@ -405,7 +359,11 @@ pub fn[T : Compare] TopK::offer_all(
         i += 1
       }
       self.len = cap
-      self.heapify_min()
+      if cap >= 2 {
+        for j = heap_last_parent(cap); j >= 0; j = j - 1 {
+          self.sift_down_min(j, data.unsafe_get(j))
+        }
+      }
     } else {
       while i < n && self.len < cap {
         let cur = self.len
@@ -432,7 +390,11 @@ pub fn[T : Compare] TopK::offer_all(
         i += 1
       }
       self.len = cap
-      self.heapify_max()
+      if cap >= 2 {
+        for j = heap_last_parent(cap); j >= 0; j = j - 1 {
+          self.sift_down_max(j, data.unsafe_get(j))
+        }
+      }
     } else {
       while i < n && self.len < cap {
         let cur = self.len
@@ -546,6 +508,7 @@ pub fn[T] TopK::clear(self : TopK[T]) -> Unit {
 
 ///|
 /// Visits retained elements in internal heap-array order.
+#locals(f)
 pub fn[T] TopK::each(self : TopK[T], f : (T) -> Unit raise?) -> Unit raise? {
   let data = self.data
   let len = self.len
@@ -558,42 +521,43 @@ pub fn[T] TopK::each(self : TopK[T], f : (T) -> Unit raise?) -> Unit raise? {
 /// Iterates over retained elements in internal heap-array order.
 pub fn[T] TopK::iter(self : TopK[T]) -> Iter[T] {
   let mut i = 0
+  let len = self.len
+  let data = self.data
   Iter(
     fn() {
-      guard i < self.len else { None }
-      let v = self.data.unsafe_get(i)
+      guard i < len else { None }
+      let v = data.unsafe_get(i)
       i += 1
       Some(v)
     },
-    size_hint=self.len,
+    size_hint=len,
   )
+}
+
+///|
+fn[T] top_k_append_to(src : TopK[T], dst : Array[T]) -> Unit {
+  let len = src.len
+  guard len > 0 else { return }
+  dst.reserve_capacity(dst.length() + len)
+  let data = src.data
+  for i in 0..<len {
+    dst.push(data.unsafe_get(i))
+  }
 }
 
 ///|
 /// Appends retained elements in internal heap-array order into `dst` without
 /// mutating `self`.
 pub fn[T] TopK::append_to(self : TopK[T], dst : Array[T]) -> Unit {
-  let len = self.len
-  guard len > 0 else { return }
-  dst.reserve_capacity(dst.length() + len)
-  let data = self.data
-  for i in 0..<len {
-    dst.push(data.unsafe_get(i))
-  }
+  top_k_append_to(self, dst)
 }
 
 ///|
 /// Drains retained elements in internal heap-array order into `dst`, leaving
 /// `self` empty.
 pub fn[T] TopK::drain_into(self : TopK[T], dst : Array[T]) -> Unit {
-  let len = self.len
-  guard len > 0 else { return }
-  dst.reserve_capacity(dst.length() + len)
-  let data = self.data
-  for i in 0..<len {
-    dst.push(data.unsafe_get(i))
-  }
-  self.len = 0
+  top_k_append_to(self, dst)
+  self.clear()
 }
 
 ///|

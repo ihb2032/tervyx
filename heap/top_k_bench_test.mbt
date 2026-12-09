@@ -15,7 +15,7 @@ test "bench_top_k_largest_16_of_10000" (b : @bench.T) {
   let out : Array[Int32] = Array(capacity=16)
   b.bench(fn() {
     out.clear()
-    let top = @heap.TopK::largest_from(16, xs)
+    let top = @heap.TopK::largest(16, values=xs)
     top.drain_sorted_into(out)
     b.keep(out.length())
   })
@@ -43,7 +43,7 @@ test "bench_top_k_largest_64_of_10000" (b : @bench.T) {
   let out : Array[Int32] = Array(capacity=64)
   b.bench(fn() {
     out.clear()
-    let top = @heap.TopK::largest_from(64, xs)
+    let top = @heap.TopK::largest(64, values=xs)
     top.drain_sorted_into(out)
     b.keep(out.length())
   })
@@ -79,7 +79,7 @@ test "bench_top_k_smallest_16_of_10000" (b : @bench.T) {
   let out : Array[Int32] = Array(capacity=16)
   b.bench(fn() {
     out.clear()
-    let bot = @heap.TopK::smallest_from(16, xs)
+    let bot = @heap.TopK::smallest(16, values=xs)
     bot.drain_sorted_into(out)
     b.keep(out.length())
   })

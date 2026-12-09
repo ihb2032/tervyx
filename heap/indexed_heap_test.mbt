@@ -396,3 +396,41 @@ test "indexed_heap_differential_fuzz_10000_steps" {
     assert_true(drained[i - 1].1 <= drained[i].1)
   }
 }
+
+///|
+test "IndexedHeap re-entrant change_priority and dense drain_sorted_into" {
+  let pq = @heap.IndexedHeap([(1, 10), (2, 20), (3, 30)])
+  pq.change_priority(1, prev => {
+    for i in 100..<140 {
+      ignore(pq.set(i, i))
+    }
+    Some(prev.unwrap_or(0) - 5)
+  })
+  assert_eq(pq.get_priority(1), Some(5))
+  pq.change_priority(2, _ => {
+    ignore(pq.set(200, 1))
+    None
+  })
+  assert_eq(pq.get_priority(2), None)
+  pq.change_priority(4, _ => {
+    ignore(pq.set(201, 2))
+    Some(15)
+  })
+  assert_eq(pq.get_priority(4), Some(15))
+
+  // Drain sorted covers full-quad, partial-quad, and single-element dense sifting.
+  let out : Array[(Int32, Int32)] = []
+  pq.drain_sorted_into(out)
+  assert_true(pq.is_empty())
+  assert_eq(out.length(), 45)
+  for i in 1..<out.length() {
+    assert_true(out[i - 1].1 <= out[i].1)
+  }
+  // Heap remains completely reusable after dense drain_sorted_into.
+  assert_eq(pq.set(7, 70), None)
+  assert_eq(pq.set(8, 30), None)
+  assert_eq(pq.peek(), Some((8, 30)))
+  let out2 : Array[(Int32, Int32)] = []
+  pq.drain_sorted_into(out2)
+  assert_eq(out2, [(8, 30), (7, 70)])
+}

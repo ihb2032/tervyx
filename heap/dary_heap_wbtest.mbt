@@ -32,6 +32,13 @@ test "heap_common_4ary_helpers" {
   assert_eq(heap_last_parent(5), 0)
   assert_eq(heap_last_parent(6), 1)
   assert_eq(heap_last_parent(21), 4)
+
+  assert_eq(heap_reserve_target(10, -5, HEAP_MAX_CAP), 10)
+  assert_eq(heap_reserve_target(10, 0, HEAP_MAX_CAP), 10)
+  assert_eq(heap_reserve_target(10, 5, HEAP_MAX_CAP), 15)
+  assert_eq(heap_reserve_target(10, 2147483647, HEAP_MAX_CAP), HEAP_MAX_CAP)
+  assert_eq(heap_index_cap(INDEXED_MAX_CAP), INDEXED_MAX_BUCKETS)
+  assert_eq(heap_index_cap(INDEXED_MAX_CAP + 1), INDEXED_MAX_BUCKETS)
 }
 
 ///|

@@ -80,7 +80,7 @@ test {
   assert_eq(top.peek_threshold(), Some(19))
   assert_eq(top.to_sorted_array(), [42, 25, 19])
 
-  let bot = @heap.TopK::smallest_from(3, [10, 4, 25, 8, 19, 3, 42, 17])
+  let bot = @heap.TopK::smallest(3, values=[10, 4, 25, 8, 19, 3, 42, 17])
   assert_eq(bot.peek_threshold(), Some(8))
   let out : Array[Int32] = []
   bot.drain_sorted_into(out)
