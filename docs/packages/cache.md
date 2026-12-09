@@ -18,8 +18,8 @@ complementary primitives sharing `#valtype @cache.CacheStats`:
     - **Zero linked-list mutation on hits**: `get` bumps a 2-bit counter packed
       in `meta[s]` and becomes read-only once saturated at `3`, outperforming
       strict-LRU promotion across the 4 targets (`3.56 ns`/hit on `native`).
-    - **OCaml Jane Street `Core`** single-lookup `change` / `update` and **Go
-      `Append`** `append_to` / `drain_into`.
+    - **OCaml Jane Street `Core`** single-lookup `change` and **Go `Append`**
+      `append_to` / `drain_into` (plus zero-allocation `each`).
   - **Tradeoffs**:
     - Retains hot working sets across one-hit sequential scans larger than cache
       capacity (where strict LRU drops to 0% retention), while giving up strict
@@ -29,8 +29,8 @@ complementary primitives sharing `#valtype @cache.CacheStats`:
     - **Flat SoA pool + intrusive `Int32` doubly-linked list** (systems C++ /
       Rust `lru` slab pattern) with **tombstone-free backward-shift open
       addressing** at `<= 50%` load factor.
-    - **OCaml Jane Street `Core`** `change` / `update` and **Go `Append`**
-      `append_to` / `drain_into`.
+    - **OCaml Jane Street `Core`** `change` and **Go `Append`**
+      `append_to` / `drain_into` (plus zero-allocation `each`).
   - **Tradeoffs**:
     - Provides exact deterministic MRU..LRU ordering (`peek_mru`, `peek_lru`,
       `pop_lru`) and fast steady-state eviction (`15.05 ns` on `native`), but
@@ -69,10 +69,13 @@ complementary primitives sharing `#valtype @cache.CacheStats`:
     and **1.24×** on `native` (`23.63 µs` -> **`19.10 µs`**), and speeding up
     `bench_s3_fifo_mixed_hot_and_scan_1000` by **1.35×–1.61×** across the 4
     targets.
-- **Zero-`BigInt` split-`Int32` stats counters (`js`)**:
+- **Zero-`BigInt` split-`Int32` stats counters (`js`) & safety**:
   - Same 30-bit/high-bit `Int32` counter pairs (`STAT_CARRY = 1 << 30`) as
     `LruCache`, keeping V8 hot paths allocation-free while exposing exact
     `Int64` fields in `#valtype CacheStats`.
+  - Both `S3FifoCache` and `LruCache` track structural version counters in
+    `change` to handle re-entrant callback mutations safely and reallocate
+    `keys`/`vals` on `clear()` so cleared entries become immediately GC-eligible.
 
 ### `LruCache[K, V]`
 
@@ -88,7 +91,10 @@ complementary primitives sharing `#valtype @cache.CacheStats`:
 
 ### `TinyLfuSketch`
 
-- **`wasm`, `wasm-gc`, `native` (`cache/tiny_lfu_64.mbt`)** & **`js` (`cache/tiny_lfu_js.mbt`)**:
+- **Shared methods (`cache/tiny_lfu_common.mbt`) + `wasm`, `wasm-gc`, `native` (`cache/tiny_lfu_64.mbt`) & `js` (`cache/tiny_lfu_js.mbt`)**:
+  - Target-agnostic `TinyLfuSketch` methods (`increment`, `estimate`, `capacity`,
+    `sample_size`, `add_count`, `Default`, `Debug`, etc.) live once in
+    `cache/tiny_lfu_common.mbt`.
   - 32-byte (4 × `UInt64`, or 8 × `UInt32` on `js`) cache-line-blocked layout
     with bit-exact estimates and zero `BigInt` allocations on `js`.
   - Popcnt-free 4× unrolled SWAR `reset_halve()` counts 64 odd counters (32 on
@@ -96,21 +102,23 @@ complementary primitives sharing `#valtype @cache.CacheStats`:
 
 ## 3. Invariants & Formal Verification
 
-- **Colocated Why3/Z3 formal verification (`cache/cache_common.mbt` + `cache/proof.mbtp`, `proof_enabled = true`, 15 proved goals)**:
-  - `TinyLfuSketch` (6 goals): `clamp_sketch_cap`, `grow_sketch_pow2`,
-    `sketch_table_words`, `sketch_sample_size`, `sketch_min4`,
-    `sketch_halved_size`.
-  - `LruCache` & shared index (4 goals): `clamp_cache_cap`, `grow_cache_index`,
-    `cache_index_cap` (`<= 50%` load factor without overflow),
-    `cache_probe_dist` (wrap-around backward-shift distance in `[0, cap)`).
-  - `S3FifoCache` (5 goals):
+- **Colocated Why3/Z3 formal verification (`cache/cache_common.mbt` + `cache/proof.mbtp`, `proof_enabled = true`, 14 proved goals)**:
+  - `TinyLfuSketch` (6 goals): `clamp_sketch_cap`, iterative `sketch_table_words`
+    (proving exact `sketch_is_pow2` and 4-word block alignment),
+    `sketch_sample_size`, `sketch_min4`, `sketch_halved_size`, and
+    `lemma sketch_block_aligned`.
+  - `LruCache` & shared index (4 goals): `clamp_cache_cap`, iterative
+    `cache_index_cap` (proving exact `cache_index_is_pow2` and `<= 50%` load
+    factor without overflow), `cache_probe_dist` (wrap-around backward-shift
+    distance in `[0, cap)`), and `lemma cache_index_half_empty`.
+  - `S3FifoCache` (4 goals):
     - `s3fifo_small_cap`: proves `small_cap == 0` when `max_cap <= 1` and
       `1 <= small_cap < max_cap` when `max_cap >= 2` (leaving `main_cap >= 1`).
     - `s3fifo_inc_freq` & `s3fifo_dec_freq`: proves saturating 2-bit frequency
       transitions stay strictly in `[0, 3]`.
-    - `grow_ghost_sets` & `s3fifo_ghost_sets`: proves termination via
-      `ghost_sets_measure` and guarantees `sets * 4 >= main_cap` without
-      overflow (`sets <= 2^26`).
+    - `s3fifo_ghost_sets`: iterative power-of-two sizing proving exact
+      `ghost_sets_is_pow2(sets)` and `sets * 4 >= main_cap` without overflow
+      (`sets <= 2^26`).
   - Scope note: stateful cache structs contain `mut` fields, which
     `moonc-prove 1.0.0-rc1` (`[4207]`) does not yet allow inside contracted
     methods. End-to-end recency, scan-resistance, 10,000-step LRU differential

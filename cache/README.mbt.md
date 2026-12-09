@@ -13,7 +13,7 @@ Bounded high-hit-rate caching primitives and frequency sketches:
   keys/values + `FixedArray` intrusive `prev`/`next` links) and a fixed
   `<= 50%`-load open-addressing index with tombstone-free backward-shift
   deletion, zero per-entry heap allocations after construction, zero-`BigInt`
-  split-`Int32` stats counters on `js`, OCaml `change` / `update`, and Go-style
+  split-`Int32` stats counters on `js`, OCaml `change`, and Go-style
   `append_to` / `drain_into`.
 - **`TinyLfuSketch`**: cache-line-blocked 4-bit Count-Min frequency sketch with
   periodic SWAR halving aging modeled after Java Caffeine's `FrequencySketch`
@@ -65,8 +65,8 @@ test {
   assert_eq(lru.peek("b"), None)
   assert_eq(lru.to_array(), [("c", 3), ("a", 1)])
 
-  // Single-lookup OCaml-style `update` & `CacheStats`.
-  lru.update("a", cur => cur.unwrap_or(0) + 10)
+  // Single-lookup OCaml-style `change` & `CacheStats`.
+  lru.change("a", cur => Some(cur.unwrap_or(0) + 10))
   assert_eq(lru.peek("a"), Some(11))
   assert_eq(lru.stats().hits(), 1L)
   assert_eq(lru.stats().evictions(), 1L)

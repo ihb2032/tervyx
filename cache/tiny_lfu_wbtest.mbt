@@ -11,10 +11,7 @@ test "cache_common verified helpers full branch coverage" {
   assert_eq(sketch_table_words(9), 16)
   assert_eq(sketch_table_words(64), 64)
   assert_eq(sketch_table_words(SKETCH_MAX_WORDS), SKETCH_MAX_WORDS)
-  assert_eq(
-    grow_sketch_pow2(SKETCH_MAX_WORDS / 2 + 1, SKETCH_MAX_WORDS),
-    SKETCH_MAX_WORDS,
-  )
+  assert_eq(sketch_table_words(SKETCH_MAX_WORDS + 1), SKETCH_MAX_WORDS)
 
   assert_eq(sketch_sample_size(8), 80)
   assert_eq(sketch_sample_size(64), 640)

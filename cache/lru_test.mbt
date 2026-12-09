@@ -31,7 +31,7 @@ test "lru_cache_zero_and_negative_capacity" {
     Some(5)
   })
   assert_true(saw_none)
-  c0.update("a", _ => 6)
+  c0.change("a", _ => Some(6))
   assert_eq(c0.remove("a"), None)
   assert_eq(c0.pop_lru(), None)
   assert_eq(c0.peek_lru(), None)
@@ -154,11 +154,14 @@ test "lru_cache_change_update_get_or_init_remove_clear_export" {
     assert_eq(cur, None)
     Some(20)
   })
-  // update: None -> Some and Some -> Some (promoting non-head & keeping head)
-  lru.update("k3", cur => cur.unwrap_or(0) + 30)
-  lru.update("k1", cur => cur.unwrap_or(0) + 1)
-  lru.update("k1", cur => cur.unwrap_or(0) + 2)
+  // change: None -> Some and Some -> Some (promoting non-head & keeping head)
+  lru.change("k3", cur => Some(cur.unwrap_or(0) + 30))
+  lru.change("k1", cur => Some(cur.unwrap_or(0) + 1))
+  lru.change("k1", cur => Some(cur.unwrap_or(0) + 2))
   assert_eq(lru.to_array(), [("k1", 13), ("k3", 30), ("k2", 20)])
+  let visited : Array[(String, Int32)] = []
+  lru.each((k, v) => visited.push((k, v)))
+  assert_eq(visited, [("k1", 13), ("k3", 30), ("k2", 20)])
   // change: None -> Some when full (evicts tail "k2")
   lru.change("k4", _ => Some(40))
   assert_eq(lru.to_array(), [("k4", 40), ("k1", 13), ("k3", 30)])
@@ -389,4 +392,32 @@ test "lru_cache_differential_fuzz_10000_steps" {
     assert_eq(st.misses(), ref_misses)
     assert_eq(st.evictions(), ref_evicts)
   }
+}
+
+///|
+test "LruCache re-entrant change and clear GC reset" {
+  let lru : @cache.LruCache[Int32, Int32] = LruCache(4)
+  ignore(lru.set(1, 10))
+  ignore(lru.set(2, 20))
+  lru.change(1, prev => {
+    ignore(lru.set(3, 30))
+    ignore(lru.set(4, 40))
+    ignore(lru.set(5, 50))
+    Some(prev.unwrap_or(0) + 1)
+  })
+  assert_eq(lru.peek(1), Some(11))
+  lru.change(3, _ => {
+    ignore(lru.set(6, 60))
+    None
+  })
+  assert_eq(lru.peek(3), None)
+  lru.change(9, _ => {
+    ignore(lru.set(7, 70))
+    Some(90)
+  })
+  assert_eq(lru.peek(9), Some(90))
+  lru.clear()
+  assert_true(lru.is_empty())
+  ignore(lru.set(42, 420))
+  assert_eq(lru.get(42), Some(420))
 }

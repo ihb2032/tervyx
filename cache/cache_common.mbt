@@ -1,5 +1,24 @@
 // Formally verified sizing, Count-Min aggregation, and aging arithmetic shared
-// across all backends, plus deterministic 32-bit block & lane hashing.
+// across all backends, plus deterministic 32-bit block & lane hashing and
+// shared `UninitializedArray` slot helpers.
+
+///|
+const EMPTY_SLOT : Int32 = -1
+
+///|
+#inline
+fn[T] UninitializedArray::unsafe_get(
+  self : UninitializedArray[T],
+  index : Int32,
+) -> T = "%fixedarray.unsafe_get"
+
+///|
+#inline
+fn[T] UninitializedArray::unsafe_set(
+  self : UninitializedArray[T],
+  index : Int32,
+  value : T,
+) -> Unit = "%fixedarray.unsafe_set"
 
 ///|
 /// Maximum supported table width (`2^26` 64-bit words = `2^24` 4-word cache
@@ -11,6 +30,7 @@ const SKETCH_MAX_WORDS : Int32 = 67108864
 const LANE_SEED : UInt32 = 0x9E3779B1U
 
 ///|
+#inline
 fn clamp_sketch_cap(
   capacity : Int32,
 ) -> Int32 where {
@@ -22,27 +42,6 @@ fn clamp_sketch_cap(
     SKETCH_MAX_WORDS
   } else {
     capacity
-  }
-}
-
-///|
-fn grow_sketch_pow2(
-  cur : Int32,
-  target : Int32,
-) -> Int32 where {
-  proof_require: cur >= 8,
-  proof_require: cur <= SKETCH_MAX_WORDS,
-  proof_require: target >= 8,
-  proof_require: target <= SKETCH_MAX_WORDS,
-  proof_decrease: sketch_grow_measure(cur, target),
-  proof_ensure: res => res >= target && res >= 8 && res <= SKETCH_MAX_WORDS,
-} {
-  if cur >= target {
-    cur
-  } else if cur > SKETCH_MAX_WORDS / 2 {
-    SKETCH_MAX_WORDS
-  } else {
-    grow_sketch_pow2(cur * 2, target)
   }
 }
 
@@ -59,18 +58,29 @@ fn sketch_table_words(
   if clamped <= 8 {
     8
   } else {
-    grow_sketch_pow2(8, clamped)
+    for cur = 8; cur < SKETCH_MAX_WORDS; {
+      if cur >= clamped {
+        break cur
+      }
+      continue cur * 2
+    } nobreak {
+      SKETCH_MAX_WORDS
+    } where {
+      proof_invariant: sketch_is_pow2(cur),
+      proof_yield: res => sketch_words_ok(capacity, res),
+    }
   }
 }
 
 ///|
 /// Computes the Caffeine aging threshold `10 * words` without signed 32-bit
 /// overflow.
+#inline
 fn sketch_sample_size(
   words : Int32,
 ) -> Int32 where {
   proof_require: words >= 8,
-  proof_require: words <= SKETCH_MAX_WORDS,
+  proof_require: words <= 67108864,
   proof_ensure: sample => sketch_sample_ok(words, sample),
 } {
   words * 10
@@ -121,6 +131,15 @@ fn sketch_halved_size(
 const CACHE_MAX_CAP : Int32 = 134217728
 
 ///|
+/// Maximum fixed open-addressing bucket count (`2 * CACHE_MAX_CAP`).
+const CACHE_MAX_BUCKETS : Int32 = 268435456
+
+///|
+/// Maximum 4-way FIFO Ghost set count (`CACHE_MAX_CAP / 4`).
+const GHOST_MAX_SETS : Int32 = 33554432
+
+///|
+#inline
 fn clamp_cache_cap(
   capacity : Int32,
 ) -> Int32 where {
@@ -136,38 +155,31 @@ fn clamp_cache_cap(
 }
 
 ///|
-fn grow_cache_index(
-  cur : Int32,
-  target : Int32,
-) -> Int32 where {
-  proof_require: cur >= 16,
-  proof_require: cur <= 536870912,
-  proof_require: target >= 2,
-  proof_require: target <= 268435456,
-  proof_decrease: cache_index_measure(cur, target),
-  proof_ensure: res => res >= target && res >= 16 && res <= 536870912,
-} {
-  if cur >= target {
-    cur
-  } else {
-    grow_cache_index(cur * 2, target)
-  }
-}
-
-///|
 /// Computes the fixed power-of-two open-addressing bucket count (`>= 16`,
-/// `>= 2 * max_cap`, `<= 2^29`) guaranteeing `<= 50%` load factor and at least
+/// `>= 2 * max_cap`, `<= 2^28`) guaranteeing `<= 50%` load factor and at least
 /// half the table empty at all times.
 fn cache_index_cap(
   max_cap : Int32,
 ) -> Int32 where {
-  proof_require: max_cap <= CACHE_MAX_CAP,
   proof_ensure: res => cache_index_cap_ok(max_cap, res),
 } {
   if max_cap <= 0 {
     0
+  } else if max_cap > CACHE_MAX_CAP {
+    CACHE_MAX_BUCKETS
   } else {
-    grow_cache_index(16, max_cap * 2)
+    let target = max_cap * 2
+    for cur = 16; cur < CACHE_MAX_BUCKETS; {
+      if cur >= target {
+        break cur
+      }
+      continue cur * 2
+    } nobreak {
+      CACHE_MAX_BUCKETS
+    } where {
+      proof_invariant: cache_index_is_pow2(cur),
+      proof_yield: res => cache_index_cap_ok(max_cap, res),
+    }
   }
 }
 
@@ -200,7 +212,7 @@ fn s3fifo_small_cap(
   max_cap : Int32,
 ) -> Int32 where {
   proof_require: max_cap >= 0,
-  proof_require: max_cap <= CACHE_MAX_CAP,
+  proof_require: max_cap <= 134217728,
   proof_ensure: small_cap => s3fifo_small_cap_ok(max_cap, small_cap),
 } {
   if max_cap <= 1 {
@@ -249,32 +261,13 @@ fn s3fifo_dec_freq(
 }
 
 ///|
-fn grow_ghost_sets(
-  cur : Int32,
-  target : Int32,
-) -> Int32 where {
-  proof_require: cur >= 1,
-  proof_require: cur <= 67108864,
-  proof_require: target >= 1,
-  proof_require: target <= 33554432,
-  proof_decrease: ghost_sets_measure(cur, target),
-  proof_ensure: res => res >= target && res >= 1 && res <= 67108864,
-} {
-  if cur >= target {
-    cur
-  } else {
-    grow_ghost_sets(cur * 2, target)
-  }
-}
-
-///|
 /// Computes the power-of-two number of 4-way FIFO Ghost sets (`sets * 4 >=
 /// main_cap`, `sets <= 2^25`) for `S3FifoCache`.
 fn s3fifo_ghost_sets(
   main_cap : Int32,
 ) -> Int32 where {
   proof_require: main_cap >= 0,
-  proof_require: main_cap <= CACHE_MAX_CAP,
+  proof_require: main_cap <= 134217728,
   proof_ensure: sets => s3fifo_ghost_sets_ok(main_cap, sets),
 } {
   if main_cap <= 0 {
@@ -282,7 +275,17 @@ fn s3fifo_ghost_sets(
   } else {
     let q = main_cap / 4
     let target = if q * 4 < main_cap { q + 1 } else { q }
-    grow_ghost_sets(1, target)
+    for cur = 1; cur < GHOST_MAX_SETS; {
+      if cur >= target {
+        break cur
+      }
+      continue cur * 2
+    } nobreak {
+      GHOST_MAX_SETS
+    } where {
+      proof_invariant: ghost_sets_is_pow2(cur),
+      proof_yield: res => s3fifo_ghost_sets_ok(main_cap, res),
+    }
   }
 }
 

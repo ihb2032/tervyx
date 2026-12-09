@@ -1,4 +1,91 @@
 ///|
+predicate sketch_is_pow2(words : Int32) {
+  words == 8 ||
+  words == 16 ||
+  words == 32 ||
+  words == 64 ||
+  words == 128 ||
+  words == 256 ||
+  words == 512 ||
+  words == 1024 ||
+  words == 2048 ||
+  words == 4096 ||
+  words == 8192 ||
+  words == 16384 ||
+  words == 32768 ||
+  words == 65536 ||
+  words == 131072 ||
+  words == 262144 ||
+  words == 524288 ||
+  words == 1048576 ||
+  words == 2097152 ||
+  words == 4194304 ||
+  words == 8388608 ||
+  words == 16777216 ||
+  words == 33554432 ||
+  words == 67108864
+}
+
+///|
+predicate cache_index_is_pow2(cap : Int32) {
+  cap == 16 ||
+  cap == 32 ||
+  cap == 64 ||
+  cap == 128 ||
+  cap == 256 ||
+  cap == 512 ||
+  cap == 1024 ||
+  cap == 2048 ||
+  cap == 4096 ||
+  cap == 8192 ||
+  cap == 16384 ||
+  cap == 32768 ||
+  cap == 65536 ||
+  cap == 131072 ||
+  cap == 262144 ||
+  cap == 524288 ||
+  cap == 1048576 ||
+  cap == 2097152 ||
+  cap == 4194304 ||
+  cap == 8388608 ||
+  cap == 16777216 ||
+  cap == 33554432 ||
+  cap == 67108864 ||
+  cap == 134217728 ||
+  cap == 268435456
+}
+
+///|
+predicate ghost_sets_is_pow2(sets : Int32) {
+  sets == 1 ||
+  sets == 2 ||
+  sets == 4 ||
+  sets == 8 ||
+  sets == 16 ||
+  sets == 32 ||
+  sets == 64 ||
+  sets == 128 ||
+  sets == 256 ||
+  sets == 512 ||
+  sets == 1024 ||
+  sets == 2048 ||
+  sets == 4096 ||
+  sets == 8192 ||
+  sets == 16384 ||
+  sets == 32768 ||
+  sets == 65536 ||
+  sets == 131072 ||
+  sets == 262144 ||
+  sets == 524288 ||
+  sets == 1048576 ||
+  sets == 2097152 ||
+  sets == 4194304 ||
+  sets == 8388608 ||
+  sets == 16777216 ||
+  sets == 33554432
+}
+
+///|
 predicate sketch_cap_clamped(capacity : Int32, res : Int32) {
   if capacity <= 8 {
     res == 8
@@ -12,17 +99,9 @@ predicate sketch_cap_clamped(capacity : Int32, res : Int32) {
 }
 
 ///|
-fn sketch_grow_measure(cur : Int32, target : Int32) -> Int32 {
-  if cur >= target {
-    0
-  } else {
-    target - cur
-  }
-}
-
-///|
 predicate sketch_words_ok(capacity : Int32, words : Int32) {
-  if capacity <= 8 {
+  sketch_is_pow2(words) &&
+  (if capacity <= 8 {
     words == 8
   } else {
     if capacity > 67108864 {
@@ -30,7 +109,7 @@ predicate sketch_words_ok(capacity : Int32, words : Int32) {
     } else {
       words >= capacity && words <= 67108864
     }
-  }
+  })
 }
 
 ///|
@@ -50,7 +129,19 @@ predicate min4_ok(
   res <= b &&
   res <= c &&
   res <= d &&
-  (res == a || res == b || res == c || res == d)
+  (if res == a {
+    true
+  } else {
+    if res == b {
+      true
+    } else {
+      if res == c {
+        true
+      } else {
+        res == d
+      }
+    }
+  })
 }
 
 ///|
@@ -72,20 +163,16 @@ predicate cache_cap_clamped(capacity : Int32, res : Int32) {
 }
 
 ///|
-fn cache_index_measure(cur : Int32, target : Int32) -> Int32 {
-  if cur >= target {
-    0
-  } else {
-    target - cur
-  }
-}
-
-///|
 predicate cache_index_cap_ok(max_cap : Int32, res : Int32) {
   if max_cap <= 0 {
     res == 0
   } else {
-    res >= 16 && res >= max_cap * 2 && res <= 536870912
+    cache_index_is_pow2(res) &&
+    (if max_cap <= 134217728 {
+      res >= max_cap * 2 && res <= 268435456
+    } else {
+      res == 268435456
+    })
   }
 }
 
@@ -128,19 +215,24 @@ predicate freq2_dec_ok(freq : Int32, res : Int32) {
 }
 
 ///|
-fn ghost_sets_measure(cur : Int32, target : Int32) -> Int32 {
-  if cur >= target {
-    0
-  } else {
-    target - cur
-  }
-}
-
-///|
 predicate s3fifo_ghost_sets_ok(main_cap : Int32, sets : Int32) {
   if main_cap <= 0 {
     sets == 0
   } else {
-    sets >= 1 && sets * 4 >= main_cap && sets <= 67108864
+    ghost_sets_is_pow2(sets) && sets * 4 >= main_cap && sets <= 33554432
   }
 }
+
+///|
+lemma sketch_block_aligned(words : Int32) where {
+  proof_require: sketch_is_pow2(words),
+  proof_ensure: (words / 4) * 4 == words,
+} {}
+
+///|
+lemma cache_index_half_empty(max_cap : Int32, res : Int32) where {
+  proof_require: 1 <= max_cap,
+  proof_require: max_cap <= 134217728,
+  proof_require: cache_index_cap_ok(max_cap, res),
+  proof_ensure: res - max_cap >= max_cap,
+} {}

@@ -33,7 +33,7 @@ test "s3_fifo_zero_and_negative_capacity" {
     Some(5)
   })
   assert_true(saw_none)
-  c0.update("a", _ => 6)
+  c0.change("a", _ => Some(6))
   assert_eq(c0.remove("a"), None)
   c0.clear()
   let dst : Array[(String, Int32)] = []
@@ -193,10 +193,10 @@ test "s3_fifo_change_update_remove_iter_eq_clear" {
     None
   })
   c.change("b", _ => Some(2))
-  c.update("c", cur => cur.unwrap_or(0) + 3)
-  // Saturate "a" via repeated update so both nf != fr and nf == fr branches execute.
+  c.change("c", cur => Some(cur.unwrap_or(0) + 3))
+  // Saturate "a" via repeated change so both nf != fr and nf == fr branches execute.
   for _ in 0..<4 {
-    c.update("a", cur => cur.unwrap_or(0) + 1)
+    c.change("a", cur => Some(cur.unwrap_or(0) + 1))
   }
   assert_eq(c.peek("a"), Some(5))
   assert_eq(c.set("d", 4), None)
@@ -206,8 +206,11 @@ test "s3_fifo_change_update_remove_iter_eq_clear" {
   assert_eq(c.set("f", 6), None)
   assert_true(c.small_length() > 0 && c.main_length() > 0)
 
-  // Iterators spanning Small -> Main
+  // Iterators & each spanning Small -> Main
   let arr = c.to_array()
+  let visited : Array[(String, Int32)] = []
+  c.each((k, v) => visited.push((k, v)))
+  assert_eq(visited, arr)
   assert_eq(c.iter().collect(), arr)
   assert_eq(c.iter2().iter().collect(), arr)
   assert_eq(c.keys().collect().length(), arr.length())
@@ -297,4 +300,32 @@ test "s3_fifo_heavy_hash_collisions" {
   }
   assert_eq(c.length(), 6)
   assert_eq(c.small_length() + c.main_length(), 6)
+}
+
+///|
+test "S3FifoCache re-entrant change and clear GC reset" {
+  let c : @cache.S3FifoCache[Int32, Int32] = S3FifoCache(4)
+  ignore(c.set(1, 10))
+  ignore(c.set(2, 20))
+  c.change(1, prev => {
+    ignore(c.set(3, 30))
+    ignore(c.set(4, 40))
+    ignore(c.set(5, 50))
+    Some(prev.unwrap_or(0) + 1)
+  })
+  assert_eq(c.peek(1), Some(11))
+  c.change(3, _ => {
+    ignore(c.set(6, 60))
+    None
+  })
+  assert_eq(c.peek(3), None)
+  c.change(9, _ => {
+    ignore(c.set(7, 70))
+    Some(90)
+  })
+  assert_eq(c.peek(9), Some(90))
+  c.clear()
+  assert_true(c.is_empty())
+  ignore(c.set(42, 420))
+  assert_eq(c.get(42), Some(420))
 }

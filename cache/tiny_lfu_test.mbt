@@ -60,7 +60,7 @@ test "tiny_lfu_sketch automatic aging and cross-backend bit-exactness" {
   assert_eq(s.add_count(), 16)
   // Record 63 more accesses (total 79, just below threshold 80)
   for i in 0..<63 {
-    s.increment_hash((i.to_uint64() + 100UL) * 0x9E37_79B9_7F4A_7C15UL)
+    s.increment_hash32((i.reinterpret_as_uint() + 100U) * 0x9E37_79B9U)
   }
   assert_eq(s.add_count(), 79)
   let before_hot = s.estimate_hash32(0x1001U)
@@ -69,7 +69,7 @@ test "tiny_lfu_sketch automatic aging and cross-backend bit-exactness" {
   assert_true(before_warm >= 6)
 
   // The 80th increment triggers automatic reset_halve().
-  s.increment_hash(0xDEAD_BEEF_CAFE_BABEUL)
+  s.increment_hash32(0xCAFE_BABEU)
   assert_true(s.add_count() <= 40)
   assert_eq(s.estimate_hash32(0x1001U), before_hot / 2)
   assert_eq(s.estimate_hash32(0x2002U), before_warm / 2)
@@ -83,8 +83,7 @@ test "tiny_lfu_sketch automatic aging and cross-backend bit-exactness" {
   }
   assert_eq(g.add_count(), 105)
   assert_eq(g.estimate_hash32(0x1234_5678U), 1)
-  assert_eq(g.estimate_hash(0x0000_0000_1234_5678UL), 1)
-  assert_eq(g.estimate_hash(0xFFFF_FFFF_0000_0000UL), 0)
+  assert_eq(g.estimate_hash32(0xFFFF_FFFFU), 0)
 }
 
 ///|

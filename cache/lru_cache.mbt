@@ -13,27 +13,6 @@
 // pairs so hot paths incur zero `BigInt` allocations on `js`.
 
 ///|
-const EMPTY_SLOT : Int32 = -1
-
-///|
-const STAT_CARRY : Int32 = 1073741824
-
-///|
-#inline
-fn[T] UninitializedArray::unsafe_get(
-  self : UninitializedArray[T],
-  index : Int32,
-) -> T = "%fixedarray.unsafe_get"
-
-///|
-#inline
-fn[T] UninitializedArray::unsafe_set(
-  self : UninitializedArray[T],
-  index : Int32,
-  value : T,
-) -> Unit = "%fixedarray.unsafe_set"
-
-///|
 /// A fixed-capacity Least-Recently-Used (LRU) cache backed by flat SoA arrays
 /// with zero per-entry node allocations after construction.
 ///
@@ -41,7 +20,7 @@ fn[T] UninitializedArray::unsafe_set(
 /// backward-shift deletion (eliminating rehash latency spikes under steady-state
 /// eviction), an intrusive flat-array MRU/LRU doubly-linked list (`prev` /
 /// `next` `Int32` indices), zero-`BigInt` split-`Int32` stats counters,
-/// OCaml Jane Street `Core` single-lookup `change` / `update`, and Go-style
+/// OCaml Jane Street `Core` single-lookup `change`, and Go-style
 /// caller-buffer reuse (`append_to` / `drain_into`).
 ///
 /// Keys must satisfy consistent `Eq` and `Hash` contracts (`a == b` implies
@@ -60,8 +39,8 @@ fn[T] UninitializedArray::unsafe_set(
 /// }
 /// ```
 pub struct LruCache[K, V] {
-  priv keys : UninitializedArray[K]
-  priv vals : UninitializedArray[V]
+  priv mut keys : UninitializedArray[K]
+  priv mut vals : UninitializedArray[V]
   priv hashes : FixedArray[Int32]
   priv prev : FixedArray[Int32]
   priv next : FixedArray[Int32]
@@ -74,6 +53,7 @@ pub struct LruCache[K, V] {
   priv mut free_head : Int32
   priv mut bump : Int32
   priv mut len : Int32
+  priv mut ver : Int32
   priv mut hit_lo : Int32
   priv mut hit_hi : Int32
   priv mut miss_lo : Int32
@@ -109,6 +89,7 @@ pub fn[K, V] LruCache::LruCache(capacity : Int32) -> LruCache[K, V] {
     free_head: EMPTY_SLOT,
     bump: 0,
     len: 0,
+    ver: 0,
     hit_lo: 0,
     hit_hi: 0,
     miss_lo: 0,
@@ -144,12 +125,6 @@ pub fn[K, V] LruCache::is_empty(self : LruCache[K, V]) -> Bool {
 #inline
 pub fn[K, V] LruCache::is_full(self : LruCache[K, V]) -> Bool {
   self.len == self.max_cap
-}
-
-///|
-#inline
-fn combine_stat(lo : Int32, hi : Int32) -> Int64 {
-  (hi.to_int64() << 30) | lo.to_int64()
 }
 
 ///|
@@ -212,6 +187,7 @@ fn[K, V] LruCache::bump_evict(self : LruCache[K, V]) -> Unit {
 ///|
 /// Cold linear-probe fallback after home bucket `home_b` collided with another
 /// key. Returns the matching slot index, or `-1` if absent.
+#inline(never)
 fn[K : Eq, V] LruCache::find_slot_probe(
   self : LruCache[K, V],
   key : K,
@@ -360,6 +336,7 @@ fn[K, V] LruCache::attach_front(self : LruCache[K, V], s : Int32) -> Unit {
 
 ///|
 /// Promotes an existing live non-MRU slot `s` (`s != mru_head`) to MRU head.
+#inline(never)
 fn[K, V] LruCache::promote_non_head(self : LruCache[K, V], s : Int32) -> Unit {
   let prev_arr = self.prev
   let next_arr = self.next
@@ -435,6 +412,7 @@ fn[K, V] LruCache::insert_absent(
     self.index_insert(h, s)
     self.attach_front(s)
     self.len += 1
+    self.ver += 1
   } else {
     // Reuse the LRU tail slot in place (zero allocation).
     let s = self.lru_tail
@@ -447,6 +425,7 @@ fn[K, V] LruCache::insert_absent(
     self.index_insert(h, s)
     self.promote_tail_to_front(s)
     self.bump_evict()
+    self.ver += 1
   }
 }
 
@@ -518,6 +497,7 @@ pub fn[K : Eq + Hash, V] LruCache::get(self : LruCache[K, V], key : K) -> V? {
 ///
 /// When full and inserting a new key, evicts the LRU entry in place without
 /// allocating memory. If `capacity() == 0`, returns `None` without storing.
+#owned(key, value)
 pub fn[K : Eq + Hash, V] LruCache::set(
   self : LruCache[K, V],
   key : K,
@@ -551,6 +531,7 @@ pub fn[K : Eq + Hash, V] LruCache::set(
 /// Inserts or updates `(key, value)` in `O(1)` time, returning
 /// `Some((evicted_key, evicted_value))` if an LRU entry had to be evicted to
 /// make room (or `Some((key, value))` if `capacity() == 0`).
+#owned(key, value)
 pub fn[K : Eq + Hash, V] LruCache::set_evicting(
   self : LruCache[K, V],
   key : K,
@@ -583,6 +564,7 @@ pub fn[K : Eq + Hash, V] LruCache::set_evicting(
     self.index_insert(h, s)
     self.attach_front(s)
     self.len += 1
+    self.ver += 1
     None
   } else {
     let s = self.lru_tail
@@ -597,6 +579,7 @@ pub fn[K : Eq + Hash, V] LruCache::set_evicting(
     self.index_insert(h, s)
     self.promote_tail_to_front(s)
     self.bump_evict()
+    self.ver += 1
     Some((old_k, old_v))
   }
 }
@@ -604,6 +587,7 @@ pub fn[K : Eq + Hash, V] LruCache::set_evicting(
 ///|
 /// Returns the cached value for `key` (promoting to MRU on hit), or computes
 /// `init()` on miss, caches the result (evicting LRU if full), and returns it.
+#locals(init)
 pub fn[K : Eq + Hash, V] LruCache::get_or_init(
   self : LruCache[K, V],
   key : K,
@@ -626,6 +610,7 @@ pub fn[K : Eq + Hash, V] LruCache::get_or_init(
 /// - `None -> Some(v)`: inserts `(k, v)` at MRU (evicting LRU if full);
 /// - `Some(v) -> Some(v2)`: updates in place and promotes to MRU;
 /// - `Some(v) -> None`: removes `k`.
+#locals(f)
 pub fn[K : Eq + Hash, V] LruCache::change(
   self : LruCache[K, V],
   key : K,
@@ -637,41 +622,39 @@ pub fn[K : Eq + Hash, V] LruCache::change(
   }
   let h = Hash::hash(key)
   let b = self.find_bucket(key, h)
+  let v0 = self.ver
   if b != EMPTY_SLOT {
     let s = self.bucket_slots.unsafe_get(b)
     let old_v = self.vals.unsafe_get(s)
     match f(Some(old_v)) {
-      Some(new_v) => {
-        self.vals.unsafe_set(s, new_v)
-        if s != self.mru_head {
-          self.promote_non_head(s)
+      Some(new_v) =>
+        if self.ver == v0 {
+          self.vals.unsafe_set(s, new_v)
+          if s != self.mru_head {
+            self.promote_non_head(s)
+          }
+        } else {
+          ignore(self.set(key, new_v))
         }
-      }
-      None => {
-        self.index_remove_bucket(b)
-        self.unlink_slot(s)
-        self.next.unsafe_set(s, self.free_head)
-        self.free_head = s
-        self.len -= 1
-      }
+      None =>
+        if self.ver == v0 {
+          self.index_remove_bucket(b)
+          self.unlink_slot(s)
+          self.next.unsafe_set(s, self.free_head)
+          self.free_head = s
+          self.len -= 1
+          self.ver += 1
+        } else {
+          ignore(self.remove(key))
+        }
     }
-  } else {
-    match f(None) {
-      Some(new_v) => self.insert_absent(key, new_v, h)
-      None => ()
+  } else if f(None) is Some(new_v) {
+    if self.ver == v0 {
+      self.insert_absent(key, new_v, h)
+    } else {
+      ignore(self.set(key, new_v))
     }
   }
-}
-
-///|
-/// Single-lookup atomic upsert modeled after OCaml Jane Street `Core`
-/// `update(k, (V?) -> V)`.
-pub fn[K : Eq + Hash, V] LruCache::update(
-  self : LruCache[K, V],
-  key : K,
-  f : (V?) -> V raise?,
-) -> Unit raise? {
-  self.change(key, cur => Some(f(cur)))
 }
 
 ///|
@@ -687,6 +670,7 @@ pub fn[K : Eq + Hash, V] LruCache::remove(self : LruCache[K, V], key : K) -> V? 
   self.next.unsafe_set(s, self.free_head)
   self.free_head = s
   self.len -= 1
+  self.ver += 1
   Some(old_v)
 }
 
@@ -705,6 +689,7 @@ pub fn[K, V] LruCache::pop_lru(self : LruCache[K, V]) -> (K, V)? {
   self.next.unsafe_set(s, self.free_head)
   self.free_head = s
   self.len -= 1
+  self.ver += 1
   Some((k, v))
 }
 
@@ -727,16 +712,34 @@ pub fn[K, V] LruCache::peek_mru(self : LruCache[K, V]) -> (K, V)? {
 }
 
 ///|
-/// Removes all entries in `O(index_cap)` time while retaining allocated arrays.
-/// Does not reset `stats()`.
+/// Removes all entries in `O(index_cap)` time while retaining allocated
+/// capacity and releasing stored key/value references for GC. Does not reset
+/// `stats()`.
 pub fn[K, V] LruCache::clear(self : LruCache[K, V]) -> Unit {
   if self.len > 0 {
     self.bucket_slots.fill(EMPTY_SLOT)
+    self.keys = UninitializedArray::make(self.max_cap)
+    self.vals = UninitializedArray::make(self.max_cap)
     self.mru_head = EMPTY_SLOT
     self.lru_tail = EMPTY_SLOT
     self.free_head = EMPTY_SLOT
     self.bump = 0
     self.len = 0
+    self.ver += 1
+  }
+}
+
+///|
+fn[K, V] lru_append_to(src : LruCache[K, V], dst : Array[(K, V)]) -> Unit {
+  guard src.len > 0 else { return }
+  dst.reserve_capacity(dst.length() + src.len)
+  let keys = src.keys
+  let vals = src.vals
+  let next_arr = src.next
+  let mut cur = src.mru_head
+  while cur != EMPTY_SLOT {
+    dst.push((keys.unsafe_get(cur), vals.unsafe_get(cur)))
+    cur = next_arr.unsafe_get(cur)
   }
 }
 
@@ -747,16 +750,7 @@ pub fn[K, V] LruCache::append_to(
   self : LruCache[K, V],
   dst : Array[(K, V)],
 ) -> Unit {
-  guard self.len > 0 else { return }
-  dst.reserve_capacity(dst.length() + self.len)
-  let keys = self.keys
-  let vals = self.vals
-  let next_arr = self.next
-  let mut cur = self.mru_head
-  while cur != EMPTY_SLOT {
-    dst.push((keys.unsafe_get(cur), vals.unsafe_get(cur)))
-    cur = next_arr.unsafe_get(cur)
-  }
+  lru_append_to(self, dst)
 }
 
 ///|
@@ -766,16 +760,7 @@ pub fn[K, V] LruCache::drain_into(
   self : LruCache[K, V],
   dst : Array[(K, V)],
 ) -> Unit {
-  guard self.len > 0 else { return }
-  dst.reserve_capacity(dst.length() + self.len)
-  let keys = self.keys
-  let vals = self.vals
-  let next_arr = self.next
-  let mut cur = self.mru_head
-  while cur != EMPTY_SLOT {
-    dst.push((keys.unsafe_get(cur), vals.unsafe_get(cur)))
-    cur = next_arr.unsafe_get(cur)
-  }
+  lru_append_to(self, dst)
   self.clear()
 }
 
@@ -785,6 +770,25 @@ pub fn[K, V] LruCache::to_array(self : LruCache[K, V]) -> Array[(K, V)] {
   let out : Array[(K, V)] = Array(capacity=self.len)
   self.append_to(out)
   out
+}
+
+///|
+/// Visits every `(K, V)` entry in MRU-to-LRU order without allocating an
+/// iterator.
+#locals(f)
+pub fn[K, V] LruCache::each(
+  self : LruCache[K, V],
+  f : (K, V) -> Unit raise?,
+) -> Unit raise? {
+  let keys = self.keys
+  let vals = self.vals
+  let next_arr = self.next
+  let mut cur = self.mru_head
+  while cur != EMPTY_SLOT {
+    let next = next_arr.unsafe_get(cur)
+    f(keys.unsafe_get(cur), vals.unsafe_get(cur))
+    cur = next
+  }
 }
 
 ///|

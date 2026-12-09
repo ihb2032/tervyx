@@ -60,30 +60,6 @@ pub fn TinyLfuSketch::TinyLfuSketch(capacity~ : Int32 = 64) -> TinyLfuSketch {
 }
 
 ///|
-/// Returns the logical table width in 64-bit counter words (a power of two
-/// `>= 8`).
-#inline
-pub fn TinyLfuSketch::capacity(self : TinyLfuSketch) -> Int32 {
-  (self.block_mask + 1) << 2
-}
-
-///|
-/// Returns the number of increments before automatic halving aging triggers
-/// (`10 * capacity()`).
-#inline
-pub fn TinyLfuSketch::sample_size(self : TinyLfuSketch) -> Int32 {
-  self.sample_limit
-}
-
-///|
-/// Returns the current number of recorded increments since the last aging
-/// cycle.
-#inline
-pub fn TinyLfuSketch::add_count(self : TinyLfuSketch) -> Int32 {
-  self.size
-}
-
-///|
 #inline
 fn inc_counter32(
   table : FixedArray[UInt32],
@@ -131,26 +107,6 @@ pub fn TinyLfuSketch::increment_hash32(
 }
 
 ///|
-/// Records an access for a precomputed 64-bit hash in `O(1)` time.
-#inline
-pub fn TinyLfuSketch::increment_hash(
-  self : TinyLfuSketch,
-  hash : UInt64,
-) -> Unit {
-  self.increment_hash32((hash ^ (hash >> 32)).to_uint())
-}
-
-///|
-/// Records an access for `key` in `O(1)` time.
-#inline
-pub fn[K : Hash] TinyLfuSketch::increment(
-  self : TinyLfuSketch,
-  key : K,
-) -> Unit {
-  self.increment_hash32(key.hash().reinterpret_as_uint())
-}
-
-///|
 /// Estimates the saturated access frequency (`0..=15`) for a precomputed
 /// 32-bit hash in `O(1)` time from a single cache-local block.
 #inline
@@ -174,31 +130,10 @@ pub fn TinyLfuSketch::estimate_hash32(
 }
 
 ///|
-/// Estimates the saturated access frequency (`0..=15`) for a precomputed
-/// 64-bit hash in `O(1)` time.
-#inline
-pub fn TinyLfuSketch::estimate_hash(
-  self : TinyLfuSketch,
-  hash : UInt64,
-) -> Int32 {
-  self.estimate_hash32((hash ^ (hash >> 32)).to_uint())
-}
-
-///|
-/// Estimates the saturated access frequency (`0..=15`) for `key` in `O(1)`
-/// time.
-#inline
-pub fn[K : Hash] TinyLfuSketch::estimate(
-  self : TinyLfuSketch,
-  key : K,
-) -> Int32 {
-  self.estimate_hash32(key.hash().reinterpret_as_uint())
-}
-
-///|
 /// Halves all 4-bit counters in place (`c -> c / 2`) using branchless 4×
 /// unrolled 32-bit word masking and popcnt-free SWAR odd-counter summation
 /// (zero `BigInt` on `js`).
+#inline(never)
 pub fn TinyLfuSketch::reset_halve(self : TinyLfuSketch) -> Unit {
   let table = self.table
   let n = table.length()
@@ -233,31 +168,4 @@ pub fn TinyLfuSketch::reset_halve(self : TinyLfuSketch) -> Unit {
 pub fn TinyLfuSketch::clear(self : TinyLfuSketch) -> Unit {
   self.table.fill(0U)
   self.size = 0
-}
-
-///|
-pub impl Default for TinyLfuSketch with fn default() {
-  TinyLfuSketch()
-}
-
-///|
-pub impl Eq for TinyLfuSketch with fn equal(self, other) {
-  guard self.block_mask == other.block_mask && self.size == other.size else {
-    false
-  }
-  let n = self.table.length()
-  for i in 0..<n {
-    guard self.table.unsafe_get(i) == other.table.unsafe_get(i) else {
-      return false
-    }
-  }
-  true
-}
-
-///|
-pub impl @debug.Debug for TinyLfuSketch with fn to_repr(self) {
-  @debug.Repr::opaque_(
-    "TinyLfuSketch",
-    Repr([self.capacity(), self.add_count(), self.sample_size()]),
-  )
 }

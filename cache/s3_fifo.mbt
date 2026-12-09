@@ -59,8 +59,8 @@ fn ghost_fp(h : Int32) -> Int32 {
 /// }
 /// ```
 pub struct S3FifoCache[K, V] {
-  priv keys : UninitializedArray[K]
-  priv vals : UninitializedArray[V]
+  priv mut keys : UninitializedArray[K]
+  priv mut vals : UninitializedArray[V]
   priv hashes : FixedArray[Int32]
   priv meta : FixedArray[Int32]
   priv prev : FixedArray[Int32]
@@ -82,6 +82,7 @@ pub struct S3FifoCache[K, V] {
   priv mut free_head : Int32
   priv mut bump : Int32
   priv mut len : Int32
+  priv mut ver : Int32
   priv mut hit_lo : Int32
   priv mut hit_hi : Int32
   priv mut miss_lo : Int32
@@ -128,6 +129,7 @@ pub fn[K, V] S3FifoCache::S3FifoCache(capacity : Int32) -> S3FifoCache[K, V] {
     free_head: EMPTY_SLOT,
     bump: 0,
     len: 0,
+    ver: 0,
     hit_lo: 0,
     hit_hi: 0,
     miss_lo: 0,
@@ -246,6 +248,7 @@ fn[K, V] S3FifoCache::bump_evict(self : S3FifoCache[K, V]) -> Unit {
 
 ///|
 /// Cold linear-probe fallback after home bucket `home_b` collided.
+#inline(never)
 fn[K : Eq, V] S3FifoCache::find_slot_probe(
   self : S3FifoCache[K, V],
   key : K,
@@ -536,6 +539,7 @@ fn[K, V] S3FifoCache::alloc_slot(self : S3FifoCache[K, V]) -> Int32 {
 /// Runs SOSP'23 S3-FIFO eviction when the cache is full (`len == max_cap`),
 /// unlinking and returning the victim slot index after removing it from the
 /// hash index (and recording Small-queue victims in the Ghost ring).
+#inline(never)
 fn[K, V] S3FifoCache::evict_one_slot(self : S3FifoCache[K, V]) -> Int32 {
   for ;; {
     if self.small_cap > 0 && self.small_len >= self.small_cap {
@@ -595,6 +599,7 @@ fn[K, V] S3FifoCache::insert_absent(
     self.meta.unsafe_set(s, QUEUE_SMALL)
     self.small_push_back(s)
   }
+  self.ver += 1
 }
 
 ///|
@@ -676,6 +681,7 @@ pub fn[K : Eq + Hash, V] S3FifoCache::get(
 /// Updating an existing key increments its 2-bit frequency up to `3`. Inserting
 /// a new key admits it to Main on a Ghost hit or to Small otherwise, evicting a
 /// victim slot in place when full. If `capacity() == 0`, returns `None`.
+#owned(key, value)
 pub fn[K : Eq + Hash, V] S3FifoCache::set(
   self : S3FifoCache[K, V],
   key : K,
@@ -712,6 +718,7 @@ pub fn[K : Eq + Hash, V] S3FifoCache::set(
 /// Inserts or updates `(key, value)` in amortized `O(1)` time, returning
 /// `Some((evicted_key, evicted_value))` if an entry was evicted to make room
 /// (or `Some((key, value))` if `capacity() == 0`).
+#owned(key, value)
 pub fn[K : Eq + Hash, V] S3FifoCache::set_evicting(
   self : S3FifoCache[K, V],
   key : K,
@@ -754,6 +761,7 @@ pub fn[K : Eq + Hash, V] S3FifoCache::set_evicting(
       self.meta.unsafe_set(s, QUEUE_SMALL)
       self.small_push_back(s)
     }
+    self.ver += 1
     None
   } else {
     let s = self.evict_one_slot()
@@ -771,6 +779,7 @@ pub fn[K : Eq + Hash, V] S3FifoCache::set_evicting(
       self.small_push_back(s)
     }
     self.bump_evict()
+    self.ver += 1
     Some((old_k, old_v))
   }
 }
@@ -778,6 +787,7 @@ pub fn[K : Eq + Hash, V] S3FifoCache::set_evicting(
 ///|
 /// Returns the cached value for `key` (updating its 2-bit frequency on hit),
 /// or computes `init()` on miss, caches the result, and returns it.
+#locals(init)
 pub fn[K : Eq + Hash, V] S3FifoCache::get_or_init(
   self : S3FifoCache[K, V],
   key : K,
@@ -800,6 +810,7 @@ pub fn[K : Eq + Hash, V] S3FifoCache::get_or_init(
 /// - `None -> Some(v)`: inserts `(k, v)` (evicting if full);
 /// - `Some(v) -> Some(v2)`: updates in place and bumps frequency;
 /// - `Some(v) -> None`: removes `k`.
+#locals(f)
 pub fn[K : Eq + Hash, V] S3FifoCache::change(
   self : S3FifoCache[K, V],
   key : K,
@@ -811,44 +822,42 @@ pub fn[K : Eq + Hash, V] S3FifoCache::change(
   }
   let h = Hash::hash(key)
   let b = self.find_bucket(key, h)
+  let v0 = self.ver
   if b != EMPTY_SLOT {
     let s = self.bucket_slots.unsafe_get(b)
     let old_v = self.vals.unsafe_get(s)
     match f(Some(old_v)) {
-      Some(new_v) => {
-        self.vals.unsafe_set(s, new_v)
-        let m = self.meta.unsafe_get(s)
-        let fr = m & 3
-        let nf = s3fifo_inc_freq(fr)
-        if nf != fr {
-          self.meta.unsafe_set(s, (m & QUEUE_MAIN) | nf)
+      Some(new_v) =>
+        if self.ver == v0 {
+          self.vals.unsafe_set(s, new_v)
+          let m = self.meta.unsafe_get(s)
+          let fr = m & 3
+          let nf = s3fifo_inc_freq(fr)
+          if nf != fr {
+            self.meta.unsafe_set(s, (m & QUEUE_MAIN) | nf)
+          }
+        } else {
+          ignore(self.set(key, new_v))
         }
-      }
-      None => {
-        self.index_remove_bucket(b)
-        self.unlink_slot(s)
-        self.next.unsafe_set(s, self.free_head)
-        self.free_head = s
-        self.len -= 1
-      }
+      None =>
+        if self.ver == v0 {
+          self.index_remove_bucket(b)
+          self.unlink_slot(s)
+          self.next.unsafe_set(s, self.free_head)
+          self.free_head = s
+          self.len -= 1
+          self.ver += 1
+        } else {
+          ignore(self.remove(key))
+        }
     }
-  } else {
-    match f(None) {
-      Some(new_v) => self.insert_absent(key, new_v, h)
-      None => ()
+  } else if f(None) is Some(new_v) {
+    if self.ver == v0 {
+      self.insert_absent(key, new_v, h)
+    } else {
+      ignore(self.set(key, new_v))
     }
   }
-}
-
-///|
-/// Single-lookup atomic upsert modeled after OCaml Jane Street `Core`
-/// `update(k, (V?) -> V)`.
-pub fn[K : Eq + Hash, V] S3FifoCache::update(
-  self : S3FifoCache[K, V],
-  key : K,
-  f : (V?) -> V raise?,
-) -> Unit raise? {
-  self.change(key, cur => Some(f(cur)))
 }
 
 ///|
@@ -867,15 +876,19 @@ pub fn[K : Eq + Hash, V] S3FifoCache::remove(
   self.next.unsafe_set(s, self.free_head)
   self.free_head = s
   self.len -= 1
+  self.ver += 1
   Some(old_v)
 }
 
 ///|
 /// Removes all cached entries and Ghost fingerprints in `O(index_cap)` time
-/// while retaining allocated arrays. Does not reset `stats()`.
+/// while retaining allocated capacity and releasing stored key/value references
+/// for GC. Does not reset `stats()`.
 pub fn[K, V] S3FifoCache::clear(self : S3FifoCache[K, V]) -> Unit {
   if self.len > 0 {
     self.bucket_slots.fill(EMPTY_SLOT)
+    self.keys = UninitializedArray::make(self.max_cap)
+    self.vals = UninitializedArray::make(self.max_cap)
     self.small_head = EMPTY_SLOT
     self.small_tail = EMPTY_SLOT
     self.small_len = 0
@@ -885,10 +898,30 @@ pub fn[K, V] S3FifoCache::clear(self : S3FifoCache[K, V]) -> Unit {
     self.free_head = EMPTY_SLOT
     self.bump = 0
     self.len = 0
+    self.ver += 1
   }
   if self.ghost_active > 0 {
     self.ghost_table.fill(0)
     self.ghost_active = 0
+  }
+}
+
+///|
+fn[K, V] s3fifo_append_to(src : S3FifoCache[K, V], dst : Array[(K, V)]) -> Unit {
+  guard src.len > 0 else { return }
+  dst.reserve_capacity(dst.length() + src.len)
+  let keys = src.keys
+  let vals = src.vals
+  let next_arr = src.next
+  let mut cur = src.small_head
+  while cur != EMPTY_SLOT {
+    dst.push((keys.unsafe_get(cur), vals.unsafe_get(cur)))
+    cur = next_arr.unsafe_get(cur)
+  }
+  cur = src.main_head
+  while cur != EMPTY_SLOT {
+    dst.push((keys.unsafe_get(cur), vals.unsafe_get(cur)))
+    cur = next_arr.unsafe_get(cur)
   }
 }
 
@@ -899,21 +932,7 @@ pub fn[K, V] S3FifoCache::append_to(
   self : S3FifoCache[K, V],
   dst : Array[(K, V)],
 ) -> Unit {
-  guard self.len > 0 else { return }
-  dst.reserve_capacity(dst.length() + self.len)
-  let keys = self.keys
-  let vals = self.vals
-  let next_arr = self.next
-  let mut cur = self.small_head
-  while cur != EMPTY_SLOT {
-    dst.push((keys.unsafe_get(cur), vals.unsafe_get(cur)))
-    cur = next_arr.unsafe_get(cur)
-  }
-  cur = self.main_head
-  while cur != EMPTY_SLOT {
-    dst.push((keys.unsafe_get(cur), vals.unsafe_get(cur)))
-    cur = next_arr.unsafe_get(cur)
-  }
+  s3fifo_append_to(self, dst)
 }
 
 ///|
@@ -924,22 +943,7 @@ pub fn[K, V] S3FifoCache::drain_into(
   self : S3FifoCache[K, V],
   dst : Array[(K, V)],
 ) -> Unit {
-  if self.len > 0 {
-    dst.reserve_capacity(dst.length() + self.len)
-    let keys = self.keys
-    let vals = self.vals
-    let next_arr = self.next
-    let mut cur = self.small_head
-    while cur != EMPTY_SLOT {
-      dst.push((keys.unsafe_get(cur), vals.unsafe_get(cur)))
-      cur = next_arr.unsafe_get(cur)
-    }
-    cur = self.main_head
-    while cur != EMPTY_SLOT {
-      dst.push((keys.unsafe_get(cur), vals.unsafe_get(cur)))
-      cur = next_arr.unsafe_get(cur)
-    }
-  }
+  s3fifo_append_to(self, dst)
   self.clear()
 }
 
@@ -950,6 +954,31 @@ pub fn[K, V] S3FifoCache::to_array(self : S3FifoCache[K, V]) -> Array[(K, V)] {
   let out : Array[(K, V)] = Array(capacity=self.len)
   self.append_to(out)
   out
+}
+
+///|
+/// Visits every `(K, V)` entry (Small FIFO oldest-to-newest followed by Main
+/// FIFO oldest-to-newest) without allocating an iterator.
+#locals(f)
+pub fn[K, V] S3FifoCache::each(
+  self : S3FifoCache[K, V],
+  f : (K, V) -> Unit raise?,
+) -> Unit raise? {
+  let keys = self.keys
+  let vals = self.vals
+  let next_arr = self.next
+  let mut cur = self.small_head
+  while cur != EMPTY_SLOT {
+    let next = next_arr.unsafe_get(cur)
+    f(keys.unsafe_get(cur), vals.unsafe_get(cur))
+    cur = next
+  }
+  cur = self.main_head
+  while cur != EMPTY_SLOT {
+    let next = next_arr.unsafe_get(cur)
+    f(keys.unsafe_get(cur), vals.unsafe_get(cur))
+    cur = next
+  }
 }
 
 ///|

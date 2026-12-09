@@ -1,4 +1,13 @@
 ///|
+const STAT_CARRY : Int32 = 1073741824
+
+///|
+#inline
+fn combine_stat(lo : Int32, hi : Int32) -> Int64 {
+  (hi.to_int64() << 30) | lo.to_int64()
+}
+
+///|
 /// Lightweight value-type snapshot of cache access counters (`hits`, `misses`,
 /// and `evictions`).
 #valtype

@@ -28,6 +28,8 @@ test "cache_common_lru_sizing_and_probe_dist" {
   assert_eq(cache_index_cap(8), 16)
   assert_eq(cache_index_cap(9), 32)
   assert_eq(cache_index_cap(256), 512)
+  assert_eq(cache_index_cap(CACHE_MAX_CAP), CACHE_MAX_BUCKETS)
+  assert_eq(cache_index_cap(CACHE_MAX_CAP + 1), CACHE_MAX_BUCKETS)
 
   // Both non-wrapping (`slot >= home`) and wrapping (`slot < home`) distances
   assert_eq(cache_probe_dist(5, 3, 16), 2)
