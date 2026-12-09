@@ -283,7 +283,7 @@ result=$(awk -F'\t' '
       bare = rest; sub(/\(.*/, "", bare)
       name = bare; sub(/::.*/, "", name)
       if (name == "" || qual ~ /[^A-Za-z0-9_]/ || name ~ /[^A-Za-z0-9_]/) next
-      if (!(qual in known) && qual != "moonframe") { external++; next }
+      if (!(qual in known)) { external++; next }
       d = (qual in pkgdir) ? pkgdir[qual] : ""
       checked++
       if (index(bare, "::") > 0) {
