@@ -78,7 +78,13 @@ internal cross-package dependencies:
     JS floating-point division and `Math.imul` overhead while matching the
     Z3-proved 4-ary parent/child formulas.
   - `Eq` compares two `IndexedHeap` instances via cached `hashes` without
-    requiring `K : Hash`.
+    requiring `K : Hash`. `IndexedHeap::change_priority` guards against
+    re-entrant callback mutations via a structural version counter;
+    `IndexedHeap::drain_sorted_into` clears the sparse index once and sifts the
+    dense `(key, priority)` arrays directly (`sift_down_dense_pairs`) without
+    per-pop index removals; `DaryHeap::retain` and `DaryHeap::extract_if`
+    restore heap order via `errdefer` if a predicate raises; and `clear()`
+    releases GC references in `UninitializedArray` buffers.
 - **Hoisted-threshold 4-ary streaming Top-K (`heap/top_k.mbt`)**:
   - `TopK::largest(k)` backs its `k`-slot buffer with a 4-ary min-heap (`data[0]`
     is the minimum admitted item), while `TopK::smallest(k)` uses a 4-ary
@@ -95,21 +101,20 @@ internal cross-package dependencies:
 
 ## 3. Invariants & Formal Verification
 
-- **Colocated Why3/Z3 formal verification (`heap/heap_common.mbt` + `heap/proof.mbtp`, `proof_enabled = true`, 10 proved goals)**:
-  - `dary4_parent`: proves `0 <= p < i` and `p == (i - 1) / 4` for `1 <= i <= 2^28`.
-  - `dary4_first_child`: proves `first == i * 4 + 1 > i` without overflow and
-    verifies the exact 4-way parent-child bijection
-    `dary4_parent(first + c) == i` for `c in 0..4`.
+- **Colocated Why3/Z3 formal verification (`heap/heap_common.mbt` + `heap/proof.mbtp`, `proof_enabled = true`, 11 proved goals)**:
+  - `dary4_parent`, `dary4_first_child`, & `lemma dary4_bijection`: proves
+    `0 <= p < i`, `p == (i - 1) / 4`, `first == i * 4 + 1 > i` without overflow,
+    and the exact 4-way parent-child bijection `dary4_parent(first + c) == i`
+    for `c in 0..4`.
   - `dary4_child_end`: proves `first <= hi <= len` and `hi - first <= 4`.
-  - `heap_next_cap`: proves growth satisfies `res >= max(8, cur_cap, min_needed)`
-    and `res <= 2^28` without signed 32-bit overflow.
+  - `heap_reserve_target` & `heap_next_cap`: proves overflow-safe target sizing
+    and growth satisfying `res >= max(8, cur_cap, min_needed)` and `res <= 2^28`.
   - `heap_last_parent`: proves for `len >= 2`, `p * 4 + 1 < len` and
     `(p + 1) * 4 + 1 >= len` (exact Floyd `O(n)` heapify boundary).
-  - `grow_heap_index`: proves power-of-two doubling termination and upper bound
-    (`<= 2^28`) for the `IndexedHeap` open-addressed hash table.
-  - `heap_index_cap`: proves power-of-two bucket capacity guarantees `<= 50%`
-    load (`res >= 2 * min_entries` and `res >= 8`) so linear-probing searches
-    and backward-shift deletions terminate cleanly.
+  - `heap_index_cap`: iterative power-of-two sizing proving exact
+    `heap_is_pow2(res)` and `<= 50%` load (`res >= 2 * min_entries` and
+    `res >= 8`) without overflow so linear-probing searches and backward-shift
+    deletions terminate cleanly.
   - `heap_probe_dist`: proves modular circular probe distance `(b - home) & mask`
     stays strictly within `[0, cap - 1]` for backward-shift compaction.
   - `topk_clamp_k`: proves requested `k` clamps cleanly into `[0, 2^28]`.
@@ -182,9 +187,9 @@ MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/heap --target all 
   `remove(key)`, or frequent in-place `decrease_priority` / `change_priority`
   operations are needed, and `DaryHeap` when keys are not updated in place.
 - **Streaming fixed-`K` selection (`TopK`)**: Hoisting the threshold into a
-  register makes `TopK::largest_from(16, xs)` (`n = 10,000`) **130.0×** faster
+  register makes `TopK::largest(16, values=xs)` (`n = 10,000`) **130.0×** faster
   than `Array::sort` on `native` (`3.15 µs`, `0.315 ns`/item), **103.7×** on
   `wasm` (`5.24 µs`), **74.3×** on `wasm-gc` (`5.98 µs`), and **51.8×** on `js`
-  (`10.01 µs`), while `TopK::largest_from(64, xs)` beats a bounded
+  (`10.01 µs`), while `TopK::largest(64, values=xs)` beats a bounded
   `core/priority_queue` across the 4 targets — **4.90×** on `wasm`, **4.16×**
   on `native`, **2.61×** on `wasm-gc`, and **1.97×** on `js`.

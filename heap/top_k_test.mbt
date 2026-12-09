@@ -10,7 +10,7 @@ test "top_k_zero_one_and_empty_boundaries" {
   assert_eq(z_lg.offer(42), false)
   z_lg.offer_all([1, 2, 3])
   z_lg.offer_iter([4, 5].iter())
-  let other = @heap.TopK::largest_from(3, [1, 2, 3])
+  let other = @heap.TopK::largest(3, values=[1, 2, 3])
   z_lg.merge(other)
   assert_eq(z_lg.to_array(), [])
   assert_eq(z_lg.to_sorted_array(), [])
@@ -29,7 +29,7 @@ test "top_k_zero_one_and_empty_boundaries" {
   assert_true(z_sm.is_empty())
 
   // k == 1 exercises heapify_min / heapify_max len < 2 early exits
-  let one_lg = @heap.TopK::largest_from(1, [5, 2, 9, 9, 4])
+  let one_lg = @heap.TopK::largest(1, values=[5, 2, 9, 9, 4])
   assert_eq(one_lg.length(), 1)
   assert_true(one_lg.is_full())
   assert_eq(one_lg.peek_threshold(), Some(9))
@@ -37,7 +37,7 @@ test "top_k_zero_one_and_empty_boundaries" {
   assert_eq(one_lg.offer(12), true)
   assert_eq(one_lg.to_sorted_array(), [12])
 
-  let one_sm = @heap.TopK::smallest_from(1, [5, 2, 9, 2, 4])
+  let one_sm = @heap.TopK::smallest(1, values=[5, 2, 9, 2, 4])
   assert_eq(one_sm.peek_threshold(), Some(2))
   assert_eq(one_sm.offer(2), false)
   assert_eq(one_sm.offer(1), true)
@@ -98,30 +98,26 @@ test "top_k_largest_and_smallest_core_operations" {
 
 ///|
 test "top_k_iter_from_iter_merge_and_drain" {
-  let lg = @heap.TopK::largest_from_iter(
-    5,
-    [12, 3, 27, 8, 19, 31, 4, 25, 1, 29].iter(),
-  )
+  let lg : @heap.TopK[Int32] = @heap.TopK::largest(5)
+  lg.offer_iter([12, 3, 27, 8, 19, 31, 4, 25, 1, 29].iter())
   assert_eq(lg.to_sorted_array(), [31, 29, 27, 25, 19])
 
-  let sm = @heap.TopK::smallest_from_iter(
-    5,
-    [12, 3, 27, 8, 19, 31, 4, 25, 1, 29].iter(),
-  )
+  let sm : @heap.TopK[Int32] = @heap.TopK::smallest(5)
+  sm.offer_iter([12, 3, 27, 8, 19, 31, 4, 25, 1, 29].iter())
   assert_eq(sm.to_sorted_array(), [1, 3, 4, 8, 12])
 
   // Merge distinct selectors (partial -> full -> steady-state replacements)
-  let a = @heap.TopK::largest_from(4, [10, 5])
-  let b = @heap.TopK::largest_from(4, [20, 15, 3, 40, 25])
+  let a = @heap.TopK::largest(4, values=[10, 5])
+  let b = @heap.TopK::largest(4, values=[20, 15, 3, 40, 25])
   a.merge(b)
   assert_eq(a.to_sorted_array(), [40, 25, 20, 15])
   // Self-merge is safe and preserves top-K semantics
-  let self_m = @heap.TopK::largest_from(4, [7, 2])
+  let self_m = @heap.TopK::largest(4, values=[7, 2])
   self_m.merge(self_m)
   assert_eq(self_m.to_sorted_array(), [7, 7, 2, 2])
 
-  let sa = @heap.TopK::smallest_from(4, [20, 30])
-  let sb = @heap.TopK::smallest_from(4, [10, 5, 40, 2, 15])
+  let sa = @heap.TopK::smallest(4, values=[20, 30])
+  let sb = @heap.TopK::smallest(4, values=[10, 5, 40, 2, 15])
   sa.merge(sb)
   assert_eq(sa.to_sorted_array(), [2, 5, 10, 15])
 
@@ -175,7 +171,7 @@ test "top_k_all_four_tournament_lanes_min_and_max" {
     for i in 0..<k {
       expected_lg.push(ref_desc[i])
     }
-    let lg = @heap.TopK::largest_from(k, xs)
+    let lg = @heap.TopK::largest(k, values=xs)
     assert_eq(lg.to_sorted_array(), expected_lg)
 
     let ref_asc = xs.copy()
@@ -184,27 +180,27 @@ test "top_k_all_four_tournament_lanes_min_and_max" {
     for i in 0..<k {
       expected_sm.push(ref_asc[i])
     }
-    let sm = @heap.TopK::smallest_from(k, xs)
+    let sm = @heap.TopK::smallest(k, values=xs)
     assert_eq(sm.to_sorted_array(), expected_sm)
   }
 }
 
 ///|
 test "top_k_eq_and_debug" {
-  let a = @heap.TopK::largest_from(3, [1, 5, 3, 9, 2, 7])
-  let b = @heap.TopK::largest_from(3, [7, 2, 9, 1, 5, 3])
+  let a = @heap.TopK::largest(3, values=[1, 5, 3, 9, 2, 7])
+  let b = @heap.TopK::largest(3, values=[7, 2, 9, 1, 5, 3])
   assert_eq(a, b)
 
-  let diff_cap = @heap.TopK::largest_from(4, [9, 7, 5])
+  let diff_cap = @heap.TopK::largest(4, values=[9, 7, 5])
   assert_true(a != diff_cap)
 
-  let diff_mode = @heap.TopK::smallest_from(3, [9, 7, 5])
+  let diff_mode = @heap.TopK::smallest(3, values=[9, 7, 5])
   assert_true(a != diff_mode)
 
-  let diff_vals = @heap.TopK::largest_from(3, [1, 2, 3])
+  let diff_vals = @heap.TopK::largest(3, values=[1, 2, 3])
   assert_true(a != diff_vals)
 
-  let tiny = @heap.TopK::largest_from(1, [42])
+  let tiny = @heap.TopK::largest(1, values=[42])
   debug_inspect(tiny, content="<TopK: [42]>")
 }
 
@@ -231,8 +227,8 @@ test "top_k_differential_fuzz_10000_steps" {
           batch.push(v)
           all_seen.push(v)
         }
-        lg.merge(@heap.TopK::largest_from(k, batch))
-        sm.merge(@heap.TopK::smallest_from(k, batch))
+        lg.merge(@heap.TopK::largest(k, values=batch))
+        sm.merge(@heap.TopK::smallest(k, values=batch))
       } else if op == 15 {
         let batch : Array[Int32] = []
         let m = (next_rng() & 15) + 1

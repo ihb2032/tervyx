@@ -1,14 +1,26 @@
-// Formally verified 4-ary heap index arithmetic and capacity growth shared
-// across `DaryHeap`, `IndexedHeap`, and `TopK`.
+// Formally verified 4-ary heap index arithmetic, capacity growth, and
+// `UninitializedArray` slot helpers shared across `DaryHeap`, `IndexedHeap`,
+// and `TopK`.
+
+///|
+#inline
+fn[T] UninitializedArray::unsafe_get(
+  self : UninitializedArray[T],
+  index : Int32,
+) -> T = "%fixedarray.unsafe_get"
+
+///|
+#inline
+fn[T] UninitializedArray::unsafe_set(
+  self : UninitializedArray[T],
+  index : Int32,
+  value : T,
+) -> Unit = "%fixedarray.unsafe_set"
 
 ///|
 /// Maximum supported heap capacity (`2^28`), keeping `first_child + 4` free of
-/// signed 32-bit overflow when `i <= (len - 2) / 4`.
+/// signed 32-bit overflow when `i <= (len - 2) / 4 <= 67108863`.
 const HEAP_MAX_CAP : Int32 = 268435456
-
-///|
-/// Maximum valid parent index for a 4-ary heap of size up to `HEAP_MAX_CAP`.
-const HEAP_MAX_PARENT : Int32 = 67108863
 
 ///|
 /// Returns the parent index `(i - 1) / 4` of non-root node `i >= 1` in a
@@ -18,7 +30,7 @@ fn dary4_parent(
   i : Int32,
 ) -> Int32 where {
   proof_require: i >= 1,
-  proof_require: i <= HEAP_MAX_CAP,
+  proof_require: i <= 268435456,
   proof_ensure: p => dary4_parent_ok(i, p),
 } {
   (i - 1) / 4
@@ -31,7 +43,7 @@ fn dary4_parent(
 fn dary4_first_child(
   i : Int32,
 ) -> Int32 where {
-  proof_require: 0 <= i && i <= HEAP_MAX_PARENT,
+  proof_require: 0 <= i && i <= 67108863,
   proof_ensure: first => dary4_first_child_ok(i, first),
 } {
   i * 4 + 1
@@ -46,7 +58,7 @@ fn dary4_child_end(
   len : Int32,
 ) -> Int32 where {
   proof_require: 0 <= first && first <= len,
-  proof_require: len <= HEAP_MAX_CAP,
+  proof_require: len <= 268435456,
   proof_ensure: hi => dary4_child_end_ok(first, len, hi),
 } {
   if first + 4 < len {
@@ -63,8 +75,8 @@ fn heap_next_cap(
   cur_cap : Int32,
   min_needed : Int32,
 ) -> Int32 where {
-  proof_require: 0 <= cur_cap && cur_cap <= HEAP_MAX_CAP,
-  proof_require: 1 <= min_needed && min_needed <= HEAP_MAX_CAP,
+  proof_require: 0 <= cur_cap && cur_cap <= 268435456,
+  proof_require: 1 <= min_needed && min_needed <= 268435456,
   proof_ensure: res => heap_next_cap_ok(cur_cap, min_needed, res),
 } {
   let doubled = if cur_cap < 8 {
@@ -82,6 +94,27 @@ fn heap_next_cap(
 }
 
 ///|
+/// Overflow-safe target entry count for `reserve(additional)` clamped at
+/// `max_cap`.
+fn heap_reserve_target(
+  len : Int32,
+  additional : Int32,
+  max_cap : Int32,
+) -> Int32 where {
+  proof_require: 0 <= len && len <= max_cap,
+  proof_require: max_cap <= 268435456,
+  proof_ensure: res => heap_reserve_target_ok(len, additional, max_cap, res),
+} {
+  if additional <= 0 {
+    len
+  } else if additional >= max_cap - len {
+    max_cap
+  } else {
+    len + additional
+  }
+}
+
+///|
 /// Returns the highest internal node index `(len - 2) / 4` that owns at least
 /// one child in a 4-ary heap of size `len >= 2` (Floyd's `O(n)` heapify start).
 #inline
@@ -89,7 +122,7 @@ fn heap_last_parent(
   len : Int32,
 ) -> Int32 where {
   proof_require: len >= 2,
-  proof_require: len <= HEAP_MAX_CAP,
+  proof_require: len <= 268435456,
   proof_ensure: p => heap_last_parent_ok(len, p),
 } {
   (len - 2) / 4
@@ -97,42 +130,39 @@ fn heap_last_parent(
 
 ///|
 /// Maximum indexed-heap entry count (`2^27`), keeping `<= 50%` load sparse
-/// bucket count (`<= 2^28`, doubled `<= 2^29`) free of signed 32-bit overflow.
+/// bucket count (`<= 2^28`) free of signed 32-bit overflow.
 const INDEXED_MAX_CAP : Int32 = 134217728
 
 ///|
-fn grow_heap_index(
-  cur : Int32,
-  target : Int32,
-) -> Int32 where {
-  proof_require: cur >= 16,
-  proof_require: cur <= 536870912,
-  proof_require: target >= 2,
-  proof_require: target <= 268435456,
-  proof_decrease: heap_index_measure(cur, target),
-  proof_ensure: res => res >= target && res >= 16 && res <= 536870912,
-} {
-  if cur >= target {
-    cur
-  } else {
-    grow_heap_index(cur * 2, target)
-  }
-}
+/// Maximum sparse bucket count for `IndexedHeap` (`2 * INDEXED_MAX_CAP`).
+const INDEXED_MAX_BUCKETS : Int32 = 268435456
 
 ///|
 /// Computes the smallest power-of-two sparse bucket count (`0`, or `>= 16`
-/// and `>= 2 * min_entries`) guaranteeing `<= 50%` load factor for
-/// `IndexedHeap`'s tombstone-free open-addressing position table.
+/// and `>= 2 * min_entries`, clamped at `INDEXED_MAX_BUCKETS`) guaranteeing
+/// `<= 50%` load factor for `IndexedHeap`'s tombstone-free position table.
 fn heap_index_cap(
   min_entries : Int32,
 ) -> Int32 where {
-  proof_require: min_entries <= INDEXED_MAX_CAP,
   proof_ensure: res => heap_index_cap_ok(min_entries, res),
 } {
   if min_entries <= 0 {
     0
+  } else if min_entries > INDEXED_MAX_CAP {
+    INDEXED_MAX_BUCKETS
   } else {
-    grow_heap_index(16, min_entries * 2)
+    let target = min_entries * 2
+    for cap = 16; cap < INDEXED_MAX_BUCKETS; {
+      if cap >= target {
+        break cap
+      }
+      continue cap * 2
+    } nobreak {
+      INDEXED_MAX_BUCKETS
+    } where {
+      proof_invariant: heap_is_pow2(cap),
+      proof_yield: res => heap_index_cap_ok(min_entries, res),
+    }
   }
 }
 
@@ -158,7 +188,7 @@ fn heap_probe_dist(
 }
 
 ///|
-/// Clamps a requested `TopK` capacity `k` into `[0, HEAP_MAX_CAP]`.
+/// Clamps a requested heap or `TopK` capacity into `[0, HEAP_MAX_CAP]`.
 #inline
 fn topk_clamp_k(
   k : Int32,
@@ -182,7 +212,7 @@ fn topk_next_len(
   len : Int32,
   cap : Int32,
 ) -> Int32 where {
-  proof_require: 0 <= cap && cap <= HEAP_MAX_CAP,
+  proof_require: 0 <= cap && cap <= 268435456,
   proof_require: 0 <= len && len <= cap,
   proof_ensure: next_len => topk_next_len_ok(len, cap, next_len),
 } {

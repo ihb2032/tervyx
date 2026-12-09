@@ -203,3 +203,57 @@ test "dary_heap_differential_fuzz_10000_steps" {
   assert_eq(final_sorted, model)
   assert_true(h.is_empty())
 }
+
+///|
+suberror HeapTestBoom {
+  Boom
+}
+
+///|
+test "DaryHeap retain and extract_if exception safety backshift and heapify" {
+  // DaryHeap::retain raising mid-way must backshift untested elements and restore heap order.
+  let h1 = @heap.DaryHeap([1, 2, 3, 4, 5, 6, 7, 8])
+  let mut caught1 = false
+  let mut seen1 = 0
+  h1.retain(x => {
+    seen1 += 1
+    if seen1 == 4 {
+      raise HeapTestBoom::Boom
+    }
+    x % 2 == 1
+  }) catch {
+    Boom => caught1 = true
+  }
+  assert_true(caught1)
+  let out1 : Array[Int32] = []
+  h1.drain_sorted_into(out1)
+  assert_true(out1.length() >= 5)
+  for i in 1..<out1.length() {
+    assert_true(out1[i - 1] <= out1[i])
+  }
+
+  // DaryHeap::extract_if raising mid-way must backshift untested elements and restore heap order.
+  let h2 = @heap.DaryHeap([1, 2, 3, 4, 5, 6, 7, 8])
+  let ext2 : Array[Int32] = []
+  let mut caught2 = false
+  let mut seen2 = 0
+  h2.extract_if(
+    x => {
+      seen2 += 1
+      if seen2 == 4 {
+        raise HeapTestBoom::Boom
+      }
+      x % 2 == 0
+    },
+    ext2,
+  ) catch {
+    Boom => caught2 = true
+  }
+  assert_true(caught2)
+  let out2 : Array[Int32] = []
+  h2.drain_sorted_into(out2)
+  assert_eq(ext2.length() + out2.length(), 8)
+  for i in 1..<out2.length() {
+    assert_true(out2[i - 1] <= out2[i])
+  }
+}

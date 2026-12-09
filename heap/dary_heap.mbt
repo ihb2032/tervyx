@@ -8,21 +8,6 @@
 // 4-way tournament comparison for full internal quads.
 
 ///|
-#inline
-fn[T] UninitializedArray::unsafe_get(
-  self : UninitializedArray[T],
-  index : Int32,
-) -> T = "%fixedarray.unsafe_get"
-
-///|
-#inline
-fn[T] UninitializedArray::unsafe_set(
-  self : UninitializedArray[T],
-  index : Int32,
-  value : T,
-) -> Unit = "%fixedarray.unsafe_set"
-
-///|
 /// A cache-friendly 4-ary min-heap backed by a flat `UninitializedArray[T]`
 /// buffer.
 ///
@@ -56,7 +41,7 @@ pub struct DaryHeap[T] {
 
 ///|
 fn[T] DaryHeap::empty_with_cap(capacity : Int32) -> DaryHeap[T] {
-  let cap = if capacity <= 0 { 0 } else { capacity }
+  let cap = topk_clamp_k(capacity)
   { data: UninitializedArray::make(cap), len: 0, cap, }
 }
 
@@ -93,27 +78,29 @@ fn[T : Compare] DaryHeap::sift_down(
 ) -> Unit {
   let data = self.data
   let len = self.len
+  if len < 2 {
+    data.unsafe_set(start_hole, item)
+    return
+  }
+  let last_parent = heap_last_parent(len)
   let last_full = len - 4
   let mut hole = start_hole
-  // Fast unrolled loop while all 4 children [first .. first+3] are in bounds.
-  while true {
+  // Fast unrolled loop while `hole` has children (so `hole <= HEAP_MAX_PARENT`).
+  while hole <= last_parent {
     let first = dary4_first_child(hole)
     if first > last_full {
-      if first < len {
-        let end = dary4_child_end(first, len)
-        let mut min_i = first
-        let mut min_v = data.unsafe_get(first)
-        for j = first + 1; j < end; j = j + 1 {
-          let vj = data.unsafe_get(j)
-          if vj < min_v {
-            min_i = j
-            min_v = vj
-          }
+      let mut min_i = first
+      let mut min_v = data.unsafe_get(first)
+      for j = first + 1; j < len; j = j + 1 {
+        let vj = data.unsafe_get(j)
+        if vj < min_v {
+          min_i = j
+          min_v = vj
         }
-        if min_v < item {
-          data.unsafe_set(hole, min_v)
-          hole = min_i
-        }
+      }
+      if min_v < item {
+        data.unsafe_set(hole, min_v)
+        hole = min_i
       }
       break
     }
@@ -160,6 +147,7 @@ fn[T : Compare] DaryHeap::heapify(self : DaryHeap[T]) -> Unit {
 }
 
 ///|
+#inline(never)
 fn[T] DaryHeap::grow(self : DaryHeap[T], min_needed : Int32) -> Unit {
   let new_cap = heap_next_cap(self.cap, min_needed)
   let new_data : UninitializedArray[T] = UninitializedArray::make(new_cap)
@@ -233,7 +221,7 @@ pub fn[T] DaryHeap::capacity(self : DaryHeap[T]) -> Int32 {
 /// Ensures room for at least `additional` new elements without reallocating.
 pub fn[T] DaryHeap::reserve(self : DaryHeap[T], additional : Int32) -> Unit {
   guard additional > 0 else { return }
-  let needed = self.len + additional
+  let needed = heap_reserve_target(self.len, additional, HEAP_MAX_CAP)
   if needed > self.cap {
     self.grow(needed)
   }
@@ -254,9 +242,13 @@ pub fn[T] DaryHeap::shrink_to_fit(self : DaryHeap[T]) -> Unit {
 }
 
 ///|
-/// Removes all elements while retaining allocated backing capacity.
+/// Removes all elements while retaining allocated backing capacity and
+/// releasing stored element references for GC.
 pub fn[T] DaryHeap::clear(self : DaryHeap[T]) -> Unit {
-  self.len = 0
+  if self.len > 0 {
+    self.data = UninitializedArray::make(self.cap)
+    self.len = 0
+  }
 }
 
 ///|
@@ -270,6 +262,7 @@ pub fn[T] DaryHeap::peek(self : DaryHeap[T]) -> T? {
 
 ///|
 /// Inserts `value` into the min-heap in `O(log4 n)` amortized time.
+#owned(value)
 pub fn[T : Compare] DaryHeap::push(self : DaryHeap[T], value : T) -> Unit {
   let idx = self.len
   if idx == self.cap {
@@ -301,6 +294,7 @@ pub fn[T : Compare] DaryHeap::pop(self : DaryHeap[T]) -> T? {
 /// in `O(1)` time without mutating the heap if empty or `value <= peek()`;
 /// otherwise replaces the root and performs a single `sift_down`, returning
 /// the previous minimum.
+#owned(value)
 pub fn[T : Compare] DaryHeap::push_pop(self : DaryHeap[T], value : T) -> T {
   guard self.len > 0 else { value }
   let min = self.data.unsafe_get(0)
@@ -316,6 +310,7 @@ pub fn[T : Compare] DaryHeap::push_pop(self : DaryHeap[T], value : T) -> T {
 /// Fused pop-then-push (Python `heapq.heapreplace`): if non-empty, replaces
 /// the minimum element with `value` via a single `sift_down` and returns
 /// `Some(old_min)`; if empty, leaves the heap empty and returns `None`.
+#owned(value)
 pub fn[T : Compare] DaryHeap::replace_top(self : DaryHeap[T], value : T) -> T? {
   guard self.len > 0 else { None }
   let min = self.data.unsafe_get(0)
@@ -326,6 +321,7 @@ pub fn[T : Compare] DaryHeap::replace_top(self : DaryHeap[T], value : T) -> T? {
 ///|
 /// Retains elements where `pred(x)` returns `true` and restores the heap
 /// invariant in `O(n)` time via Floyd's bottom-up heapify.
+#locals(pred)
 pub fn[T : Compare] DaryHeap::retain(
   self : DaryHeap[T],
   pred : (T) -> Bool raise?,
@@ -334,7 +330,17 @@ pub fn[T : Compare] DaryHeap::retain(
   guard len > 0 else { return }
   let data = self.data
   let mut write = 0
+  let mut cur = 0
+  errdefer (if write != cur {
+    for i in cur..<len {
+      data.unsafe_set(write, data.unsafe_get(i))
+      write += 1
+    }
+    self.len = write
+    self.heapify()
+  })
   for read in 0..<len {
+    cur = read
     let v = data.unsafe_get(read)
     if pred(v) {
       if write != read {
@@ -352,6 +358,7 @@ pub fn[T : Compare] DaryHeap::retain(
 ///|
 /// Removes elements where `pred(x)` returns `true`, appends them into `dst`,
 /// and restores the heap invariant in `O(n)` time.
+#locals(pred)
 pub fn[T : Compare] DaryHeap::extract_if(
   self : DaryHeap[T],
   pred : (T) -> Bool raise?,
@@ -361,7 +368,17 @@ pub fn[T : Compare] DaryHeap::extract_if(
   guard len > 0 else { return }
   let data = self.data
   let mut write = 0
+  let mut cur = 0
+  errdefer (if write != cur {
+    for i in cur..<len {
+      data.unsafe_set(write, data.unsafe_get(i))
+      write += 1
+    }
+    self.len = write
+    self.heapify()
+  })
   for read in 0..<len {
+    cur = read
     let v = data.unsafe_get(read)
     if pred(v) {
       dst.push(v)
@@ -380,6 +397,7 @@ pub fn[T : Compare] DaryHeap::extract_if(
 
 ///|
 /// Visits each element in internal heap-array order without closure allocation.
+#locals(f)
 pub fn[T] DaryHeap::each(
   self : DaryHeap[T],
   f : (T) -> Unit raise?,
@@ -409,31 +427,29 @@ pub fn[T] DaryHeap::iter(self : DaryHeap[T]) -> Iter[T] {
 }
 
 ///|
-/// Appends elements in internal heap-array order into `dst` (Go-style
-/// caller-buffer reuse).
-pub fn[T] DaryHeap::append_to(self : DaryHeap[T], dst : Array[T]) -> Unit {
-  let len = self.len
+fn[T] dary_heap_append_to(src : DaryHeap[T], dst : Array[T]) -> Unit {
+  let len = src.len
   guard len > 0 else { return }
   dst.reserve_capacity(dst.length() + len)
-  let data = self.data
+  let data = src.data
   for i in 0..<len {
     dst.push(data.unsafe_get(i))
   }
 }
 
 ///|
+/// Appends elements in internal heap-array order into `dst` (Go-style
+/// caller-buffer reuse).
+pub fn[T] DaryHeap::append_to(self : DaryHeap[T], dst : Array[T]) -> Unit {
+  dary_heap_append_to(self, dst)
+}
+
+///|
 /// Moves elements in internal heap-array order into `dst` and clears the heap
 /// while retaining allocated capacity.
 pub fn[T] DaryHeap::drain_into(self : DaryHeap[T], dst : Array[T]) -> Unit {
-  let len = self.len
-  if len > 0 {
-    dst.reserve_capacity(dst.length() + len)
-    let data = self.data
-    for i in 0..<len {
-      dst.push(data.unsafe_get(i))
-    }
-    self.len = 0
-  }
+  dary_heap_append_to(self, dst)
+  self.clear()
 }
 
 ///|
@@ -456,6 +472,7 @@ pub fn[T : Compare] DaryHeap::drain_sorted_into(
     }
     dst.push(min)
   }
+  self.data = UninitializedArray::make(self.cap)
 }
 
 ///|

@@ -58,6 +58,7 @@ pub struct IndexedHeap[K, P] {
   priv mut bucket_cap : Int32
   priv mut mask : Int32
   priv mut len : Int32
+  priv mut ver : Int32
 }
 
 ///|
@@ -73,6 +74,7 @@ fn[K, P] IndexedHeap::empty_with_cap(capacity : Int32) -> IndexedHeap[K, P] {
     bucket_cap: 0,
     mask: 0,
     len: 0,
+    ver: 0,
   }
   if capacity > 0 {
     h.reserve(capacity)
@@ -214,6 +216,7 @@ fn[K, P] IndexedHeap::index_remove_bucket(
 }
 
 ///|
+#inline(never)
 fn[K, P] IndexedHeap::grow_dense(
   self : IndexedHeap[K, P],
   min_needed : Int32,
@@ -242,6 +245,7 @@ fn[K, P] IndexedHeap::grow_dense(
 }
 
 ///|
+#inline(never)
 fn[K, P] IndexedHeap::rehash_sparse(
   self : IndexedHeap[K, P],
   new_bucket_cap : Int32,
@@ -257,6 +261,7 @@ fn[K, P] IndexedHeap::rehash_sparse(
     let b = self.index_insert(pos, hashes.unsafe_get(pos))
     buckets.unsafe_set(pos, b)
   }
+  self.ver += 1
 }
 
 ///|
@@ -266,7 +271,7 @@ pub fn[K, P] IndexedHeap::reserve(
   additional : Int32,
 ) -> Unit {
   guard additional > 0 else { return }
-  let needed = self.len + additional
+  let needed = heap_reserve_target(self.len, additional, INDEXED_MAX_CAP)
   if needed > self.entry_cap {
     self.grow_dense(needed)
   }
@@ -291,6 +296,7 @@ pub fn[K, P] IndexedHeap::shrink_to_fit(self : IndexedHeap[K, P]) -> Unit {
     self.entry_cap = 0
     self.bucket_cap = 0
     self.mask = 0
+    self.ver += 1
     return
   }
   if self.entry_cap > len {
@@ -309,6 +315,7 @@ pub fn[K, P] IndexedHeap::shrink_to_fit(self : IndexedHeap[K, P]) -> Unit {
     self.hashes = new_hashes
     self.buckets = new_buckets
     self.entry_cap = len
+    self.ver += 1
   }
   let target_buckets = heap_index_cap(len)
   if target_buckets < self.bucket_cap {
@@ -318,11 +325,14 @@ pub fn[K, P] IndexedHeap::shrink_to_fit(self : IndexedHeap[K, P]) -> Unit {
 
 ///|
 /// Removes all entries in `O(bucket_cap)` time while retaining allocated
-/// arrays.
+/// arrays and releasing stored key/priority references for GC.
 pub fn[K, P] IndexedHeap::clear(self : IndexedHeap[K, P]) -> Unit {
   if self.len > 0 {
     self.bucket_pos.fill(EMPTY_BUCKET)
+    self.keys = UninitializedArray::make(self.entry_cap)
+    self.pris = UninitializedArray::make(self.entry_cap)
     self.len = 0
+    self.ver += 1
   }
 }
 
@@ -363,6 +373,7 @@ fn[K, P : Compare] IndexedHeap::sift_up(
   hashes.unsafe_set(hole, h)
   buckets.unsafe_set(hole, bucket)
   bpos.unsafe_set(bucket, hole)
+  self.ver += 1
 }
 
 ///|
@@ -447,6 +458,7 @@ fn[K, P : Compare] IndexedHeap::sift_down(
   hashes.unsafe_set(hole, h)
   buckets.unsafe_set(hole, bucket)
   bpos.unsafe_set(bucket, hole)
+  self.ver += 1
 }
 
 ///|
@@ -481,6 +493,7 @@ fn[K, P : Compare] IndexedHeap::remove_at(
   self.index_remove_bucket(bucket)
   let last = self.len - 1
   self.len = last
+  self.ver += 1
   if pos < last {
     let lk = self.keys.unsafe_get(last)
     let lp = self.pris.unsafe_get(last)
@@ -542,6 +555,7 @@ pub fn[K, P] IndexedHeap::peek(self : IndexedHeap[K, P]) -> (K, P)? {
 ///|
 /// Inserts `(key, priority)` or updates `key`'s priority in `O(log4 n)` time,
 /// returning the previous priority if `key` was already present.
+#owned(key, priority)
 pub fn[K : Eq + Hash, P : Compare] IndexedHeap::set(
   self : IndexedHeap[K, P],
   key : K,
@@ -650,6 +664,7 @@ pub fn[K : Eq + Hash, P : Compare] IndexedHeap::increase_priority(
 /// - `None -> Some(p)`: inserts `(key, p)`;
 /// - `Some(p) -> Some(p2)`: updates priority and re-heaps in place;
 /// - `Some(p) -> None`: removes `key`.
+#locals(f)
 pub fn[K : Eq + Hash, P : Compare] IndexedHeap::change_priority(
   self : IndexedHeap[K, P],
   key : K,
@@ -666,24 +681,35 @@ pub fn[K : Eq + Hash, P : Compare] IndexedHeap::change_priority(
   } else {
     self.find_bucket_probe(key, h, b0)
   }
+  let v0 = self.ver
   if b != EMPTY_BUCKET {
     let pos = self.bucket_pos.unsafe_get(b)
     let old_p = self.pris.unsafe_get(pos)
     match f(Some(old_p)) {
       Some(new_p) =>
-        if new_p < old_p {
-          self.sift_up(pos, self.keys.unsafe_get(pos), new_p, h, b)
-        } else if new_p > old_p {
-          self.sift_down(pos, self.keys.unsafe_get(pos), new_p, h, b)
+        if self.ver == v0 {
+          if new_p < old_p {
+            self.sift_up(pos, self.keys.unsafe_get(pos), new_p, h, b)
+          } else if new_p > old_p {
+            self.sift_down(pos, self.keys.unsafe_get(pos), new_p, h, b)
+          } else {
+            self.pris.unsafe_set(pos, new_p)
+          }
         } else {
-          self.pris.unsafe_set(pos, new_p)
+          ignore(self.set(key, new_p))
         }
-      None => self.remove_at(b, pos)
+      None =>
+        if self.ver == v0 {
+          self.remove_at(b, pos)
+        } else {
+          ignore(self.remove(key))
+        }
     }
-  } else {
-    match f(None) {
-      Some(new_p) => self.insert_absent(key, new_p, h)
-      None => ()
+  } else if f(None) is Some(new_p) {
+    if self.ver == v0 {
+      self.insert_absent(key, new_p, h)
+    } else {
+      ignore(self.set(key, new_p))
     }
   }
 }
@@ -700,6 +726,7 @@ pub fn[K, P : Compare] IndexedHeap::pop(self : IndexedHeap[K, P]) -> (K, P)? {
   self.index_remove_bucket(b0)
   let new_len = len - 1
   self.len = new_len
+  self.ver += 1
   if new_len > 0 {
     let lk = self.keys.unsafe_get(new_len)
     let lp = self.pris.unsafe_get(new_len)
@@ -738,6 +765,7 @@ pub fn[K : Eq + Hash, P : Compare] IndexedHeap::remove(
 ///|
 /// Visits each `(K, P)` entry in internal heap-array order without closure
 /// allocation.
+#locals(f)
 pub fn[K, P] IndexedHeap::each(
   self : IndexedHeap[K, P],
   f : (K, P) -> Unit raise?,
@@ -810,20 +838,28 @@ pub fn[K, P] IndexedHeap::priorities(self : IndexedHeap[K, P]) -> Iter[P] {
 }
 
 ///|
+fn[K, P] indexed_heap_append_to(
+  src : IndexedHeap[K, P],
+  dst : Array[(K, P)],
+) -> Unit {
+  let len = src.len
+  guard len > 0 else { return }
+  dst.reserve_capacity(dst.length() + len)
+  let keys = src.keys
+  let pris = src.pris
+  for i in 0..<len {
+    dst.push((keys.unsafe_get(i), pris.unsafe_get(i)))
+  }
+}
+
+///|
 /// Appends entries in internal heap-array order into `dst` (Go-style
 /// caller-buffer reuse).
 pub fn[K, P] IndexedHeap::append_to(
   self : IndexedHeap[K, P],
   dst : Array[(K, P)],
 ) -> Unit {
-  let len = self.len
-  guard len > 0 else { return }
-  dst.reserve_capacity(dst.length() + len)
-  let keys = self.keys
-  let pris = self.pris
-  for i in 0..<len {
-    dst.push((keys.unsafe_get(i), pris.unsafe_get(i)))
-  }
+  indexed_heap_append_to(self, dst)
 }
 
 ///|
@@ -833,16 +869,78 @@ pub fn[K, P] IndexedHeap::drain_into(
   self : IndexedHeap[K, P],
   dst : Array[(K, P)],
 ) -> Unit {
-  let len = self.len
-  if len > 0 {
-    dst.reserve_capacity(dst.length() + len)
-    let keys = self.keys
-    let pris = self.pris
-    for i in 0..<len {
-      dst.push((keys.unsafe_get(i), pris.unsafe_get(i)))
-    }
-    self.clear()
+  indexed_heap_append_to(self, dst)
+  self.clear()
+}
+
+///|
+/// Sifts `(key, pri)` down within `keys[0..<len]` / `pris[0..<len]` without
+/// touching the sparse hash index (used exclusively by `drain_sorted_into`,
+/// which clears the entire index once at the end).
+fn[K, P : Compare] sift_down_dense_pairs(
+  keys : UninitializedArray[K],
+  pris : UninitializedArray[P],
+  len : Int32,
+  key : K,
+  pri : P,
+) -> Unit {
+  if len < 2 {
+    keys.unsafe_set(0, key)
+    pris.unsafe_set(0, pri)
+    return
   }
+  let last_parent = heap_last_parent(len)
+  let last_full = len - 4
+  let mut hole = 0
+  while hole <= last_parent {
+    let first = dary4_first_child(hole)
+    if first > last_full {
+      let mut min_i = first
+      let mut min_p = pris.unsafe_get(first)
+      for j = first + 1; j < len; j = j + 1 {
+        let pj = pris.unsafe_get(j)
+        if pj < min_p {
+          min_i = j
+          min_p = pj
+        }
+      }
+      if min_p < pri {
+        keys.unsafe_set(hole, keys.unsafe_get(min_i))
+        pris.unsafe_set(hole, min_p)
+        hole = min_i
+      }
+      break
+    }
+    let p0 = pris.unsafe_get(first)
+    let p1 = pris.unsafe_get(first + 1)
+    let p2 = pris.unsafe_get(first + 2)
+    let p3 = pris.unsafe_get(first + 3)
+    let mut min_i = first
+    let mut min_p = p0
+    if p1 < min_p {
+      min_i = first + 1
+      min_p = p1
+    }
+    let mut r_i = first + 2
+    let mut r_p = p2
+    if p3 < r_p {
+      r_i = first + 3
+      r_p = p3
+    }
+    if r_p < min_p {
+      min_i = r_i
+      min_p = r_p
+    }
+    if min_p < pri {
+      keys.unsafe_set(hole, keys.unsafe_get(min_i))
+      pris.unsafe_set(hole, min_p)
+      hole = min_i
+    } else {
+      break
+    }
+  }
+  keys.unsafe_set(hole, key)
+  pris.unsafe_set(hole, pri)
 }
 
 ///|
@@ -852,25 +950,27 @@ pub fn[K, P : Compare] IndexedHeap::drain_sorted_into(
   self : IndexedHeap[K, P],
   dst : Array[(K, P)],
 ) -> Unit {
-  let len = self.len
-  guard len > 0 else { return }
-  dst.reserve_capacity(dst.length() + len)
-  while self.len > 0 {
-    let k0 = self.keys.unsafe_get(0)
-    let p0 = self.pris.unsafe_get(0)
-    let b0 = self.buckets.unsafe_get(0)
-    self.index_remove_bucket(b0)
-    let new_len = self.len - 1
-    self.len = new_len
-    if new_len > 0 {
-      let lk = self.keys.unsafe_get(new_len)
-      let lp = self.pris.unsafe_get(new_len)
-      let lh = self.hashes.unsafe_get(new_len)
-      let lb = self.buckets.unsafe_get(new_len)
-      self.sift_down(0, lk, lp, lh, lb)
+  let mut rem = self.len
+  guard rem > 0 else { return }
+  dst.reserve_capacity(dst.length() + rem)
+  let keys = self.keys
+  let pris = self.pris
+  while rem > 0 {
+    let k0 = keys.unsafe_get(0)
+    let p0 = pris.unsafe_get(0)
+    rem -= 1
+    if rem > 0 {
+      sift_down_dense_pairs(
+        keys,
+        pris,
+        rem,
+        keys.unsafe_get(rem),
+        pris.unsafe_get(rem),
+      )
     }
     dst.push((k0, p0))
   }
+  self.clear()
 }
 
 ///|

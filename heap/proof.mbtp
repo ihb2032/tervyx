@@ -1,4 +1,34 @@
 ///|
+predicate heap_is_pow2(cap : Int32) {
+  cap == 16 ||
+  cap == 32 ||
+  cap == 64 ||
+  cap == 128 ||
+  cap == 256 ||
+  cap == 512 ||
+  cap == 1024 ||
+  cap == 2048 ||
+  cap == 4096 ||
+  cap == 8192 ||
+  cap == 16384 ||
+  cap == 32768 ||
+  cap == 65536 ||
+  cap == 131072 ||
+  cap == 262144 ||
+  cap == 524288 ||
+  cap == 1048576 ||
+  cap == 2097152 ||
+  cap == 4194304 ||
+  cap == 8388608 ||
+  cap == 16777216 ||
+  cap == 33554432 ||
+  cap == 67108864 ||
+  cap == 134217728 ||
+  cap == 268435456 ||
+  cap == 536870912
+}
+
+///|
 predicate dary4_parent_ok(i : Int32, p : Int32) {
   0 <= p && p < i && p == (i - 1) / 4
 }
@@ -24,17 +54,28 @@ predicate heap_next_cap_ok(cur_cap : Int32, min_needed : Int32, res : Int32) {
 }
 
 ///|
-predicate heap_last_parent_ok(len : Int32, p : Int32) {
-  0 <= p && p < len && p * 4 + 1 < len && (p + 1) * 4 + 1 >= len
+predicate heap_reserve_target_ok(
+  len : Int32,
+  additional : Int32,
+  max_cap : Int32,
+  res : Int32,
+) {
+  len <= res &&
+  res <= max_cap &&
+  (if additional <= 0 {
+    res == len
+  } else {
+    if additional >= max_cap - len {
+      res == max_cap
+    } else {
+      res == len + additional
+    }
+  })
 }
 
 ///|
-fn heap_index_measure(cur : Int32, target : Int32) -> Int32 {
-  if cur >= target {
-    0
-  } else {
-    target - cur
-  }
+predicate heap_last_parent_ok(len : Int32, p : Int32) {
+  0 <= p && p < len && p * 4 + 1 < len && (p + 1) * 4 + 1 >= len
 }
 
 ///|
@@ -42,7 +83,12 @@ predicate heap_index_cap_ok(min_entries : Int32, res : Int32) {
   if min_entries <= 0 {
     res == 0
   } else {
-    res >= 16 && res >= min_entries * 2 && res <= 536870912
+    heap_is_pow2(res) &&
+    (if min_entries <= 134217728 {
+      res >= min_entries * 2 && res <= 268435456
+    } else {
+      res == 268435456
+    })
   }
 }
 
@@ -66,11 +112,15 @@ predicate heap_probe_dist_ok(
 predicate topk_clamp_k_ok(k : Int32, res : Int32) {
   0 <= res &&
   res <= 268435456 &&
-  (
-    (k <= 0 && res == 0) ||
-    (k > 268435456 && res == 268435456) ||
-    (0 < k && k <= 268435456 && res == k)
-  )
+  (if k <= 0 {
+    res == 0
+  } else {
+    if k > 268435456 {
+      res == 268435456
+    } else {
+      res == k
+    }
+  })
 }
 
 ///|
@@ -85,3 +135,12 @@ predicate topk_next_len_ok(len : Int32, cap : Int32, next_len : Int32) {
     next_len == cap
   })
 }
+
+///|
+lemma dary4_bijection(i : Int32, offset : Int32) where {
+  proof_require: 0 <= i,
+  proof_require: i <= 67108863,
+  proof_require: 0 <= offset,
+  proof_require: offset < 4,
+  proof_ensure: (i * 4 + 1 + offset - 1) / 4 == i,
+} {}
