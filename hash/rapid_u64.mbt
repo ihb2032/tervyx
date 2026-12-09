@@ -55,6 +55,7 @@ fn hash_bytes_impl(data : BytesView, seed : UInt64) -> UInt64 {
 }
 
 ///|
+#inline
 fn read_str_u64(raw : String, off : Int32) -> UInt64 {
   raw.unsafe_get(off).to_uint64() |
   (raw.unsafe_get(off + 1).to_uint64() << 16) |

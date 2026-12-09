@@ -19,3 +19,106 @@ predicate bytes_match_inner_ok(
 ) {
   res == bytes_range_matches(haystack, pos, needle, 1, nlen - 1)
 }
+
+///|
+predicate find_byte_from_post(
+  haystack : BytesView,
+  start : Int32,
+  needle : Byte,
+  res : Option[Int32],
+) {
+  match res {
+    Some(idx) =>
+      start <= idx &&
+      idx < haystack.length() &&
+      haystack[idx] == needle &&
+      (∀ j : Int32, start <= j && j < idx → haystack[j] != needle)
+    None =>
+      ∀ j : Int32, start <= j && j < haystack.length() → haystack[j] != needle
+  }
+}
+
+///|
+predicate rfind_byte_prefix_post(
+  haystack : BytesView,
+  stop : Int32,
+  needle : Byte,
+  res : Option[Int32],
+) {
+  match res {
+    Some(idx) =>
+      0 <= idx &&
+      idx < stop &&
+      haystack[idx] == needle &&
+      (∀ j : Int32, idx < j && j < stop → haystack[j] != needle)
+    None => ∀ j : Int32, 0 <= j && j < stop → haystack[j] != needle
+  }
+}
+
+///|
+predicate find_byte2_from_post(
+  haystack : BytesView,
+  start : Int32,
+  b1 : Byte,
+  b2 : Byte,
+  res : Option[Int32],
+) {
+  match res {
+    Some(idx) =>
+      start <= idx &&
+      idx < haystack.length() &&
+      (haystack[idx] == b1 || haystack[idx] == b2) &&
+      (∀ j : Int32,
+        start <= j && j < idx → haystack[j] != b1 && haystack[j] != b2)
+    None =>
+      ∀ j : Int32,
+        start <= j && j < haystack.length() →
+          haystack[j] != b1 && haystack[j] != b2
+  }
+}
+
+///|
+predicate find_byte3_from_post(
+  haystack : BytesView,
+  start : Int32,
+  b1 : Byte,
+  b2 : Byte,
+  b3 : Byte,
+  res : Option[Int32],
+) {
+  match res {
+    Some(idx) =>
+      start <= idx &&
+      idx < haystack.length() &&
+      (haystack[idx] == b1 || haystack[idx] == b2 || haystack[idx] == b3) &&
+      (∀ j : Int32,
+        start <= j && j < idx →
+          haystack[j] != b1 && haystack[j] != b2 && haystack[j] != b3)
+    None =>
+      ∀ j : Int32,
+        start <= j && j < haystack.length() →
+          haystack[j] != b1 && haystack[j] != b2 && haystack[j] != b3
+  }
+}
+
+///|
+predicate is_ascii_byte(b : Byte) {
+  b.to_int() < 128
+}
+
+///|
+predicate find_non_ascii_from_post(
+  data : BytesView,
+  start : Int32,
+  res : Option[Int32],
+) {
+  match res {
+    Some(idx) =>
+      start <= idx &&
+      idx < data.length() &&
+      !is_ascii_byte(data[idx]) &&
+      (∀ j : Int32, start <= j && j < idx → is_ascii_byte(data[j]))
+    None =>
+      ∀ j : Int32, start <= j && j < data.length() → is_ascii_byte(data[j])
+  }
+}

@@ -13,6 +13,7 @@ const CTRL_SENTINEL : Byte = b'\xFF'
 
 ///|
 /// Returns a 16-bit mask of `CTRL_EMPTY` lanes in `ctrl[offset .. offset + 16]`.
+#inline
 pub fn match_empty16(ctrl : FixedArray[Byte], offset : Int32) -> UInt32 {
   let group = @simd.v128_load(ctrl, offset)
   let empty = @simd.i8x16_splat(CTRL_EMPTY)
@@ -23,6 +24,7 @@ pub fn match_empty16(ctrl : FixedArray[Byte], offset : Int32) -> UInt32 {
 /// Returns a 16-bit mask of `CTRL_EMPTY` or `CTRL_DELETED` lanes in
 /// `ctrl[offset .. offset + 16]`, excluding `CTRL_SENTINEL` and full
 /// `0x00..0x7F` tags.
+#inline
 pub fn match_empty_or_deleted16(
   ctrl : FixedArray[Byte],
   offset : Int32,

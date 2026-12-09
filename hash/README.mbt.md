@@ -62,7 +62,7 @@ test {
   let h1 = @hash.RapidHasher()
   let d1 = h1..write_string("user")..write_int(42)..write_byte(b'!').finish()
 
-  let h2 = @hash.RapidHasher::default()
+  let h2 : @hash.RapidHasher = Default::default()
   let d2 = h2..write_string("user")..write_int(42)..write_byte(b'!').finish()
   assert_eq(d1, d2)
 
