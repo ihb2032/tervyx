@@ -2,3 +2,50 @@
 predicate key_is_null(k : Key) {
   k.ver == 0U
 }
+
+///|
+predicate key_is_live(k : Key) {
+  k.ver % 2U == 1U
+}
+
+///|
+predicate key_inv(k : Key) {
+  (k.ver == 0U && k.idx == 0U) || key_is_live(k)
+}
+
+///|
+predicate ver_is_free(v : UInt32) {
+  v >= 0U && v % 2U == 0U
+}
+
+///|
+predicate ver_is_live(v : UInt32) {
+  v >= 1U && v % 2U == 1U
+}
+
+///|
+predicate clamp_nonneg_post(capacity : Int32, res : Int32) {
+  res >= 0 && (capacity >= 0 → res == capacity) && (capacity < 0 → res == 0)
+}
+
+///|
+predicate slot_grow_cap_post(cur_cap : Int32, res : Int32) {
+  res >= 8 &&
+  res <= 1073741824 &&
+  (if cur_cap < 4 {
+    res == 8
+  } else {
+    if cur_cap >= 536870912 {
+      res == 1073741824
+    } else {
+      res == cur_cap * 2 && res > cur_cap
+    }
+  })
+}
+
+///|
+lemma live_ver_nonzero(v : UInt32) where {
+  proof_require: ver_is_live(v),
+  proof_ensure: v != 0U,
+} {
+}

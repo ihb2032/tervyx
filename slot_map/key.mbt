@@ -1,4 +1,18 @@
 ///|
+#inline
+fn clamp_nonneg(
+  capacity : Int32,
+) -> Int32 where {
+  proof_ensure: res => clamp_nonneg_post(capacity, res),
+} {
+  if capacity < 0 {
+    0
+  } else {
+    capacity
+  }
+}
+
+///|
 /// Unboxed generational handle for `SlotMap`, `DenseSlotMap`, and `SecondaryMap`.
 ///
 /// Live keys always carry an odd, non-zero `version`; `Key::null()` has
@@ -22,14 +36,16 @@ pub struct Key {
 
 ///|
 /// Returns the null sentinel key, which never matches any entry in any map.
+#inline
 pub fn Key::null() -> Key where {
-  proof_ensure: res => key_is_null(res) && res.idx == 0U,
+  proof_ensure: res => key_inv(res) && key_is_null(res) && res.idx == 0U,
 } {
   { idx: 0U, ver: 0U, }
 }
 
 ///|
 /// Returns `true` if this key is the null sentinel (`version == 0`).
+#inline
 pub fn Key::is_null(
   self : Key,
 ) -> Bool where {
@@ -40,12 +56,14 @@ pub fn Key::is_null(
 
 ///|
 /// Returns the underlying slot index of this key.
+#inline
 pub fn Key::index(self : Key) -> Int32 {
   self.idx.reinterpret_as_int()
 }
 
 ///|
 /// Returns the generational version tag of this key.
+#inline
 pub fn Key::version(
   self : Key,
 ) -> UInt32 where {

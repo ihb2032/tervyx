@@ -12,10 +12,10 @@ each lookup, while raw array indices suffer silent ABA aliasing on reuse.
 - **Cross-language design influences**:
   - **Rust (`slotmap` crate)**:
     - `@slot_map.Key`: `#valtype` immutable value handle (`idx : UInt32`, `ver : UInt32`) with zero heap boxing and derived `Eq`, `Compare`, `Hash`, and `@debug.Debug`.
-    - `@slot_map.SlotMap`: Flat `FixedArray` SoA slot storage with intrusive free list (`free_head`) and `insert_with_key` for self-referential objects.
+    - `@slot_map.SlotMap`: Flat `FixedArray` SoA slot storage with intrusive free list (`free_head`) and exception-safe `insert_with_key` (`errdefer` rolls back the reserved slot if the constructor closure raises) for self-referential objects.
     - `@slot_map.DenseSlotMap`: Packs live keys and values into contiguous `keys_arr` / `vals_arr` arrays with `swap-remove`, eliminating hole scanning under heavy fragmentation.
-    - `@slot_map.SecondaryMap`: SoA auxiliary property map keyed by `Key` handles minted by a primary `SlotMap` or `DenseSlotMap`, independently checking generational versions.
-  - **OCaml (`update`) / Rust (`retain`, `extract_if`) / Go (`append_to`, `drain_into`)**: Unified across the 3 arena types (see [api_conventions.md](../api_conventions.md)).
+    - `@slot_map.SecondaryMap`: SoA auxiliary property map keyed by `Key` handles minted by a primary `SlotMap` or `DenseSlotMap`, independently checking generational versions and rejecting stale keys on `SecondaryMap::set` (`cur_ver > key.ver`).
+  - **OCaml (`update`) / Rust (`retain`, `extract_if`) / Go (`append_to`, `drain_into`)**: Unified across the 3 arena types alongside `each` and `to_array` (see [api_conventions.md](../api_conventions.md)).
 - **Rejected alternatives**:
   - **Per-slot heap `Slot[T]` structs with `Option[T]`**: Replaced by flat Structure-of-Arrays (SoA) buffers + `UninitializedArray[T]`, removing both per-slot heap object indirection and redundant `Option` tagging.
 
@@ -33,9 +33,10 @@ each lookup, while raw array indices suffer silent ABA aliasing on reuse.
 
 ## 3. Invariants & Formal Verification
 
-- **Colocated Why3/Z3 formal verification (`slot_map/key.mbt`, `slot_map/slot_map.mbt` + `slot_map/proof.mbtp`, `proof_enabled = true`)**:
+- **Colocated Why3/Z3 formal verification (`slot_map/key.mbt`, `slot_map/slot_map.mbt` + `slot_map/proof.mbtp`, `proof_enabled = true`, 8 proved goals)**:
   - `Key::null`, `Key::is_null`, `Key::version`: Public method contracts proved directly by Z3, establishing sentinel nullness (`ver == 0U && idx == 0U`) and version observation semantics.
-  - `clamp_nonneg` (called directly by `SlotMap`, `DenseSlotMap`, and `SecondaryMap` constructors): Z3 proves negative capacities clamp safely to `0`.
+  - `clamp_nonneg` & `slot_grow_cap`: Z3 proves negative capacities clamp safely to `0` and slot growth stays strictly within `[8, 2^29]` without signed 32-bit overflow.
+  - `next_live_ver`, `next_free_ver`, & `lemma live_ver_nonzero`: Z3 proves odd/even generational version transitions preserve parity (`ver_is_live` / `ver_is_free`) and never wrap a live version onto sentinel `0U`.
   - Scope note: `SlotMap`, `DenseSlotMap`, and `SecondaryMap` contain `mut` fields (outside `moonc-prove 1.0.0-rc1` support); full generational lifecycle, ABA rejection, `DenseSlotMap` swap-remove, and `SecondaryMap` synchronization are covered by randomized differential tests with 100% line coverage.
 
 ## 4. 4-Backend `--release` Benchmarks (WSL2 Local)

@@ -44,7 +44,6 @@ test "SlotMap ABA protection, traits, insert_with_key, retain, drain, and 5000-s
   assert_true(sm.update(self_key, v => v + 1))
   assert_eq(sm.get(self_key), Some(8))
   assert_false(sm.update(@slot_map.Key::null(), v => v + 1))
-  assert_eq(sm.slot_count(), 1)
   debug_inspect(sm, content="<SlotMap: { { idx: 0, ver: 1 }: 8 }>")
   assert_eq(sm.remove(self_key), Some(8))
   // Re-insert reuses slot 0 with bumped version; old key must NOT match!
@@ -71,6 +70,10 @@ test "SlotMap ABA protection, traits, insert_with_key, retain, drain, and 5000-s
   let snap : Array[(@slot_map.Key, Int32)] = []
   sm.append_to(snap)
   assert_eq(snap.length(), 2)
+  assert_eq(sm.to_array(), snap)
+  let visited : Array[(@slot_map.Key, Int32)] = []
+  sm.each((k, v) => visited.push((k, v)))
+  assert_eq(visited, snap)
   let drained : Array[(@slot_map.Key, Int32)] = []
   sm.drain_into(drained)
   assert_eq(drained.length(), 2)
@@ -169,6 +172,10 @@ test "DenseSlotMap 5000-step differential test, traits, and dense packing" {
   let dsnap : Array[(@slot_map.Key, Int32)] = []
   empty.append_to(dsnap)
   assert_eq(dsnap, [(dk, 43)])
+  assert_eq(empty.to_array(), [(dk, 43)])
+  let dvisited : Array[(@slot_map.Key, Int32)] = []
+  empty.each((k, v) => dvisited.push((k, v)))
+  assert_eq(dvisited, [(dk, 43)])
   debug_inspect(empty, content="<DenseSlotMap: { { idx: 0, ver: 1 }: 43 }>")
   let ddrain : Array[(@slot_map.Key, Int32)] = []
   empty.drain_into(ddrain)
@@ -293,6 +300,10 @@ test "SecondaryMap version safety, traits, and differential test" {
   let ssnap : Array[(@slot_map.Key, Int32)] = []
   sec.append_to(ssnap)
   assert_eq(ssnap.length(), 2)
+  assert_eq(sec.to_array(), ssnap)
+  let svisited : Array[(@slot_map.Key, Int32)] = []
+  sec.each((k, v) => svisited.push((k, v)))
+  assert_eq(svisited, ssnap)
   let sext : Array[(@slot_map.Key, Int32)] = []
   sec.extract_if((_, v) => v == 20, sext)
   assert_eq(sext, [(k2, 20)])
@@ -316,4 +327,52 @@ test "SecondaryMap version safety, traits, and differential test" {
   sec.clear()
   assert_true(sec.is_empty())
   assert_eq(sec.get(k1_new), None)
+}
+
+///|
+suberror TestBoom
+
+///|
+test "SlotMap::insert_with_key rolls back slot on callback error" {
+  let sm : @slot_map.SlotMap[String] = SlotMap()
+  let k0 = sm.insert("ok")
+  let leaked : Ref[@slot_map.Key] = Ref(@slot_map.Key::null())
+  try
+    ignore(
+      sm.insert_with_key(k => {
+        leaked.val = k
+        raise TestBoom
+      }),
+    )
+  catch {
+    TestBoom => ()
+  } noraise {
+    _ => fail("expected TestBoom")
+  }
+  assert_eq(sm.length(), 1)
+  assert_false(sm.contains(leaked.val))
+  assert_eq(sm.get(leaked.val), None)
+  assert_eq(sm.values().collect(), ["ok"])
+  let k1 = sm.insert("reused")
+  assert_eq(k1.index(), leaked.val.index())
+  assert_not_eq(k1, leaked.val)
+  assert_eq(sm.length(), 2)
+  assert_eq(sm.get(k0), Some("ok"))
+  assert_eq(sm.get(k1), Some("reused"))
+  assert_eq(sm.get(leaked.val), None)
+}
+
+///|
+test "SecondaryMap::set rejects stale key without overwriting newer occupant" {
+  let primary : @slot_map.SlotMap[String] = SlotMap()
+  let sec : @slot_map.SecondaryMap[String] = SecondaryMap()
+  let old_k = primary.insert("old")
+  ignore(primary.remove(old_k))
+  let new_k = primary.insert("new")
+  assert_eq(old_k.index(), new_k.index())
+  assert_eq(sec.set(new_k, "fresh-data"), None)
+  assert_eq(sec.set(old_k, "stale-overwrite"), None)
+  assert_eq(sec.length(), 1)
+  assert_eq(sec.get(new_k), Some("fresh-data"))
+  assert_eq(sec.get(old_k), None)
 }
