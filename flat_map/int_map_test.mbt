@@ -24,12 +24,12 @@ test "IntMap edge keys (0, min/max Int32), traits, OCaml/Go/Rust APIs, and itera
   assert_eq(m.get(999), None)
   assert_true(m.contains(0))
 
-  // get_or_init, change, update.
+  // get_or_init, change.
   assert_eq(m.get_or_init(0, () => "unused"), "zero")
   assert_eq(m.get_or_init(7, () => "seven"), "seven")
   m.change(8, _ => None)
   assert_false(m.contains(8))
-  m.update(7, prev => prev.unwrap_or("") + "!")
+  m.change(7, prev => Some(prev.unwrap_or("") + "!"))
   assert_eq(m.get(7), Some("seven!"))
   m.change(7, _ => None)
   assert_eq(m.get(7), None)
@@ -56,14 +56,22 @@ test "IntMap edge keys (0, min/max Int32), traits, OCaml/Go/Rust APIs, and itera
   let buf : Array[(Int32, String)] = []
   m.append_to(buf)
   assert_eq(buf.length(), 3)
+  let visited : Array[(Int32, String)] = []
+  m.each((k, v) => visited.push((k, v)))
+  assert_eq(visited, buf)
   m.retain((k, _) => k >= 0)
   assert_eq(m.length(), 2)
   m.reserve(100)
   assert_true(m.capacity() >= 128)
   m.shrink_to_fit()
   assert_eq(m.capacity(), 16)
-  m.clear()
+  let drained : Array[(Int32, String)] = []
+  m.drain_into(drained)
+  assert_eq(drained.length(), 2)
   assert_true(m.is_empty())
+  let empty_drain : Array[(Int32, String)] = []
+  m.drain_into(empty_drain)
+  assert_eq(empty_drain, [])
   m.shrink_to_fit()
   assert_eq(m.capacity(), 0)
 }
@@ -84,7 +92,7 @@ test "IntMap 15000-step randomized differential test against Map" {
       }
       4 => {
         let delta = step % 7
-        im.update(key, prev => prev.unwrap_or(0) + delta)
+        im.change(key, prev => Some(prev.unwrap_or(0) + delta))
         ref_map[key] = ref_map.get(key).unwrap_or(0) + delta
       }
       5 => {

@@ -49,18 +49,21 @@ pub fn[K : Hash + Eq] FlatHashSet::from_iter(iter : Iter[K]) -> FlatHashSet[K] {
 
 ///|
 /// Returns the number of elements in the set in `O(1)` time.
+#inline
 pub fn[K] FlatHashSet::length(self : FlatHashSet[K]) -> Int32 {
   self.inner.length()
 }
 
 ///|
 /// Returns `true` if the set contains no elements.
+#inline
 pub fn[K] FlatHashSet::is_empty(self : FlatHashSet[K]) -> Bool {
   self.inner.is_empty()
 }
 
 ///|
 /// Returns the allocated bucket capacity.
+#inline
 pub fn[K] FlatHashSet::capacity(self : FlatHashSet[K]) -> Int32 {
   self.inner.capacity()
 }
@@ -77,11 +80,21 @@ pub fn[K : Hash + Eq] FlatHashSet::contains(
 ///|
 /// Inserts `key` into the set in amortized `O(1)` time. Returns `true` if `key`
 /// was newly added.
+#owned(key)
 pub fn[K : Hash + Eq] FlatHashSet::insert(
   self : FlatHashSet[K],
   key : K,
 ) -> Bool {
-  self.inner.insert_if_absent(key, ())
+  let inner = self.inner
+  let h = hash_key(key)
+  if inner.cap == 0 {
+    inner.insert_prepared(h, 0, key, ())
+    return true
+  }
+  let pos = inner.find_or_prepare_insert(key, h)
+  guard pos < 0 else { false }
+  inner.insert_prepared(h, -(pos + 1), key, ())
+  true
 }
 
 ///|
@@ -114,22 +127,33 @@ pub fn[K : Hash] FlatHashSet::reserve(
 }
 
 ///|
+/// Shrinks backing storage to the smallest power-of-two capacity that fits
+/// current elements (or `0` if empty).
+pub fn[K : Hash] FlatHashSet::shrink_to_fit(self : FlatHashSet[K]) -> Unit {
+  self.inner.shrink_to_fit()
+}
+
+///|
 /// Removes every element for which `pred(key)` returns `true` and appends the
 /// removed elements into `dst` (combining Rust `extract_if` with Go-style
 /// caller-buffer reuse).
+#locals(pred)
 pub fn[K] FlatHashSet::extract_if(
   self : FlatHashSet[K],
   pred : (K) -> Bool raise?,
   dst : Array[K],
 ) -> Unit raise? {
-  for i in 0..<self.inner.cap {
+  let mut i = 0
+  while i < self.inner.cap {
     if (self.inner.ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
       let k = self.inner.keys_buf[i]
-      if pred(k) {
+      let v0 = self.inner.ver
+      if pred(k) && self.inner.ver == v0 {
         dst.push(k)
         self.inner.erase_slot(i)
       }
     }
+    i += 1
   }
 }
 
@@ -151,7 +175,7 @@ pub fn[K : Hash + Eq] FlatHashSet::union(
 ) -> FlatHashSet[K] {
   let out : FlatHashSet[K] = FlatHashSet(
     [],
-    capacity=self.length() + other.length(),
+    capacity=swiss_reserve_target(self.length(), other.length()),
   )
   for k in self.iter() {
     ignore(out.insert(k))
@@ -228,22 +252,57 @@ pub fn[K : Hash + Eq] FlatHashSet::is_disjoint(
 }
 
 ///|
+/// Visits every element in bucket order without allocating an iterator.
+#locals(f)
+pub fn[K] FlatHashSet::each(
+  self : FlatHashSet[K],
+  f : (K) -> Unit raise?,
+) -> Unit raise? {
+  let ctrl = self.inner.ctrl
+  let keys = self.inner.keys_buf
+  let cap = self.inner.cap
+  for i in 0..<cap {
+    if (ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
+      f(keys[i])
+    }
+  }
+}
+
+///|
 /// Iterates over all elements in bucket order.
 pub fn[K] FlatHashSet::iter(self : FlatHashSet[K]) -> Iter[K] {
   self.inner.keys()
 }
 
 ///|
-/// Appends all elements into `dst` without allocating an intermediate array
-/// (Go-style caller-buffer reuse).
-pub fn[K] FlatHashSet::append_to(self : FlatHashSet[K], dst : Array[K]) -> Unit {
-  let ctrl = self.inner.ctrl
-  let keys = self.inner.keys_buf
-  for i in 0..<self.inner.cap {
+fn[K] flat_hash_set_append_to(src : FlatHashSet[K], dst : Array[K]) -> Unit {
+  guard src.inner.len > 0 else { return }
+  dst.reserve_capacity(dst.length() + src.inner.len)
+  let ctrl = src.inner.ctrl
+  let keys = src.inner.keys_buf
+  for i in 0..<src.inner.cap {
     if (ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
       dst.push(keys[i])
     }
   }
+}
+
+///|
+/// Appends all elements into `dst` without allocating an intermediate array
+/// (Go-style caller-buffer reuse).
+pub fn[K] FlatHashSet::append_to(self : FlatHashSet[K], dst : Array[K]) -> Unit {
+  flat_hash_set_append_to(self, dst)
+}
+
+///|
+/// Moves all elements into `dst` and clears the set while retaining allocated
+/// buckets.
+pub fn[K] FlatHashSet::drain_into(
+  self : FlatHashSet[K],
+  dst : Array[K],
+) -> Unit {
+  flat_hash_set_append_to(self, dst)
+  self.clear()
 }
 
 ///|

@@ -274,9 +274,9 @@ test "FlatHashMap/FlatHashSet/SortedFlatMap OCaml change/update, Go append_to/ra
   })
   assert_true(fm.is_empty())
   for i in 0..<20 {
-    fm.update(i, prev => prev.unwrap_or(0) + i)
+    fm.change(i, prev => Some(prev.unwrap_or(0) + i))
   }
-  fm.update(5, prev => prev.unwrap_or(0) + 100)
+  fm.change(5, prev => Some(prev.unwrap_or(0) + 100))
   assert_eq(fm.get(5), Some(105))
   fm.change(5, _ => None)
   assert_eq(fm.get(5), None)
@@ -291,8 +291,18 @@ test "FlatHashMap/FlatHashSet/SortedFlatMap OCaml change/update, Go append_to/ra
   let buf : Array[(Int32, Int32)] = []
   fm.append_to(buf)
   assert_eq(buf.length(), 10)
+  let fm_each : Array[(Int32, Int32)] = []
+  fm.each((k, v) => fm_each.push((k, v)))
+  assert_eq(fm_each, buf)
+  let fm_drained : Array[(Int32, Int32)] = []
+  fm.drain_into(fm_drained)
+  assert_eq(fm_drained, buf)
+  assert_true(fm.is_empty())
+  let fm_empty_drain : Array[(Int32, Int32)] = []
+  fm.drain_into(fm_empty_drain)
+  assert_eq(fm_empty_drain, [])
 
-  // FlatHashSet: extract_if + append_to.
+  // FlatHashSet: extract_if + append_to + each + drain_into.
   let fs = @flat_map.FlatHashSet([1, 2, 3, 4, 5, 6])
   let removed_set : Array[Int32] = []
   fs.extract_if(k => k > 3, removed_set)
@@ -302,18 +312,30 @@ test "FlatHashMap/FlatHashSet/SortedFlatMap OCaml change/update, Go append_to/ra
   fs.append_to(rest_set)
   rest_set.sort()
   assert_eq(rest_set, [1, 2, 3])
+  let fs_each : Array[Int32] = []
+  fs.each(k => fs_each.push(k))
+  fs_each.sort()
+  assert_eq(fs_each, [1, 2, 3])
+  let fs_drained : Array[Int32] = []
+  fs.drain_into(fs_drained)
+  fs_drained.sort()
+  assert_eq(fs_drained, [1, 2, 3])
+  assert_true(fs.is_empty())
+  let fs_empty_drain : Array[Int32] = []
+  fs.drain_into(fs_empty_drain)
+  assert_eq(fs_empty_drain, [])
 
-  // SortedFlatMap: from_iter, get_or_init, change, update, retain, extract_if, range_into, append_to.
+  // SortedFlatMap: from_iter, get_or_init, change, retain, extract_if, range_into, append_to, each, drain_into.
   let sm : @flat_map.SortedFlatMap[Int32, Int32] = @flat_map.SortedFlatMap::from_iter(
     [(4, 40), (5, 50)].iter(),
   )
   assert_eq(sm.get_or_init(4, () => 999), 40)
   assert_eq(sm.get_or_init(6, () => 60), 60)
   sm.change(10, _ => None)
-  sm.update(2, prev => prev.unwrap_or(0) + 20)
-  sm.update(1, prev => prev.unwrap_or(0) + 10)
-  sm.update(3, prev => prev.unwrap_or(0) + 30)
-  sm.update(2, prev => prev.unwrap_or(0) + 2)
+  sm.change(2, prev => Some(prev.unwrap_or(0) + 20))
+  sm.change(1, prev => Some(prev.unwrap_or(0) + 10))
+  sm.change(3, prev => Some(prev.unwrap_or(0) + 30))
+  sm.change(2, prev => Some(prev.unwrap_or(0) + 2))
   assert_eq(sm.get(2), Some(22))
   sm.change(1, _ => None)
   sm.retain((k, _) => k != 3 && k <= 5)
@@ -327,6 +349,16 @@ test "FlatHashMap/FlatHashSet/SortedFlatMap OCaml change/update, Go append_to/ra
   assert_eq(rbuf, [(2, 22), (5, 50)])
   sm.append_to(rbuf)
   assert_eq(rbuf, [(2, 22), (5, 50), (2, 22), (5, 50)])
+  let sm_each : Array[(Int32, Int32)] = []
+  sm.each((k, v) => sm_each.push((k, v)))
+  assert_eq(sm_each, [(2, 22), (5, 50)])
+  let sm_drained : Array[(Int32, Int32)] = []
+  sm.drain_into(sm_drained)
+  assert_eq(sm_drained, [(2, 22), (5, 50)])
+  assert_true(sm.is_empty())
+  let sm_empty_drain : Array[(Int32, Int32)] = []
+  sm.drain_into(sm_empty_drain)
+  assert_eq(sm_empty_drain, [])
 
   // Edge cases: negative capacity clamp, empty FlatHashSet::clear, removing
   // last SortedFlatMap element, and equal-length inequality comparison.
@@ -343,4 +375,220 @@ test "FlatHashMap/FlatHashSet/SortedFlatMap OCaml change/update, Go append_to/ra
   assert_true(empty_set.is_empty())
   assert_false(@flat_map.SortedFlatMap([(1, 10)]) == SortedFlatMap([(1, 20)]))
   assert_false(@flat_map.SortedFlatMap([(1, 10)]) == SortedFlatMap([(2, 10)]))
+}
+
+///|
+suberror FlatMapTestBoom {
+  Boom
+}
+
+///|
+test "FlatHashSet shrink_to_fit, callback re-entrancy, and SortedFlatMap error safety" {
+  // FlatHashSet::shrink_to_fit
+  let hs : @flat_map.FlatHashSet[Int32] = FlatHashSet([], capacity=128)
+  for i in 0..<20 {
+    ignore(hs.insert(i))
+  }
+  assert_true(hs.capacity() >= 128)
+  hs.shrink_to_fit()
+  assert_eq(hs.capacity(), 32)
+  assert_eq(hs.length(), 20)
+  hs.clear()
+  hs.shrink_to_fit()
+  assert_eq(hs.capacity(), 0)
+
+  // FlatHashMap callback re-entrancy: get_or_init + change + retain + extract_if.
+  let fm : @flat_map.FlatHashMap[Int32, Int32] = FlatHashMap([(1, 10), (2, 20)])
+  let v = fm.get_or_init(3, () => {
+    for i in 100..<140 {
+      ignore(fm.set(i, i))
+    }
+    30
+  })
+  assert_eq(v, 30)
+  assert_eq(fm.get(3), Some(30))
+  fm.change(1, prev => {
+    for i in 200..<260 {
+      ignore(fm.set(i, i))
+    }
+    Some(prev.unwrap_or(0) + 1)
+  })
+  assert_eq(fm.get(1), Some(11))
+  fm.change(2, _ => {
+    ignore(fm.set(300, 300))
+    None
+  })
+  assert_eq(fm.get(2), None)
+  fm.change(4, _ => {
+    ignore(fm.set(301, 301))
+    Some(40)
+  })
+  assert_eq(fm.get(4), Some(40))
+  fm.retain((k, _) => {
+    if k == 1 {
+      fm.clear()
+      fm.shrink_to_fit()
+    }
+    false
+  })
+  assert_true(fm.is_empty())
+  ignore(fm.set(1, 10))
+  ignore(fm.set(2, 20))
+  let fext : Array[(Int32, Int32)] = []
+  fm.extract_if(
+    (_, _) => {
+      fm.clear()
+      fm.shrink_to_fit()
+      true
+    },
+    fext,
+  )
+  assert_true(fm.is_empty())
+  let hs2 = @flat_map.FlatHashSet([1, 2, 3])
+  let hsext : Array[Int32] = []
+  hs2.extract_if(
+    _ => {
+      hs2.clear()
+      hs2.shrink_to_fit()
+      true
+    },
+    hsext,
+  )
+  assert_true(hs2.is_empty())
+
+  // IntMap callback re-entrancy.
+  let im = @flat_map.IntMap([(1, 10), (2, 20)])
+  assert_eq(
+    im.get_or_init(3, () => {
+      for i in 100..<140 {
+        ignore(im.set(i, i))
+      }
+      30
+    }),
+    30,
+  )
+  assert_eq(im.get(3), Some(30))
+  im.change(1, prev => {
+    ignore(im.set(200, 200))
+    Some(prev.unwrap_or(0) + 1)
+  })
+  assert_eq(im.get(1), Some(11))
+  im.change(2, _ => {
+    ignore(im.set(201, 201))
+    None
+  })
+  assert_eq(im.get(2), None)
+  im.change(4, _ => {
+    ignore(im.set(202, 202))
+    Some(40)
+  })
+  assert_eq(im.get(4), Some(40))
+  im.retain((_, _) => {
+    im.clear()
+    im.shrink_to_fit()
+    false
+  })
+  assert_true(im.is_empty())
+  ignore(im.set(1, 10))
+  let iext : Array[(Int32, Int32)] = []
+  im.extract_if(
+    (_, _) => {
+      im.clear()
+      im.shrink_to_fit()
+      true
+    },
+    iext,
+  )
+  assert_true(im.is_empty())
+
+  // IntSet re-entrant retain/extract_if.
+  let iset = @flat_map.IntSet([1, 2, 3])
+  iset.retain(_ => {
+    iset.clear()
+    iset.shrink_to_fit()
+    false
+  })
+  assert_true(iset.is_empty())
+  ignore(iset.insert(1))
+  let isext : Array[Int32] = []
+  iset.extract_if(
+    _ => {
+      iset.clear()
+      iset.shrink_to_fit()
+      true
+    },
+    isext,
+  )
+  assert_true(iset.is_empty())
+
+  // SortedFlatMap re-entrancy + raising retain/extract_if backshift.
+  let sm = @flat_map.SortedFlatMap([(2, 20), (4, 40)])
+  assert_eq(
+    sm.get_or_init(3, () => {
+      ignore(sm.set(1, 10))
+      30
+    }),
+    30,
+  )
+  assert_eq(sm.to_array(), [(1, 10), (2, 20), (3, 30), (4, 40)])
+  sm.change(2, prev => {
+    ignore(sm.set(0, 0))
+    Some(prev.unwrap_or(0) + 2)
+  })
+  assert_eq(sm.get(2), Some(22))
+  sm.change(3, _ => {
+    ignore(sm.set(-1, -1))
+    None
+  })
+  assert_eq(sm.get(3), None)
+  sm.change(5, _ => {
+    ignore(sm.set(-2, -2))
+    Some(50)
+  })
+  assert_eq(sm.get(5), Some(50))
+
+  // SortedFlatMap::retain raising predicate preserves sorted invariant & untested suffix.
+  let sm2 = @flat_map.SortedFlatMap([
+    (1, 10),
+    (2, 20),
+    (3, 30),
+    (4, 40),
+    (5, 50),
+  ])
+  let mut caught_ret = false
+  sm2.retain((k, _) => {
+    if k == 3 {
+      raise FlatMapTestBoom::Boom
+    }
+    k % 2 == 1
+  }) catch {
+    Boom => caught_ret = true
+  }
+  assert_true(caught_ret)
+  assert_eq(sm2.to_array(), [(1, 10), (3, 30), (4, 40), (5, 50)])
+
+  // SortedFlatMap::extract_if raising predicate preserves sorted invariant & untested suffix.
+  let sm3 = @flat_map.SortedFlatMap([
+    (1, 10),
+    (2, 20),
+    (3, 30),
+    (4, 40),
+    (5, 50),
+  ])
+  let ext3 : Array[(Int32, Int32)] = []
+  let mut caught_ext = false
+  sm3.extract_if(
+    (k, _) => {
+      if k == 3 {
+        raise FlatMapTestBoom::Boom
+      }
+      k % 2 == 0
+    },
+    ext3,
+  ) catch {
+    Boom => caught_ext = true
+  }
+  assert_true(caught_ext)
+  assert_eq(ext3, [(2, 20)])
+  assert_eq(sm3.to_array(), [(1, 10), (3, 30), (4, 40), (5, 50)])
 }

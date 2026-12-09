@@ -5,6 +5,7 @@
 // Occupied slots satisfy `(ctrl[i] & 0x80) == 0`.
 
 ///|
+#inline
 fn hash_int_set_key(key : Int32) -> UInt32 {
   // Single-multiply Murmur3 finalizer step: avoids strided-key clustering
   // (e.g. `i * 17`, `i * 1024`) while staying in 1 32-bit multiply across
@@ -42,6 +43,7 @@ pub struct IntSet {
   priv mut mask : Int32
   priv mut len : Int32
   priv mut growth_left : Int32
+  priv mut ver : Int32
 }
 
 ///|
@@ -55,6 +57,7 @@ fn IntSet::empty(capacity~ : Int32 = 0) -> IntSet {
       mask: 0,
       len: 0,
       growth_left: 0,
+      ver: 0,
     }
   } else {
     {
@@ -64,6 +67,7 @@ fn IntSet::empty(capacity~ : Int32 = 0) -> IntSet {
       mask: cap - 1,
       len: 0,
       growth_left: max_load_for(cap),
+      ver: 0,
     }
   }
 }
@@ -95,18 +99,21 @@ pub fn IntSet::from_iter(iter : Iter[Int32]) -> IntSet {
 
 ///|
 /// Returns the number of elements in the set in `O(1)` time.
+#inline
 pub fn IntSet::length(self : IntSet) -> Int32 {
   self.len
 }
 
 ///|
 /// Returns `true` if the set contains no elements.
+#inline
 pub fn IntSet::is_empty(self : IntSet) -> Bool {
   self.len == 0
 }
 
 ///|
 /// Returns the number of allocated bucket slots (`0` or a power of two `>= 16`).
+#inline
 pub fn IntSet::capacity(self : IntSet) -> Int32 {
   self.cap
 }
@@ -121,6 +128,7 @@ fn IntSet::set_ctrl(self : IntSet, idx : Int32, tag : Byte) -> Unit {
 }
 
 ///|
+#inline(never)
 fn IntSet::rehash(self : IntSet, new_cap : Int32) -> Unit {
   let old_ctrl = self.ctrl
   let old_keys = self.keys_buf
@@ -130,11 +138,12 @@ fn IntSet::rehash(self : IntSet, new_cap : Int32) -> Unit {
   self.cap = new_cap
   self.mask = new_cap - 1
   self.growth_left = max_load_for(new_cap) - self.len
+  self.ver += 1
   for i in 0..<old_cap {
     if (old_ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
       let k = old_keys.unsafe_get(i)
       let h = hash_int_set_key(k)
-      let dst = self.find_insert_slot(h)
+      let dst = find_insert_slot_raw(self.ctrl, self.mask, h)
       self.set_ctrl(dst, h2_tag(h))
       self.keys_buf.unsafe_set(dst, k)
     }
@@ -142,15 +151,12 @@ fn IntSet::rehash(self : IntSet, new_cap : Int32) -> Unit {
 }
 
 ///|
+#inline
 fn IntSet::ensure_space_for_insert(self : IntSet) -> Unit {
   if self.cap == 0 {
     self.rehash(16)
   } else if self.growth_left == 0 {
-    if self.len < max_load_for(self.cap) / 2 {
-      self.rehash(self.cap)
-    } else {
-      self.rehash(self.cap << 1)
-    }
+    self.rehash(swiss_next_growth_cap(self.cap, self.len))
   }
 }
 
@@ -163,6 +169,7 @@ fn IntSet::erase_slot(self : IntSet, idx : Int32) -> Unit {
     self.set_ctrl(idx, CTRL_DELETED)
   }
   self.len -= 1
+  self.ver += 1
 }
 
 ///|
@@ -170,7 +177,7 @@ fn IntSet::erase_slot(self : IntSet, idx : Int32) -> Unit {
 /// reallocating.
 pub fn IntSet::reserve(self : IntSet, additional : Int32) -> Unit {
   guard additional > 0 else { () }
-  let required = self.len + additional
+  let required = swiss_reserve_target(self.len, additional)
   let target_cap = next_pow2_cap(required)
   if target_cap > self.cap {
     self.rehash(target_cap)
@@ -189,6 +196,7 @@ pub fn IntSet::shrink_to_fit(self : IntSet) -> Unit {
     self.cap = 0
     self.mask = 0
     self.growth_left = 0
+    self.ver += 1
   }
   let target_cap = next_pow2_cap(self.len)
   if target_cap < self.cap {
@@ -200,7 +208,8 @@ pub fn IntSet::shrink_to_fit(self : IntSet) -> Unit {
 /// Returns `true` if `key` is present in the set in expected `O(1)` time.
 pub fn IntSet::contains(self : IntSet, key : Int32) -> Bool {
   guard self.len > 0 else { false }
-  self.find_slot(key, hash_int_set_key(key)) >= 0
+  find_int_slot(self.ctrl, self.keys_buf, self.mask, key, hash_int_set_key(key)) >=
+  0
 }
 
 ///|
@@ -208,11 +217,12 @@ fn IntSet::insert_unique_hashed(self : IntSet, key : Int32, h : UInt32) -> Unit 
   if self.growth_left == 0 {
     self.ensure_space_for_insert()
   }
-  let idx = self.find_insert_slot(h)
+  let idx = find_insert_slot_raw(self.ctrl, self.mask, h)
   self.growth_left -= 1
   self.set_ctrl(idx, h2_tag(h))
   self.keys_buf.unsafe_set(idx, key)
   self.len += 1
+  self.ver += 1
 }
 
 ///|
@@ -224,7 +234,7 @@ fn IntSet::insert_prepared(
 ) -> Unit {
   let idx = if self.growth_left == 0 {
     self.ensure_space_for_insert()
-    self.find_insert_slot(h)
+    find_insert_slot_raw(self.ctrl, self.mask, h)
   } else {
     prepared_idx
   }
@@ -234,6 +244,7 @@ fn IntSet::insert_prepared(
   self.set_ctrl(idx, h2_tag(h))
   self.keys_buf.unsafe_set(idx, key)
   self.len += 1
+  self.ver += 1
 }
 
 ///|
@@ -245,7 +256,13 @@ pub fn IntSet::insert(self : IntSet, key : Int32) -> Bool {
     self.insert_prepared(h, 0, key)
     return true
   }
-  let pos = self.find_or_prepare_insert(key, h)
+  let pos = find_or_prepare_int_insert(
+    self.ctrl,
+    self.keys_buf,
+    self.mask,
+    key,
+    h,
+  )
   if pos >= 0 {
     return false
   }
@@ -258,7 +275,13 @@ pub fn IntSet::insert(self : IntSet, key : Int32) -> Bool {
 /// was present.
 pub fn IntSet::remove(self : IntSet, key : Int32) -> Bool {
   guard self.len > 0 else { false }
-  let idx = self.find_slot(key, hash_int_set_key(key))
+  let idx = find_int_slot(
+    self.ctrl,
+    self.keys_buf,
+    self.mask,
+    key,
+    hash_int_set_key(key),
+  )
   guard idx >= 0 else { false }
   self.erase_slot(idx)
   true
@@ -272,41 +295,50 @@ pub fn IntSet::clear(self : IntSet) -> Unit {
   self.ctrl.fill(CTRL_EMPTY)
   self.len = 0
   self.growth_left = max_load_for(self.cap)
+  self.ver += 1
 }
 
 ///|
 /// Removes every element for which `pred(key)` returns `true` and appends the
 /// removed elements into `dst` (combining Rust `extract_if` with Go-style
 /// caller-buffer reuse).
+#locals(pred)
 pub fn IntSet::extract_if(
   self : IntSet,
   pred : (Int32) -> Bool raise?,
   dst : Array[Int32],
 ) -> Unit raise? {
-  for i in 0..<self.cap {
+  let mut i = 0
+  while i < self.cap {
     if (self.ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
       let k = self.keys_buf.unsafe_get(i)
-      if pred(k) {
+      let v0 = self.ver
+      if pred(k) && self.ver == v0 {
         dst.push(k)
         self.erase_slot(i)
       }
     }
+    i += 1
   }
 }
 
 ///|
 /// Retains only elements for which `pred(key)` returns `true`.
+#locals(pred)
 pub fn IntSet::retain(
   self : IntSet,
   pred : (Int32) -> Bool raise?,
 ) -> Unit raise? {
-  for i in 0..<self.cap {
+  let mut i = 0
+  while i < self.cap {
     if (self.ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
       let k = self.keys_buf.unsafe_get(i)
-      if !pred(k) {
+      let v0 = self.ver
+      if !pred(k) && self.ver == v0 {
         self.erase_slot(i)
       }
     }
+    i += 1
   }
 }
 
@@ -314,7 +346,7 @@ pub fn IntSet::retain(
 /// Returns a new `IntSet` containing all elements present in either `self` or
 /// `other`.
 pub fn IntSet::union(self : IntSet, other : IntSet) -> IntSet {
-  let out = IntSet::empty(capacity=self.len + other.len)
+  let out = IntSet::empty(capacity=swiss_reserve_target(self.len, other.len))
   let c1 = self.ctrl
   let k1 = self.keys_buf
   for i in 0..<self.cap {
@@ -363,7 +395,7 @@ pub fn IntSet::intersection(self : IntSet, other : IntSet) -> IntSet {
     if (ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
       let k = keys.unsafe_get(i)
       let h = hash_int_set_key(k)
-      if large.find_slot(k, h) >= 0 {
+      if find_int_slot(large.ctrl, large.keys_buf, large.mask, k, h) >= 0 {
         if out.cap == 0 {
           out.rehash(next_pow2_cap(init_hint))
         }
@@ -387,7 +419,8 @@ pub fn IntSet::difference(self : IntSet, other : IntSet) -> IntSet {
     if (ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
       let k = keys.unsafe_get(i)
       let h = hash_int_set_key(k)
-      if other.len == 0 || other.find_slot(k, h) < 0 {
+      if other.len == 0 ||
+        find_int_slot(other.ctrl, other.keys_buf, other.mask, k, h) < 0 {
         if out.cap == 0 {
           out.rehash(next_pow2_cap(init_hint))
         }
@@ -432,6 +465,7 @@ pub fn IntSet::is_disjoint(self : IntSet, other : IntSet) -> Bool {
 
 ///|
 /// Visits every element in bucket order.
+#locals(f)
 pub fn IntSet::each(self : IntSet, f : (Int32) -> Unit raise?) -> Unit raise? {
   let ctrl = self.ctrl
   let keys = self.keys_buf
@@ -462,14 +496,12 @@ pub fn IntSet::iter(self : IntSet) -> Iter[Int32] {
 }
 
 ///|
-/// Appends all elements into `dst` without allocating an intermediate array
-/// (Go-style caller-buffer reuse).
-pub fn IntSet::append_to(self : IntSet, dst : Array[Int32]) -> Unit {
-  guard self.len > 0 else { return }
-  dst.reserve_capacity(dst.length() + self.len)
-  let ctrl = self.ctrl
-  let keys = self.keys_buf
-  for i in 0..<self.cap {
+fn int_set_append_to(src : IntSet, dst : Array[Int32]) -> Unit {
+  guard src.len > 0 else { return }
+  dst.reserve_capacity(dst.length() + src.len)
+  let ctrl = src.ctrl
+  let keys = src.keys_buf
+  for i in 0..<src.cap {
     if (ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
       dst.push(keys.unsafe_get(i))
     }
@@ -477,21 +509,18 @@ pub fn IntSet::append_to(self : IntSet, dst : Array[Int32]) -> Unit {
 }
 
 ///|
+/// Appends all elements into `dst` without allocating an intermediate array
+/// (Go-style caller-buffer reuse).
+pub fn IntSet::append_to(self : IntSet, dst : Array[Int32]) -> Unit {
+  int_set_append_to(self, dst)
+}
+
+///|
 /// Drains all elements into `dst` and leaves `self` empty while preserving
 /// allocated bucket capacity.
 pub fn IntSet::drain_into(self : IntSet, dst : Array[Int32]) -> Unit {
-  guard self.len > 0 else { return }
-  dst.reserve_capacity(dst.length() + self.len)
-  let ctrl = self.ctrl
-  let keys = self.keys_buf
-  for i in 0..<self.cap {
-    if (ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
-      dst.push(keys.unsafe_get(i))
-    }
-  }
-  self.ctrl.fill(CTRL_EMPTY)
-  self.len = 0
-  self.growth_left = max_load_for(self.cap)
+  int_set_append_to(self, dst)
+  self.clear()
 }
 
 ///|

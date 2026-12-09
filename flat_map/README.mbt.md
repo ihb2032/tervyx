@@ -26,7 +26,7 @@ strategies, Why3/Z3 verification, and 4-backend benchmarks.
 
 ## Usage
 
-### SwissTable `FlatHashMap` & Atomic `change` / `update`
+### SwissTable `FlatHashMap` & Atomic `change`
 
 ```mbt check
 ///|
@@ -46,7 +46,7 @@ test {
 ///|
 test {
   let counts = @flat_map.IntMap([(1, 10), (2, 20)])
-  counts.update(1, prev => prev.unwrap_or(0) + 5)
+  counts.change(1, prev => Some(prev.unwrap_or(0) + 5))
   assert_eq(counts.get(1), Some(15))
 
   let ids1 = @flat_map.IntSet([1, 2, 3])

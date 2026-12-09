@@ -5,6 +5,7 @@
 // vals_buf.length()`. Occupied slots satisfy `(ctrl[i] & 0x80) == 0`.
 
 ///|
+#inline
 fn hash_int32(key : Int32) -> UInt32 {
   // Single-multiply 32-bit Fibonacci/bijection mixer: mixes all 32 input bits
   // into both H1 (upper bits) and H2 (low 7 bits) natively in 32-bit registers
@@ -29,7 +30,7 @@ fn hash_int32(key : Int32) -> UInt32 {
 /// test {
 ///   let m = @flat_map.IntMap([(0, "zero"), (42, "answer")])
 ///   debug_inspect(m.get(0), content="Some(\"zero\")")
-///   m.update(42, prev => prev.unwrap_or("") + "!")
+///   m.change(42, prev => Some(prev.unwrap_or("") + "!"))
 ///   debug_inspect(m.get(42), content="Some(\"answer!\")")
 /// }
 /// ```
@@ -41,6 +42,7 @@ pub struct IntMap[V] {
   priv mut mask : Int32
   priv mut len : Int32
   priv mut growth_left : Int32
+  priv mut ver : Int32
 }
 
 ///|
@@ -55,6 +57,7 @@ fn[V] IntMap::empty(capacity~ : Int32 = 0) -> IntMap[V] {
       mask: 0,
       len: 0,
       growth_left: 0,
+      ver: 0,
     }
   } else {
     {
@@ -65,6 +68,7 @@ fn[V] IntMap::empty(capacity~ : Int32 = 0) -> IntMap[V] {
       mask: cap - 1,
       len: 0,
       growth_left: max_load_for(cap),
+      ver: 0,
     }
   }
 }
@@ -102,23 +106,27 @@ pub fn[V] IntMap::from_iter(iter : Iter[(Int32, V)]) -> IntMap[V] {
 
 ///|
 /// Returns the number of entries stored in this map in `O(1)` time.
+#inline
 pub fn[V] IntMap::length(self : IntMap[V]) -> Int32 {
   self.len
 }
 
 ///|
 /// Returns `true` if the map contains no entries.
+#inline
 pub fn[V] IntMap::is_empty(self : IntMap[V]) -> Bool {
   self.len == 0
 }
 
 ///|
 /// Returns the number of allocated bucket slots (`0` or a power of two `>= 16`).
+#inline
 pub fn[V] IntMap::capacity(self : IntMap[V]) -> Int32 {
   self.cap
 }
 
 ///|
+#inline
 fn[V] IntMap::set_ctrl(self : IntMap[V], idx : Int32, tag : Byte) -> Unit {
   self.ctrl.unsafe_set(idx, tag)
   if idx < GROUP_WIDTH {
@@ -127,6 +135,7 @@ fn[V] IntMap::set_ctrl(self : IntMap[V], idx : Int32, tag : Byte) -> Unit {
 }
 
 ///|
+#inline(never)
 fn[V] IntMap::rehash(self : IntMap[V], new_cap : Int32) -> Unit {
   let old_ctrl = self.ctrl
   let old_keys = self.keys_buf
@@ -138,11 +147,12 @@ fn[V] IntMap::rehash(self : IntMap[V], new_cap : Int32) -> Unit {
   self.cap = new_cap
   self.mask = new_cap - 1
   self.growth_left = max_load_for(new_cap) - self.len
+  self.ver += 1
   for i in 0..<old_cap {
     if (old_ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
       let k = old_keys.unsafe_get(i)
       let h = hash_int32(k)
-      let dst = self.find_insert_slot(h)
+      let dst = find_insert_slot_raw(self.ctrl, self.mask, h)
       self.set_ctrl(dst, h2_tag(h))
       self.keys_buf.unsafe_set(dst, k)
       self.vals_buf[dst] = old_vals[i]
@@ -151,15 +161,12 @@ fn[V] IntMap::rehash(self : IntMap[V], new_cap : Int32) -> Unit {
 }
 
 ///|
+#inline
 fn[V] IntMap::ensure_space_for_insert(self : IntMap[V]) -> Unit {
   if self.cap == 0 {
     self.rehash(16)
   } else if self.growth_left == 0 {
-    if self.len < max_load_for(self.cap) / 2 {
-      self.rehash(self.cap)
-    } else {
-      self.rehash(self.cap << 1)
-    }
+    self.rehash(swiss_next_growth_cap(self.cap, self.len))
   }
 }
 
@@ -172,6 +179,7 @@ fn[V] IntMap::erase_slot(self : IntMap[V], idx : Int32) -> Unit {
     self.set_ctrl(idx, CTRL_DELETED)
   }
   self.len -= 1
+  self.ver += 1
 }
 
 ///|
@@ -179,7 +187,7 @@ fn[V] IntMap::erase_slot(self : IntMap[V], idx : Int32) -> Unit {
 /// reallocating.
 pub fn[V] IntMap::reserve(self : IntMap[V], additional : Int32) -> Unit {
   guard additional > 0 else { () }
-  let required = self.len + additional
+  let required = swiss_reserve_target(self.len, additional)
   let target_cap = next_pow2_cap(required)
   if target_cap > self.cap {
     self.rehash(target_cap)
@@ -199,6 +207,7 @@ pub fn[V] IntMap::shrink_to_fit(self : IntMap[V]) -> Unit {
     self.cap = 0
     self.mask = 0
     self.growth_left = 0
+    self.ver += 1
   }
   let target_cap = next_pow2_cap(self.len)
   if target_cap < self.cap {
@@ -210,7 +219,7 @@ pub fn[V] IntMap::shrink_to_fit(self : IntMap[V]) -> Unit {
 /// Returns `true` if `key` exists in this map in expected `O(1)` time.
 pub fn[V] IntMap::contains(self : IntMap[V], key : Int32) -> Bool {
   guard self.len > 0 else { false }
-  self.find_slot(key, hash_int32(key)) >= 0
+  find_int_slot(self.ctrl, self.keys_buf, self.mask, key, hash_int32(key)) >= 0
 }
 
 ///|
@@ -218,7 +227,13 @@ pub fn[V] IntMap::contains(self : IntMap[V], key : Int32) -> Bool {
 /// if absent.
 pub fn[V] IntMap::get(self : IntMap[V], key : Int32) -> V? {
   guard self.len > 0 else { None }
-  let idx = self.find_slot(key, hash_int32(key))
+  let idx = find_int_slot(
+    self.ctrl,
+    self.keys_buf,
+    self.mask,
+    key,
+    hash_int32(key),
+  )
   if idx >= 0 {
     Some(self.vals_buf[idx])
   } else {
@@ -236,7 +251,7 @@ fn[V] IntMap::insert_prepared(
 ) -> Unit {
   let idx = if self.growth_left == 0 {
     self.ensure_space_for_insert()
-    self.find_insert_slot(h)
+    find_insert_slot_raw(self.ctrl, self.mask, h)
   } else {
     prepared_idx
   }
@@ -247,18 +262,26 @@ fn[V] IntMap::insert_prepared(
   self.keys_buf.unsafe_set(idx, key)
   self.vals_buf[idx] = val
   self.len += 1
+  self.ver += 1
 }
 
 ///|
 /// Inserts or updates `key` with `value` in amortized `O(1)` time, returning
 /// the previous value if `key` was already present.
+#owned(value)
 pub fn[V] IntMap::set(self : IntMap[V], key : Int32, value : V) -> V? {
   let h = hash_int32(key)
   if self.cap == 0 {
     self.insert_prepared(h, 0, key, value)
     return None
   }
-  let pos = self.find_or_prepare_insert(key, h)
+  let pos = find_or_prepare_int_insert(
+    self.ctrl,
+    self.keys_buf,
+    self.mask,
+    key,
+    h,
+  )
   if pos >= 0 {
     let prev = self.vals_buf[pos]
     self.vals_buf[pos] = value
@@ -271,61 +294,76 @@ pub fn[V] IntMap::set(self : IntMap[V], key : Int32, value : V) -> V? {
 ///|
 /// Returns the existing value for `key`, or computes and inserts `init()` if
 /// absent.
+#locals(init)
 pub fn[V] IntMap::get_or_init(
   self : IntMap[V],
   key : Int32,
   init : () -> V raise?,
 ) -> V raise? {
   let h = hash_int32(key)
-  if self.cap == 0 {
-    let val = init()
-    self.insert_prepared(h, 0, key, val)
-    return val
+  let prepared = if self.cap == 0 {
+    0
+  } else {
+    let pos = find_or_prepare_int_insert(
+      self.ctrl,
+      self.keys_buf,
+      self.mask,
+      key,
+      h,
+    )
+    if pos >= 0 {
+      return self.vals_buf[pos]
+    }
+    -(pos + 1)
   }
-  let pos = self.find_or_prepare_insert(key, h)
-  if pos >= 0 {
-    return self.vals_buf[pos]
-  }
+  let v0 = self.ver
   let val = init()
-  self.insert_prepared(h, -(pos + 1), key, val)
+  if self.ver == v0 {
+    self.insert_prepared(h, prepared, key, val)
+  } else {
+    ignore(self.set(key, val))
+  }
   val
 }
 
 ///|
 /// Atomically inspects, inserts, updates, or deletes `key` in a single hash
 /// probe (inspired by OCaml Jane Street `Core` `Map.change`).
+#locals(f)
 pub fn[V] IntMap::change(
   self : IntMap[V],
   key : Int32,
   f : (V?) -> V? raise?,
 ) -> Unit raise? {
   let h = hash_int32(key)
-  if self.cap == 0 {
-    if f(None) is Some(val) {
-      self.insert_prepared(h, 0, key, val)
-    }
-    return
+  let pos = if self.cap == 0 {
+    -1
+  } else {
+    find_or_prepare_int_insert(self.ctrl, self.keys_buf, self.mask, key, h)
   }
-  let pos = self.find_or_prepare_insert(key, h)
+  let v0 = self.ver
   if pos >= 0 {
     match f(Some(self.vals_buf[pos])) {
-      Some(val) => self.vals_buf[pos] = val
-      None => self.erase_slot(pos)
+      Some(val) =>
+        if self.ver == v0 {
+          self.vals_buf[pos] = val
+        } else {
+          ignore(self.set(key, val))
+        }
+      None =>
+        if self.ver == v0 {
+          self.erase_slot(pos)
+        } else {
+          ignore(self.remove(key))
+        }
     }
   } else if f(None) is Some(val) {
-    self.insert_prepared(h, -(pos + 1), key, val)
+    if self.ver == v0 {
+      self.insert_prepared(h, -(pos + 1), key, val)
+    } else {
+      ignore(self.set(key, val))
+    }
   }
-}
-
-///|
-/// Inserts or updates `key` in a single hash probe using `f(current_value)`
-/// (inspired by OCaml Jane Street `Core` `Map.update`).
-pub fn[V] IntMap::update(
-  self : IntMap[V],
-  key : Int32,
-  f : (V?) -> V raise?,
-) -> Unit raise? {
-  self.change(key, prev => Some(f(prev)))
 }
 
 ///|
@@ -333,7 +371,13 @@ pub fn[V] IntMap::update(
 /// `None` if absent.
 pub fn[V] IntMap::remove(self : IntMap[V], key : Int32) -> V? {
   guard self.len > 0 else { None }
-  let idx = self.find_slot(key, hash_int32(key))
+  let idx = find_int_slot(
+    self.ctrl,
+    self.keys_buf,
+    self.mask,
+    key,
+    hash_int32(key),
+  )
   guard idx >= 0 else { None }
   let prev = self.vals_buf[idx]
   self.erase_slot(idx)
@@ -348,41 +392,69 @@ pub fn[V] IntMap::clear(self : IntMap[V]) -> Unit {
   self.vals_buf = UninitializedArray::make(self.cap)
   self.len = 0
   self.growth_left = max_load_for(self.cap)
+  self.ver += 1
 }
 
 ///|
 /// Removes every entry for which `pred(key, value)` returns `true` and appends
 /// the removed `(key, value)` pairs into `dst`.
+#locals(pred)
 pub fn[V] IntMap::extract_if(
   self : IntMap[V],
   pred : (Int32, V) -> Bool raise?,
   dst : Array[(Int32, V)],
 ) -> Unit raise? {
-  for i in 0..<self.cap {
+  let mut i = 0
+  while i < self.cap {
     if (self.ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
       let k = self.keys_buf.unsafe_get(i)
       let v = self.vals_buf[i]
-      if pred(k, v) {
+      let v0 = self.ver
+      if pred(k, v) && self.ver == v0 {
         dst.push((k, v))
         self.erase_slot(i)
       }
     }
+    i += 1
   }
 }
 
 ///|
 /// Retains only entries for which `pred(key, value)` returns `true`.
+#locals(pred)
 pub fn[V] IntMap::retain(
   self : IntMap[V],
   pred : (Int32, V) -> Bool raise?,
 ) -> Unit raise? {
-  for i in 0..<self.cap {
+  let mut i = 0
+  while i < self.cap {
     if (self.ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
       let k = self.keys_buf.unsafe_get(i)
       let v = self.vals_buf[i]
-      if !pred(k, v) {
+      let v0 = self.ver
+      if !pred(k, v) && self.ver == v0 {
         self.erase_slot(i)
       }
+    }
+    i += 1
+  }
+}
+
+///|
+/// Visits every `(key, value)` entry in bucket order without allocating an
+/// iterator.
+#locals(f)
+pub fn[V] IntMap::each(
+  self : IntMap[V],
+  f : (Int32, V) -> Unit raise?,
+) -> Unit raise? {
+  let ctrl = self.ctrl
+  let keys = self.keys_buf
+  let vals = self.vals_buf
+  let cap = self.cap
+  for i in 0..<cap {
+    if (ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
+      f(keys.unsafe_get(i), vals[i])
     }
   }
 }
@@ -452,17 +524,32 @@ pub fn[V] IntMap::values(self : IntMap[V]) -> Iter[V] {
 }
 
 ///|
-/// Appends all `(key, value)` pairs into `dst` without allocating an
-/// intermediate array (Go-style caller-buffer reuse).
-pub fn[V] IntMap::append_to(self : IntMap[V], dst : Array[(Int32, V)]) -> Unit {
-  let ctrl = self.ctrl
-  let keys = self.keys_buf
-  let vals = self.vals_buf
-  for i in 0..<self.cap {
+fn[V] int_map_append_to(src : IntMap[V], dst : Array[(Int32, V)]) -> Unit {
+  guard src.len > 0 else { return }
+  dst.reserve_capacity(dst.length() + src.len)
+  let ctrl = src.ctrl
+  let keys = src.keys_buf
+  let vals = src.vals_buf
+  for i in 0..<src.cap {
     if (ctrl.unsafe_get(i).to_int() & 0x80) == 0 {
       dst.push((keys.unsafe_get(i), vals[i]))
     }
   }
+}
+
+///|
+/// Appends all `(key, value)` pairs into `dst` without allocating an
+/// intermediate array (Go-style caller-buffer reuse).
+pub fn[V] IntMap::append_to(self : IntMap[V], dst : Array[(Int32, V)]) -> Unit {
+  int_map_append_to(self, dst)
+}
+
+///|
+/// Moves all `(key, value)` pairs into `dst` and clears the map while
+/// retaining allocated buckets.
+pub fn[V] IntMap::drain_into(self : IntMap[V], dst : Array[(Int32, V)]) -> Unit {
+  int_map_append_to(self, dst)
+  self.clear()
 }
 
 ///|
