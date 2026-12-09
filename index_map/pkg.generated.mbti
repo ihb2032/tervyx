@@ -38,7 +38,6 @@ pub fn[K, V] IndexMap::keys(Self[K, V]) -> Iter[K]
 pub fn[K, V] IndexMap::last(Self[K, V]) -> (K, V)?
 pub fn[K, V] IndexMap::length(Self[K, V]) -> Int32
 pub fn[K, V] IndexMap::pop(Self[K, V]) -> (K, V)?
-pub fn[K : Eq + Hash, V] IndexMap::remove(Self[K, V], K) -> V?
 pub fn[K, V] IndexMap::reserve(Self[K, V], Int32) -> Unit
 pub fn[K, V] IndexMap::retain(Self[K, V], (K, V) -> Bool raise?) -> Unit raise?
 pub fn[K : Eq + Hash, V] IndexMap::set(Self[K, V], K, V) -> V?
@@ -51,9 +50,8 @@ pub fn[K : Compare, V] IndexMap::sort_keys(Self[K, V]) -> Unit
 pub fn[K : Eq + Hash, V] IndexMap::swap_remove(Self[K, V], K) -> V?
 pub fn[K, V] IndexMap::swap_remove_index(Self[K, V], Int32) -> (K, V)?
 pub fn[K, V] IndexMap::to_array(Self[K, V]) -> Array[(K, V)]
-pub fn[K : Eq + Hash, V] IndexMap::update(Self[K, V], K, (V?) -> V raise?) -> Unit raise?
 pub fn[K, V] IndexMap::values(Self[K, V]) -> Iter[V]
-pub impl[K : Eq + Hash, V] Default for IndexMap[K, V]
+pub impl[K, V] Default for IndexMap[K, V]
 pub impl[K : Eq, V : Eq] Eq for IndexMap[K, V]
 pub impl[K : @debug.Debug, V : @debug.Debug] @debug.Debug for IndexMap[K, V]
 
@@ -84,7 +82,6 @@ pub fn[K] IndexSet::iter(Self[K]) -> Iter[K]
 pub fn[K] IndexSet::last(Self[K]) -> K?
 pub fn[K] IndexSet::length(Self[K]) -> Int32
 pub fn[K] IndexSet::pop(Self[K]) -> K?
-pub fn[K : Eq + Hash] IndexSet::remove(Self[K], K) -> Bool
 pub fn[K] IndexSet::reserve(Self[K], Int32) -> Unit
 pub fn[K] IndexSet::retain(Self[K], (K) -> Bool raise?) -> Unit raise?
 pub fn[K : Eq + Hash] IndexSet::shift_remove(Self[K], K) -> Bool

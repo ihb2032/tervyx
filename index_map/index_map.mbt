@@ -10,27 +10,12 @@
 // non-empty table (proved by `index_max_load`), guaranteeing probe termination.
 
 ///|
-#inline
-fn[T] UninitializedArray::unsafe_get(
-  self : UninitializedArray[T],
-  index : Int32,
-) -> T = "%fixedarray.unsafe_get"
-
-///|
-#inline
-fn[T] UninitializedArray::unsafe_set(
-  self : UninitializedArray[T],
-  index : Int32,
-  value : T,
-) -> Unit = "%fixedarray.unsafe_set"
-
-///|
 /// An insertion-ordered hash map combining dense contiguous `SoA` entry arrays
 /// with a sparse SwissTable index (`V128` 16-way probing on `wasm`/`native`,
 /// H2-tagged scalar linear probing on `wasm-gc`/`js`).
 ///
 /// Inspired by Rust `indexmap`, Python 3.7+ `dict`, Zig `std.ArrayHashMap`,
-/// Abseil SwissTable, OCaml Jane Street `Core` (`change`/`update`), and Go's
+/// Abseil SwissTable, OCaml Jane Street `Core` (`change`), and Go's
 /// `Append`-into-destination pattern (`append_to`/`drain_into`):
 /// - `O(1)` amortized key lookup, insertion, `swap_remove`, and `pop`;
 /// - `O(1)` dense index access (`get_index`, `set_index`, `first`, `last`);
@@ -67,6 +52,7 @@ pub struct IndexMap[K, V] {
   priv mut entry_cap : Int32
   priv mut len : Int32
   priv mut ever_erased : Bool
+  priv mut ver : Int32
 }
 
 ///|
@@ -85,6 +71,7 @@ fn[K, V] IndexMap::empty_with_cap(capacity : Int32) -> IndexMap[K, V] {
     entry_cap: 0,
     len: 0,
     ever_erased: false,
+    ver: 0,
   }
   if capacity > 0 {
     m.reserve(capacity)
@@ -149,6 +136,7 @@ pub fn[K, V] IndexMap::capacity(self : IndexMap[K, V]) -> Int32 {
 ///|
 /// Rebuilds the sparse index to `new_bucket_cap` (a power of two `>= 16`) from
 /// the dense `hashes_buf[0..<len]` without re-hashing keys.
+#inline(never)
 fn[K, V] IndexMap::rehash_sparse(
   self : IndexMap[K, V],
   new_bucket_cap : Int32,
@@ -168,12 +156,14 @@ fn[K, V] IndexMap::rehash_sparse(
   }
   self.growth_left = index_max_load(new_bucket_cap) - len
   self.ever_erased = false
+  self.ver += 1
 }
 
 ///|
 /// Rebuilds the sparse index in place with the current `bucket_cap` (clearing
 /// tombstones or refreshing indices after sorting/compacting). Caller must
 /// ensure `self.bucket_cap > 0`.
+#inline(never)
 fn[K, V] IndexMap::rebuild_sparse_in_place(self : IndexMap[K, V]) -> Unit {
   self.ctrl.fill(CTRL_EMPTY)
   let hashes = self.hashes_buf
@@ -187,11 +177,13 @@ fn[K, V] IndexMap::rebuild_sparse_in_place(self : IndexMap[K, V]) -> Unit {
   }
   self.growth_left = index_max_load(self.bucket_cap) - len
   self.ever_erased = false
+  self.ver += 1
 }
 
 ///|
 /// Grows the dense SoA entry arrays (`keys_buf`, `vals_buf`, `hashes_buf`) to
 /// hold at least `min_needed` entries.
+#inline(never)
 fn[K, V] IndexMap::grow_dense(
   self : IndexMap[K, V],
   min_needed : Int32,
@@ -222,14 +214,14 @@ pub fn[K, V] IndexMap::reserve(
   additional : Int32,
 ) -> Unit {
   guard additional > 0 else { return }
-  let needed = self.len + additional
+  let needed = index_reserve_target(self.len, additional)
   if needed > self.entry_cap {
     self.grow_dense(needed)
   }
   let target_buckets = index_next_pow2_cap(needed)
   if target_buckets > self.bucket_cap {
     self.rehash_sparse(target_buckets)
-  } else if additional > self.growth_left {
+  } else if needed - self.len > self.growth_left {
     self.rebuild_sparse_in_place()
   }
 }
@@ -249,6 +241,7 @@ pub fn[K, V] IndexMap::shrink_to_fit(self : IndexMap[K, V]) -> Unit {
     self.hashes_buf = []
     self.entry_cap = 0
     self.ever_erased = false
+    self.ver += 1
     return
   }
   let target_buckets = index_next_pow2_cap(self.len)
@@ -269,18 +262,22 @@ pub fn[K, V] IndexMap::shrink_to_fit(self : IndexMap[K, V]) -> Unit {
     self.vals_buf = new_vals
     self.hashes_buf = new_hashes
     self.entry_cap = new_cap
+    self.ver += 1
   }
 }
 
 ///|
 /// Removes all entries in `O(bucket_cap)` time while retaining allocated
-/// capacity.
+/// capacity and releasing stored key/value references for GC.
 pub fn[K, V] IndexMap::clear(self : IndexMap[K, V]) -> Unit {
-  if self.len > 0 {
+  if self.bucket_cap > 0 {
     self.ctrl.fill(CTRL_EMPTY)
+    self.keys_buf = UninitializedArray::make(self.entry_cap)
+    self.vals_buf = UninitializedArray::make(self.entry_cap)
     self.len = 0
     self.growth_left = index_max_load(self.bucket_cap)
     self.ever_erased = false
+    self.ver += 1
   }
 }
 
@@ -290,10 +287,13 @@ pub fn[K, V] IndexMap::clear(self : IndexMap[K, V]) -> Unit {
 fn[K, V] IndexMap::ensure_insert_capacity(self : IndexMap[K, V]) -> Unit {
   if self.bucket_cap == 0 {
     self.rehash_sparse(16)
-  } else if self.len < index_max_load(self.bucket_cap) / 2 {
-    self.rebuild_sparse_in_place()
   } else {
-    self.rehash_sparse(self.bucket_cap * 2)
+    let next_cap = index_next_bucket_cap(self.bucket_cap, self.len)
+    if next_cap == self.bucket_cap {
+      self.rebuild_sparse_in_place()
+    } else {
+      self.rehash_sparse(next_cap)
+    }
   }
 }
 
@@ -343,6 +343,7 @@ fn[K, V] IndexMap::insert_new_at_bucket(
   self.set_ctrl(bucket, h2_tag(h))
   self.indices.unsafe_set(bucket, idx)
   self.len = idx + 1
+  self.ver += 1
   idx
 }
 
@@ -420,6 +421,7 @@ pub fn[K, V] IndexMap::get_index(
 ///|
 /// Overwrites the value at dense index `index` in `O(1)` time, returning the
 /// previous value or `None` if `index` is out of bounds.
+#owned(value)
 pub fn[K, V] IndexMap::set_index(
   self : IndexMap[K, V],
   index : Int32,
@@ -479,6 +481,7 @@ pub fn[K : Eq + Hash, V] IndexMap::insert_full(
 ///|
 /// Inserts or updates `(key, value)` in `O(1)` amortized time, returning the
 /// previous value if `key` was already present (preserving its dense index).
+#owned(key, value)
 pub fn[K : Eq + Hash, V] IndexMap::set(
   self : IndexMap[K, V],
   key : K,
@@ -504,6 +507,7 @@ pub fn[K : Eq + Hash, V] IndexMap::set(
       self.indices.unsafe_set(pos0, idx)
       self.growth_left -= 1
       self.len = idx + 1
+      self.ver += 1
       return None
     }
     ignore(self.insert_new_at_bucket(key, value, h, pos0))
@@ -533,6 +537,7 @@ pub fn[K : Eq + Hash, V] IndexMap::set(
 ///|
 /// Returns the existing value for `key`, or computes `init()`, inserts it at the
 /// end of the map, and returns it.
+#locals(init)
 pub fn[K : Eq + Hash, V] IndexMap::get_or_init(
   self : IndexMap[K, V],
   key : K,
@@ -557,8 +562,9 @@ fn[K, V] IndexMap::swap_remove_at(
   di : Int32,
 ) -> Unit {
   self.erase_sparse_bucket(bucket)
-  let last = index_swap_back_idx(di, self.len)
+  let last = self.len - 1
   self.len = last
+  self.ver += 1
   if di < last {
     let last_h = self.hashes_buf.unsafe_get(last)
     let last_b = self.find_bucket_by_dense_idx(last, last_h)
@@ -587,6 +593,7 @@ fn[K, V] IndexMap::shift_remove_at(
     hashes.unsafe_set(i, hashes.unsafe_get(i + 1))
   }
   self.len = new_len
+  self.ver += 1
   let moved = new_len - di
   if moved * 2 >= self.bucket_cap {
     self.rebuild_sparse_in_place()
@@ -608,51 +615,43 @@ fn[K, V] IndexMap::shift_remove_at(
 /// - `None -> Some(v)`: appends `(k, v)`;
 /// - `Some(v) -> Some(v2)`: updates in place (preserving dense index);
 /// - `Some(v) -> None`: removes `k` in `O(1)` time (swap-remove).
+#locals(f)
 pub fn[K : Eq + Hash, V] IndexMap::change(
   self : IndexMap[K, V],
   key : K,
   f : (V?) -> V? raise?,
 ) -> Unit raise? {
   let h = Hash::hash(key).reinterpret_as_uint()
-  if self.bucket_cap == 0 {
-    match f(None) {
-      Some(new_v) => {
-        self.ensure_insert_capacity()
-        let b = self.find_insert_bucket(h)
-        ignore(self.insert_new_at_bucket(key, new_v, h, b))
-      }
-      None => ()
-    }
-    return
+  let res = if self.bucket_cap == 0 {
+    -1
+  } else {
+    self.find_or_prepare_insert(key, h)
   }
-  let res = self.find_or_prepare_insert(key, h)
+  let v0 = self.ver
   if res >= 0 {
     let di = self.indices.unsafe_get(res)
     let old_v = self.vals_buf.unsafe_get(di)
     match f(Some(old_v)) {
-      Some(new_v) => self.vals_buf.unsafe_set(di, new_v)
-      None => self.swap_remove_at(res, di)
+      Some(new_v) =>
+        if self.ver == v0 {
+          self.vals_buf.unsafe_set(di, new_v)
+        } else {
+          ignore(self.set(key, new_v))
+        }
+      None =>
+        if self.ver == v0 {
+          self.swap_remove_at(res, di)
+        } else {
+          ignore(self.swap_remove(key))
+        }
     }
-  } else {
-    match f(None) {
-      Some(new_v) => {
-        let dst_b = -(res + 1)
-        ignore(self.insert_new_at_bucket(key, new_v, h, dst_b))
-      }
-      None => ()
+  } else if f(None) is Some(new_v) {
+    if self.ver == v0 && self.bucket_cap > 0 {
+      ignore(self.insert_new_at_bucket(key, new_v, h, -(res + 1)))
+    } else {
+      ignore(self.set(key, new_v))
     }
   }
-}
-
-///|
-/// Single-lookup atomic upsert modeled after OCaml Jane Street `Core`
-/// `update(k, (V?) -> V)`.
-pub fn[K : Eq + Hash, V] IndexMap::update(
-  self : IndexMap[K, V],
-  key : K,
-  f : (V?) -> V raise?,
-) -> Unit raise? {
-  self.change(key, cur => Some(f(cur)))
 }
 
 ///|
@@ -672,14 +671,6 @@ pub fn[K : Eq + Hash, V] IndexMap::swap_remove(
   let old_v = self.vals_buf.unsafe_get(di)
   self.swap_remove_at(b, di)
   Some(old_v)
-}
-
-///|
-/// Removes `key` in `O(1)` time (delegating to `swap_remove`). Use
-/// `shift_remove` when relative insertion order must be preserved.
-#inline
-pub fn[K : Eq + Hash, V] IndexMap::remove(self : IndexMap[K, V], key : K) -> V? {
-  self.swap_remove(key)
 }
 
 ///|
@@ -743,6 +734,7 @@ pub fn[K, V] IndexMap::pop(self : IndexMap[K, V]) -> (K, V)? {
   let b = self.find_bucket_by_dense_idx(last, h)
   self.erase_sparse_bucket(b)
   self.len = last
+  self.ver += 1
   Some((k, v))
 }
 
@@ -813,6 +805,7 @@ pub fn[K, V] IndexMap::sort_by(
 ///|
 /// Retains entries where `pred(k, v)` returns `true` in `O(n)` time while
 /// preserving relative insertion order.
+#locals(pred)
 pub fn[K, V] IndexMap::retain(
   self : IndexMap[K, V],
   pred : (K, V) -> Bool raise?,
@@ -823,7 +816,19 @@ pub fn[K, V] IndexMap::retain(
   let vals = self.vals_buf
   let hashes = self.hashes_buf
   let mut write = 0
+  let mut cur = 0
+  errdefer (if write != cur {
+    for i in cur..<len {
+      keys.unsafe_set(write, keys.unsafe_get(i))
+      vals.unsafe_set(write, vals.unsafe_get(i))
+      hashes.unsafe_set(write, hashes.unsafe_get(i))
+      write += 1
+    }
+    self.len = write
+    self.rebuild_sparse_in_place()
+  })
   for read in 0..<len {
+    cur = read
     let k = keys.unsafe_get(read)
     let v = vals.unsafe_get(read)
     if pred(k, v) {
@@ -844,6 +849,7 @@ pub fn[K, V] IndexMap::retain(
 ///|
 /// Removes entries where `pred(k, v)` returns `true` and appends them in order
 /// into `dst` (`O(n)` time, preserving relative order of remaining entries).
+#locals(pred)
 pub fn[K, V] IndexMap::extract_if(
   self : IndexMap[K, V],
   pred : (K, V) -> Bool raise?,
@@ -855,7 +861,19 @@ pub fn[K, V] IndexMap::extract_if(
   let vals = self.vals_buf
   let hashes = self.hashes_buf
   let mut write = 0
+  let mut cur = 0
+  errdefer (if write != cur {
+    for i in cur..<len {
+      keys.unsafe_set(write, keys.unsafe_get(i))
+      vals.unsafe_set(write, vals.unsafe_get(i))
+      hashes.unsafe_set(write, hashes.unsafe_get(i))
+      write += 1
+    }
+    self.len = write
+    self.rebuild_sparse_in_place()
+  })
   for read in 0..<len {
+    cur = read
     let k = keys.unsafe_get(read)
     let v = vals.unsafe_get(read)
     if pred(k, v) {
@@ -878,6 +896,7 @@ pub fn[K, V] IndexMap::extract_if(
 ///|
 /// Visits each `(K, V)` entry in dense insertion order without iterator closure
 /// allocation.
+#locals(f)
 pub fn[K, V] IndexMap::each(
   self : IndexMap[K, V],
   f : (K, V) -> Unit raise?,
@@ -891,19 +910,24 @@ pub fn[K, V] IndexMap::each(
 }
 
 ///|
+fn[K, V] index_map_append_to(src : IndexMap[K, V], dst : Array[(K, V)]) -> Unit {
+  let len = src.len
+  guard len > 0 else { return }
+  dst.reserve_capacity(dst.length() + len)
+  let keys = src.keys_buf
+  let vals = src.vals_buf
+  for i in 0..<len {
+    dst.push((keys.unsafe_get(i), vals.unsafe_get(i)))
+  }
+}
+
+///|
 /// Appends entries in dense order into `dst` (Go-style caller-buffer reuse).
 pub fn[K, V] IndexMap::append_to(
   self : IndexMap[K, V],
   dst : Array[(K, V)],
 ) -> Unit {
-  let len = self.len
-  guard len > 0 else { return }
-  dst.reserve_capacity(dst.length() + len)
-  let keys = self.keys_buf
-  let vals = self.vals_buf
-  for i in 0..<len {
-    dst.push((keys.unsafe_get(i), vals.unsafe_get(i)))
-  }
+  index_map_append_to(self, dst)
 }
 
 ///|
@@ -913,16 +937,8 @@ pub fn[K, V] IndexMap::drain_into(
   self : IndexMap[K, V],
   dst : Array[(K, V)],
 ) -> Unit {
-  let len = self.len
-  if len > 0 {
-    dst.reserve_capacity(dst.length() + len)
-    let keys = self.keys_buf
-    let vals = self.vals_buf
-    for i in 0..<len {
-      dst.push((keys.unsafe_get(i), vals.unsafe_get(i)))
-    }
-    self.clear()
-  }
+  index_map_append_to(self, dst)
+  self.clear()
 }
 
 ///|
@@ -992,8 +1008,8 @@ pub fn[K, V] IndexMap::values(self : IndexMap[K, V]) -> Iter[V] {
 }
 
 ///|
-pub impl[K : Eq + Hash, V] Default for IndexMap[K, V] with fn default() {
-  IndexMap([])
+pub impl[K, V] Default for IndexMap[K, V] with fn default() {
+  IndexMap::empty_with_cap(0)
 }
 
 ///|

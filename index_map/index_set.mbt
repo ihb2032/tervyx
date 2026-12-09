@@ -117,6 +117,7 @@ pub fn[K : Eq + Hash] IndexSet::contains(self : IndexSet[K], key : K) -> Bool {
 /// Inserts `key` in `O(1)` amortized time, returning `true` if `key` was newly
 /// added or `false` if already present.
 #inline
+#owned(key)
 pub fn[K : Eq + Hash] IndexSet::insert(self : IndexSet[K], key : K) -> Bool {
   self.inner.set(key, ()) is None
 }
@@ -193,14 +194,6 @@ pub fn[K : Eq + Hash] IndexSet::swap_remove(
 }
 
 ///|
-/// Removes `key` in `O(1)` time (delegating to `swap_remove`). Use
-/// `shift_remove` when relative insertion order must be preserved.
-#inline
-pub fn[K : Eq + Hash] IndexSet::remove(self : IndexSet[K], key : K) -> Bool {
-  self.inner.swap_remove(key) is Some(_)
-}
-
-///|
 /// Removes `key` in `O(n)` time while preserving relative insertion order,
 /// returning `true` if `key` was present.
 #inline
@@ -258,6 +251,7 @@ pub fn[K] IndexSet::retain(
 ///|
 /// Removes elements where `pred(k)` returns `true` and appends them in order
 /// into `dst` (`O(n)` time, preserving relative order of remaining elements).
+#locals(pred)
 pub fn[K] IndexSet::extract_if(
   self : IndexSet[K],
   pred : (K) -> Bool raise?,
@@ -269,7 +263,18 @@ pub fn[K] IndexSet::extract_if(
   let keys = inner.keys_buf
   let hashes = inner.hashes_buf
   let mut write = 0
+  let mut cur = 0
+  errdefer (if write != cur {
+    for i in cur..<len {
+      keys.unsafe_set(write, keys.unsafe_get(i))
+      hashes.unsafe_set(write, hashes.unsafe_get(i))
+      write += 1
+    }
+    inner.len = write
+    inner.rebuild_sparse_in_place()
+  })
   for read in 0..<len {
+    cur = read
     let k = keys.unsafe_get(read)
     if pred(k) {
       dst.push(k)
@@ -288,21 +293,6 @@ pub fn[K] IndexSet::extract_if(
 }
 
 ///|
-/// Internal helper appending `(k, h)` with a precomputed hash into `self` if
-/// absent (caller ensures `self.bucket_cap > 0`).
-fn[K : Eq] IndexMap::insert_prehashed_unit(
-  self : IndexMap[K, Unit],
-  key : K,
-  h : UInt32,
-) -> Unit {
-  let res = self.find_or_prepare_insert(key, h)
-  if res < 0 {
-    let dst_b = -(res + 1)
-    ignore(self.insert_new_at_bucket(key, (), h, dst_b))
-  }
-}
-
-///|
 /// Returns a new `IndexSet` containing elements from `self` (preserving their
 /// order) followed by new elements from `other` (in `other`'s order), reusing
 /// cached hashes without re-hashing `K`.
@@ -312,7 +302,9 @@ pub fn[K : Eq] IndexSet::union(
 ) -> IndexSet[K] {
   let a = self.inner
   let b = other.inner
-  let out : IndexMap[K, Unit] = IndexMap::empty_with_cap(a.len + b.len)
+  let out : IndexMap[K, Unit] = IndexMap::empty_with_cap(
+    index_reserve_target(a.len, b.len),
+  )
   let a_keys = a.keys_buf
   let a_hashes = a.hashes_buf
   for i in 0..<a.len {
@@ -323,7 +315,12 @@ pub fn[K : Eq] IndexSet::union(
   let b_keys = b.keys_buf
   let b_hashes = b.hashes_buf
   for i in 0..<b.len {
-    out.insert_prehashed_unit(b_keys.unsafe_get(i), b_hashes.unsafe_get(i))
+    let key = b_keys.unsafe_get(i)
+    let h = b_hashes.unsafe_get(i)
+    let res = out.find_or_prepare_insert(key, h)
+    if res < 0 {
+      ignore(out.insert_new_at_bucket(key, (), h, -(res + 1)))
+    }
   }
   { inner: out, }
 }
@@ -436,6 +433,7 @@ pub fn[K : Eq] IndexSet::is_disjoint(
 ///|
 /// Visits each element in dense insertion order without iterator closure
 /// allocation.
+#locals(f)
 pub fn[K] IndexSet::each(
   self : IndexSet[K],
   f : (K) -> Unit raise?,
@@ -454,30 +452,28 @@ pub fn[K] IndexSet::iter(self : IndexSet[K]) -> Iter[K] {
 }
 
 ///|
-/// Appends elements in dense order into `dst` (Go-style caller-buffer reuse).
-pub fn[K] IndexSet::append_to(self : IndexSet[K], dst : Array[K]) -> Unit {
-  let len = self.inner.len
+fn[K] index_set_append_to(src : IndexSet[K], dst : Array[K]) -> Unit {
+  let len = src.inner.len
   guard len > 0 else { return }
   dst.reserve_capacity(dst.length() + len)
-  let keys = self.inner.keys_buf
+  let keys = src.inner.keys_buf
   for i in 0..<len {
     dst.push(keys.unsafe_get(i))
   }
 }
 
 ///|
+/// Appends elements in dense order into `dst` (Go-style caller-buffer reuse).
+pub fn[K] IndexSet::append_to(self : IndexSet[K], dst : Array[K]) -> Unit {
+  index_set_append_to(self, dst)
+}
+
+///|
 /// Moves elements in dense order into `dst` and clears the set while retaining
 /// allocated capacity.
 pub fn[K] IndexSet::drain_into(self : IndexSet[K], dst : Array[K]) -> Unit {
-  let len = self.inner.len
-  if len > 0 {
-    dst.reserve_capacity(dst.length() + len)
-    let keys = self.inner.keys_buf
-    for i in 0..<len {
-      dst.push(keys.unsafe_get(i))
-    }
-    self.clear()
-  }
+  index_set_append_to(self, dst)
+  self.clear()
 }
 
 ///|

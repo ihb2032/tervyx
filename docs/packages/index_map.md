@@ -18,17 +18,17 @@ and sets chase heap pointers on iteration and cannot index by integer position.
     `O(1)` time.
   - **C++ Abseil SwissTable**: 7-bit `H2` control bytes (`ctrl`) with `7/8`
     max load and a 16-byte mirrored tail on SIMD targets.
-  - **Explicit deletion semantics**: `swap_remove` / `swap_remove_index` run in
-    `O(1)` time by moving the last dense entry into the vacated slot (and
-    `remove` delegates to `swap_remove` to preserve `O(1)` deletion complexity),
-    while `shift_remove` / `shift_remove_index` run in `O(n)` time preserving
-    relative insertion order.
+  - **Explicit deletion semantics (Rust `indexmap` 2.0)**: `swap_remove` /
+    `swap_remove_index` run in `O(1)` time by moving the last dense entry into
+    the vacated slot, while `shift_remove` / `shift_remove_index` run in `O(n)`
+    time preserving relative insertion order (ambiguous `remove` is omitted so
+    callers choose order semantics explicitly).
   - **Cached-hash set algebra (`IndexSet`)**: `union`, `intersection`,
     `difference`, `is_subset`, `is_disjoint`, and `Eq` scan dense `keys_buf` +
     `hashes_buf` directly, probing the peer sparse table with precomputed
     32-bit hashes without re-hashing `K` or allocating iterator closures (requiring
     `K : Eq` without `K : Hash`).
-  - **OCaml Jane Street `Core`** (`change`, `update`) and **Go `Append`**
+  - **OCaml Jane Street `Core`** (`change`) and **Go `Append`**
     (`append_to`, `drain_into`).
 - **Tradeoffs**:
   - Lookup pays one extra `Int32` indirection (`indices[bucket] -> dense_idx`)
@@ -48,7 +48,12 @@ and sets chase heap pointers on iteration and cannot index by integer position.
     re-hashing `K`.
   - Sparse arrays (`ctrl : FixedArray[Byte]`, `indices : FixedArray[Int32]`)
     maintain `7/8` load (`index_max_load`), guaranteeing at least one
-    `CTRL_EMPTY` slot in non-empty tables.
+    `CTRL_EMPTY` slot in non-empty tables. `clear()` resets tombstone state even
+    when `len == 0` and reallocates `keys_buf`/`vals_buf` to release GC
+    references; `IndexMap::change` tracks a structural version counter against
+    re-entrant callback mutations; `retain` and `extract_if` restore dense
+    compaction and rebuild sparse indices via `errdefer` if a predicate raises;
+    and `Default for IndexMap[K, V]` requires no `Eq + Hash` bounds.
 - **Target-specialized probing**:
   - **`wasm` & `native` (`index_map/group_simd.mbt`)**: 1-load home-bucket hit
     fast path (`ctrl[pos0] == tag`) falling back to 16-byte `V128` SIMD group
@@ -69,17 +74,18 @@ and sets chase heap pointers on iteration and cannot index by integer position.
 
 ## 3. Invariants & Formal Verification
 
-- **Colocated Why3/Z3 formal verification (`index_map/index_common.mbt` + `index_map/proof.mbtp`, `proof_enabled = true`, 5 proved goals)**:
-  - `index_max_load`: proves `0 < max_load < cap` and
-    `max_load == cap - cap / 8` for `16 <= cap <= 2^29`, ensuring at least one
-    `CTRL_EMPTY` slot so open-addressing probes terminate.
-  - `index_grow_pow2` & `index_next_pow2_cap`: proves doubling termination via
-    `index_grow_measure` and verifies `7/8` load covers `min_entries` without
-    signed 32-bit overflow.
+- **Colocated Why3/Z3 formal verification (`index_map/index_common.mbt` + `index_map/proof.mbtp`, `proof_enabled = true`, 7 proved goals)**:
+  - `index_max_load` & `lemma index_empty_slot_exists`: proves `0 < max_load < cap`
+    and `max_load == cap - cap / 8` for `16 <= cap <= 2^29`, ensuring at least
+    one `CTRL_EMPTY` slot so open-addressing probes terminate.
+  - `index_reserve_target`, `index_next_bucket_cap`, & iterative
+    `index_next_pow2_cap`: proves overflow-safe target sizing, exact
+    power-of-two output (`index_is_pow2(res)`), and `7/8` load coverage for
+    `min_entries`.
   - `index_dense_next_cap`: proves dense SoA capacity growth satisfies
     `res >= max(8, cur_cap, min_needed)` and `res <= 2^27`.
-  - `index_swap_back_idx`: proves `0 <= idx <= last == len - 1 < len` for
-    `O(1)` `swap_remove` tail relocation.
+  - `lemma index_swap_back_valid`: proves `0 <= idx <= last == len - 1 < len`
+    for `O(1)` `swap_remove` tail relocation with zero runtime wrapper overhead.
   - Scope note: `IndexMap` and `IndexSet` contain `mut` fields, which
     `moonc-prove 1.0.0-rc1` (`[4207]`) does not yet allow inside contracted
     methods. End-to-end ordering, 10,000-step `IndexMap` + 5,000-step `IndexSet`

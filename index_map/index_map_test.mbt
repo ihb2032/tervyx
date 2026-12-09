@@ -25,7 +25,6 @@ test "index_map_empty_default_and_constructors" {
   assert_eq(empty.first(), None)
   assert_eq(empty.last(), None)
   assert_eq(empty.pop(), None)
-  assert_eq(empty.remove("a"), None)
   assert_eq(empty.swap_remove("a"), None)
   assert_eq(empty.shift_remove("a"), None)
   assert_eq(empty.swap_remove_index(0), None)
@@ -146,9 +145,9 @@ test "index_map_swap_vs_shift_remove_change_retain_extract_export" {
   assert_eq(m.swap_remove("k1"), Some(1))
   assert_eq(m.to_array(), [("k0", 0), ("k4", 4), ("k2", 2), ("k3", 3)])
   assert_eq(m.get_index_of("k4"), Some(1))
-  assert_eq(m.remove("missing"), None)
-  // remove (delegates to swap_remove) on tail
-  assert_eq(m.remove("k3"), Some(3))
+  assert_eq(m.swap_remove("missing"), None)
+  // swap_remove on tail
+  assert_eq(m.swap_remove("k3"), Some(3))
   assert_eq(m.to_array(), [("k0", 0), ("k4", 4), ("k2", 2)])
   // swap_remove_index & shift_remove_index
   assert_eq(m.swap_remove_index(0), Some(("k0", 0)))
@@ -181,7 +180,7 @@ test "index_map_swap_vs_shift_remove_change_retain_extract_export" {
   assert_eq(big.get(100), Some(1001))
   big.change(100, _ => None)
   assert_eq(big.get(100), None)
-  big.update(200, cur => cur.unwrap_or(0) + 7)
+  big.change(200, cur => Some(cur.unwrap_or(0) + 7))
   assert_eq(big.get(200), Some(7))
 
   // retain (keep-all no-op, then filter) & extract_if (none, then match)
@@ -417,4 +416,104 @@ test "index_map_differential_fuzz_10000_steps" {
     }
   }
   assert_eq(m.to_array(), model)
+}
+
+///|
+suberror IndexMapTestBoom {
+  Boom
+}
+
+///|
+priv struct UnhashedKey {
+  _v : Int32
+}
+
+///|
+test "IndexMap/IndexSet exception safety, re-entrant change, and unconstrained Default" {
+  // Default works without Eq + Hash bounds.
+  let _ = UnhashedKey::{ _v: 0, }
+  let empty_unhashed : @index_map.IndexMap[UnhashedKey, Int32] = Default::default()
+  assert_true(empty_unhashed.is_empty())
+
+  // IndexMap::retain raising predicate backshifts & rebuilds sparse table cleanly.
+  let m1 = @index_map.IndexMap([(1, 10), (2, 20), (3, 30), (4, 40), (5, 50)])
+  let mut caught1 = false
+  m1.retain((k, _) => {
+    if k == 3 {
+      raise IndexMapTestBoom::Boom
+    }
+    k % 2 == 1
+  }) catch {
+    Boom => caught1 = true
+  }
+  assert_true(caught1)
+  assert_eq(m1.to_array(), [(1, 10), (3, 30), (4, 40), (5, 50)])
+  assert_eq(m1.get(1), Some(10))
+  assert_eq(m1.get(2), None)
+  assert_eq(m1.get(5), Some(50))
+  // Subsequent swap_remove_index(0) must succeed without desync/infinite loop!
+  assert_eq(m1.swap_remove_index(0), Some((1, 10)))
+  assert_eq(m1.to_array(), [(5, 50), (3, 30), (4, 40)])
+
+  // IndexMap::extract_if raising predicate backshifts & rebuilds sparse table cleanly.
+  let m2 = @index_map.IndexMap([(1, 10), (2, 20), (3, 30), (4, 40), (5, 50)])
+  let ext2 : Array[(Int32, Int32)] = []
+  let mut caught2 = false
+  m2.extract_if(
+    (k, _) => {
+      if k == 3 {
+        raise IndexMapTestBoom::Boom
+      }
+      k % 2 == 0
+    },
+    ext2,
+  ) catch {
+    Boom => caught2 = true
+  }
+  assert_true(caught2)
+  assert_eq(ext2, [(2, 20)])
+  assert_eq(m2.to_array(), [(1, 10), (3, 30), (4, 40), (5, 50)])
+  assert_eq(m2.swap_remove_index(0), Some((1, 10)))
+  assert_eq(m2.to_array(), [(5, 50), (3, 30), (4, 40)])
+
+  // IndexSet::extract_if raising predicate backshifts & rebuilds sparse table cleanly.
+  let s1 = @index_map.IndexSet([1, 2, 3, 4, 5])
+  let sext : Array[Int32] = []
+  let mut caught3 = false
+  s1.extract_if(
+    k => {
+      if k == 3 {
+        raise IndexMapTestBoom::Boom
+      }
+      k % 2 == 0
+    },
+    sext,
+  ) catch {
+    Boom => caught3 = true
+  }
+  assert_true(caught3)
+  assert_eq(sext, [2])
+  assert_eq(s1.to_array(), [1, 3, 4, 5])
+  assert_eq(s1.swap_remove_index(0), Some(1))
+  assert_eq(s1.to_array(), [5, 3, 4])
+
+  // Re-entrant IndexMap::change (all 3 mutation branches).
+  let cm = @index_map.IndexMap([(1, 10), (2, 20)])
+  cm.change(1, prev => {
+    for i in 100..<140 {
+      ignore(cm.set(i, i))
+    }
+    Some(prev.unwrap_or(0) + 1)
+  })
+  assert_eq(cm.get(1), Some(11))
+  cm.change(2, _ => {
+    ignore(cm.set(200, 200))
+    None
+  })
+  assert_eq(cm.get(2), None)
+  cm.change(3, _ => {
+    ignore(cm.set(201, 201))
+    Some(30)
+  })
+  assert_eq(cm.get(3), Some(30))
 }

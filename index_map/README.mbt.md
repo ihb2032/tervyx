@@ -6,7 +6,7 @@ combining dense contiguous `SoA` storage with a sparse SwissTable index (`V128`
 `wasm-gc` / `js`).
 
 Modeled after Rust `indexmap`, Python 3.7+ `dict`, Zig `std.ArrayHashMap`,
-Abseil SwissTable, OCaml Jane Street `Core` (`change` / `update`), and Go's
+Abseil SwissTable, OCaml Jane Street `Core` (`change`), and Go's
 `Append`-into-destination pattern (`append_to` / `drain_into`).
 
 See [docs/packages/index_map.md](../docs/packages/index_map.md) for data
@@ -45,8 +45,8 @@ test {
   assert_eq(m.shift_remove("k0"), Some(0))
   assert_eq(m.to_array(), [("k3", 3), ("k2", 2)])
 
-  // Single-lookup OCaml Core `update` & Go-style `append_to`.
-  m.update("k2", cur => cur.unwrap_or(0) + 10)
+  // Single-lookup OCaml Core `change` & Go-style `append_to`.
+  m.change("k2", cur => Some(cur.unwrap_or(0) + 10))
   let out : Array[(String, Int32)] = []
   m.append_to(out)
   assert_eq(out, [("k3", 3), ("k2", 12)])
