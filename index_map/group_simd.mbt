@@ -46,6 +46,7 @@ fn[K : Eq, V] IndexMap::find_bucket(
     }
   }
   let v_tag = @simd_probe.splat_byte(tag)
+  let v_empty = @simd_probe.splat_byte(CTRL_EMPTY)
   for pos = pos0, stride = 0 {
     let g = @simd_probe.load_fixed16(ctrl, pos)
     let mut matches = @simd_probe.match_eq_mask(g, v_tag)
@@ -58,7 +59,7 @@ fn[K : Eq, V] IndexMap::find_bucket(
       }
       matches = matches & (matches - 1U)
     }
-    if @simd_probe.match_eq_mask(g, @simd_probe.splat_byte(CTRL_EMPTY)) != 0U {
+    if @simd_probe.match_eq_mask(g, v_empty) != 0U {
       return -1
     }
     let next_stride = stride + GROUP_WIDTH
@@ -89,6 +90,7 @@ fn[K : Eq, V] IndexMap::find_or_prepare_insert(
     }
   }
   let v_tag = @simd_probe.splat_byte(tag)
+  let v_empty = @simd_probe.splat_byte(CTRL_EMPTY)
   let mut first_avail = -1
   for pos = pos0, stride = 0 {
     let g = @simd_probe.load_fixed16(ctrl, pos)
@@ -107,7 +109,7 @@ fn[K : Eq, V] IndexMap::find_or_prepare_insert(
       if first_avail < 0 {
         first_avail = (pos + avail.ctz()) & mask
       }
-      if @simd_probe.match_eq_mask(g, @simd_probe.splat_byte(CTRL_EMPTY)) != 0U {
+      if @simd_probe.match_eq_mask(g, v_empty) != 0U {
         return -(first_avail + 1)
       }
     }

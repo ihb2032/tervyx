@@ -59,6 +59,13 @@ test "index_common_helpers_and_bounds" {
   assert_eq(index_next_pow2_cap(14), 16)
   assert_eq(index_next_pow2_cap(15), 32)
   assert_eq(index_next_pow2_cap(100), 128)
+  assert_eq(index_next_pow2_cap(MAX_DENSE_CAP), MAX_DENSE_BUCKETS)
+  assert_eq(index_next_pow2_cap(MAX_DENSE_CAP + 1), MAX_DENSE_BUCKETS)
+
+  assert_eq(index_reserve_target(10, -5), 10)
+  assert_eq(index_reserve_target(10, 0), 10)
+  assert_eq(index_reserve_target(10, 5), 15)
+  assert_eq(index_reserve_target(10, 2147483647), MAX_DENSE_CAP)
 
   assert_eq(index_dense_next_cap(0, 1), 8)
   assert_eq(index_dense_next_cap(4, 5), 8)
@@ -69,8 +76,12 @@ test "index_common_helpers_and_bounds" {
     MAX_DENSE_CAP,
   )
 
-  assert_eq(index_swap_back_idx(0, 1), 0)
-  assert_eq(index_swap_back_idx(2, 5), 4)
+  assert_eq(index_next_bucket_cap(16, 4), 16)
+  assert_eq(index_next_bucket_cap(16, 10), 32)
+  assert_eq(
+    index_next_bucket_cap(MAX_BUCKET_CAP, MAX_DENSE_CAP),
+    MAX_BUCKET_CAP,
+  )
 }
 
 ///|
@@ -129,4 +140,19 @@ test "index_map_tombstone_compaction_reserve_and_set_slow_paths" {
   assert_eq(m2.get({ id: 99, h: 0, }), Some(99))
   assert_eq(m2.get({ id: 888, h: 0, }), None)
   assert_index_map_invariants(m2)
+
+  // Verify clear() cleans tombstones and resets ever_erased even when len == 0.
+  let m3 : IndexMap[WbExactKey, Int32] = IndexMap([], capacity=14)
+  for i in 0..<5 {
+    ignore(m3.set({ id: i, h: 0, }, i))
+  }
+  for i in 0..<5 {
+    ignore(m3.swap_remove({ id: i, h: 0, }))
+  }
+  assert_eq(m3.len, 0)
+  assert_true(m3.ever_erased)
+  m3.clear()
+  assert_false(m3.ever_erased)
+  assert_eq(m3.growth_left, index_max_load(m3.bucket_cap))
+  assert_index_map_invariants(m3)
 }

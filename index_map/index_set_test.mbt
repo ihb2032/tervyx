@@ -11,7 +11,6 @@ test "index_set_empty_default_and_constructors" {
   assert_eq(empty.first(), None)
   assert_eq(empty.last(), None)
   assert_eq(empty.pop(), None)
-  assert_eq(empty.remove("a"), false)
   assert_eq(empty.swap_remove("a"), false)
   assert_eq(empty.shift_remove("a"), false)
   assert_eq(empty.swap_remove_index(0), None)
@@ -69,10 +68,10 @@ test "index_set_core_ops_indexing_sorting_and_filtering" {
   s.sort_by((x, y) => y.compare(x))
   assert_eq(s.to_array(), ["d", "c", "b", "a"])
 
-  // swap_remove, remove, shift_remove, index removals, pop
+  // swap_remove, shift_remove, index removals, pop
   assert_true(s.swap_remove("c"))
   assert_eq(s.to_array(), ["d", "a", "b"])
-  assert_true(s.remove("d"))
+  assert_true(s.swap_remove("d"))
   assert_eq(s.to_array(), ["b", "a"])
   assert_true(s.insert("e"))
   assert_true(s.insert("f"))

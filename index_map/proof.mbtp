@@ -1,15 +1,36 @@
 ///|
-predicate index_max_load_ok(cap : Int32, res : Int32) {
-  0 < res && res < cap && res == cap - cap / 8
+predicate index_is_pow2(cap : Int32) {
+  cap == 16 ||
+  cap == 32 ||
+  cap == 64 ||
+  cap == 128 ||
+  cap == 256 ||
+  cap == 512 ||
+  cap == 1024 ||
+  cap == 2048 ||
+  cap == 4096 ||
+  cap == 8192 ||
+  cap == 16384 ||
+  cap == 32768 ||
+  cap == 65536 ||
+  cap == 131072 ||
+  cap == 262144 ||
+  cap == 524288 ||
+  cap == 1048576 ||
+  cap == 2097152 ||
+  cap == 4194304 ||
+  cap == 8388608 ||
+  cap == 16777216 ||
+  cap == 33554432 ||
+  cap == 67108864 ||
+  cap == 134217728 ||
+  cap == 268435456 ||
+  cap == 536870912
 }
 
 ///|
-fn index_grow_measure(cap : Int32, min_entries : Int32) -> Int32 {
-  if cap - cap / 8 >= min_entries {
-    0
-  } else {
-    min_entries - (cap - cap / 8)
-  }
+predicate index_max_load_ok(cap : Int32, res : Int32) {
+  0 < res && res < cap && res == cap - cap / 8
 }
 
 ///|
@@ -17,8 +38,32 @@ predicate index_next_pow2_ok(min_entries : Int32, cap : Int32) {
   if min_entries <= 0 {
     cap == 0
   } else {
-    cap >= 16 && cap - cap / 8 >= min_entries && cap <= 536870912
+    index_is_pow2(cap) &&
+    (if min_entries <= 134217728 {
+      cap - cap / 8 >= min_entries
+    } else {
+      cap == 268435456
+    })
   }
+}
+
+///|
+predicate index_reserve_target_ok(
+  len : Int32,
+  additional : Int32,
+  res : Int32,
+) {
+  len <= res &&
+  res <= 134217728 &&
+  (if additional <= 0 {
+    res == len
+  } else {
+    if additional >= 134217728 - len {
+      res == 134217728
+    } else {
+      res == len + additional
+    }
+  })
 }
 
 ///|
@@ -27,6 +72,31 @@ predicate index_dense_cap_ok(cur_cap : Int32, min_needed : Int32, res : Int32) {
 }
 
 ///|
-predicate index_swap_back_ok(idx : Int32, len : Int32, last : Int32) {
-  0 <= idx && idx <= last && last == len - 1 && last < len
+predicate index_next_bucket_cap_ok(
+  bucket_cap : Int32,
+  len : Int32,
+  res : Int32,
+) {
+  index_is_pow2(res) &&
+  res >= bucket_cap &&
+  (if len < (bucket_cap - bucket_cap / 8) / 2 || bucket_cap >= 536870912 {
+    res == bucket_cap
+  } else {
+    res == bucket_cap * 2
+  })
 }
+
+///|
+lemma index_empty_slot_exists(cap : Int32) where {
+  proof_require: index_is_pow2(cap),
+  proof_ensure: cap - (cap - cap / 8) >= 2,
+} {}
+
+///|
+lemma index_swap_back_valid(idx : Int32, len : Int32) where {
+  proof_require: 0 <= idx,
+  proof_require: idx < len,
+  proof_ensure: 0 <= idx,
+  proof_ensure: idx <= len - 1,
+  proof_ensure: len - 1 < len,
+} {}
