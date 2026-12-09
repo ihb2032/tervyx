@@ -36,12 +36,14 @@ pub fn[T] StaticVec::StaticVec(capacity : Int32) -> StaticVec[T] {
 
 ///|
 /// Returns the current number of elements in `O(1)` time.
+#inline
 pub fn[T] StaticVec::length(self : StaticVec[T]) -> Int32 {
   self.len
 }
 
 ///|
 /// Returns the fixed maximum capacity.
+#inline
 pub fn[T] StaticVec::capacity(self : StaticVec[T]) -> Int32 {
   self.buf.length()
 }
@@ -54,12 +56,14 @@ pub fn[T] StaticVec::remaining_capacity(self : StaticVec[T]) -> Int32 {
 
 ///|
 /// Returns `true` if `length == 0`.
+#inline
 pub fn[T] StaticVec::is_empty(self : StaticVec[T]) -> Bool {
   self.len == 0
 }
 
 ///|
 /// Returns `true` if `length == capacity`.
+#inline
 pub fn[T] StaticVec::is_full(self : StaticVec[T]) -> Bool {
   self.len == self.buf.length()
 }
@@ -67,6 +71,7 @@ pub fn[T] StaticVec::is_full(self : StaticVec[T]) -> Bool {
 ///|
 /// Appends `value` in `O(1)` time if space remains. Returns `false` without
 /// modifying the vector when full.
+#owned(value)
 pub fn[T] StaticVec::try_push(self : StaticVec[T], value : T) -> Bool {
   guard self.len < self.buf.length() else { false }
   self.buf[self.len] = value
@@ -92,6 +97,7 @@ pub fn[T] StaticVec::get(self : StaticVec[T], index : Int32) -> T? {
 ///|
 /// Replaces the element at `index` with `value` in `O(1)` time.
 /// Returns `false` if out of bounds.
+#owned(value)
 pub fn[T] StaticVec::set(self : StaticVec[T], index : Int32, value : T) -> Bool {
   guard index >= 0 && index < self.len else { false }
   self.buf[index] = value
@@ -121,13 +127,25 @@ pub fn[T] StaticVec::clear(self : StaticVec[T]) -> Unit {
 
 ///|
 /// Retains only elements for which `pred(elem)` returns `true`, preserving
-/// relative order in `O(n)` time.
+/// relative order in `O(n)` time. If `pred` raises an error, untested trailing
+/// elements are shifted back cleanly so the vector stays consistent.
+#locals(pred)
 pub fn[T] StaticVec::retain(
   self : StaticVec[T],
   pred : (T) -> Bool raise?,
 ) -> Unit raise? {
+  let orig_len = self.len
   let mut write = 0
-  for read in 0..<self.len {
+  let mut cur = 0
+  errdefer {
+    for j in cur..<orig_len {
+      self.buf[write] = self.buf[j]
+      write += 1
+    }
+    self.len = write
+  }
+  for read in 0..<orig_len {
+    cur = read
     let v = self.buf[read]
     if pred(v) {
       if write != read {
@@ -140,21 +158,61 @@ pub fn[T] StaticVec::retain(
 }
 
 ///|
+/// Removes every element for which `pred(elem)` returns `true` and appends the
+/// removed elements in order into `dst` (combining Rust `extract_if` with
+/// Go-style caller-buffer reuse). If `pred` raises an error, untested trailing
+/// elements are shifted back cleanly so the vector stays consistent.
+#locals(pred)
+pub fn[T] StaticVec::extract_if(
+  self : StaticVec[T],
+  pred : (T) -> Bool raise?,
+  dst : Array[T],
+) -> Unit raise? {
+  let orig_len = self.len
+  let mut write = 0
+  let mut cur = 0
+  errdefer {
+    for j in cur..<orig_len {
+      self.buf[write] = self.buf[j]
+      write += 1
+    }
+    self.len = write
+  }
+  for read in 0..<orig_len {
+    cur = read
+    let v = self.buf[read]
+    if pred(v) {
+      dst.push(v)
+    } else {
+      if write != read {
+        self.buf[write] = v
+      }
+      write += 1
+    }
+  }
+  self.len = write
+}
+
+///|
+#inline
+fn[T] static_vec_append_to(src : StaticVec[T], dst : Array[T]) -> Unit {
+  for i in 0..<src.len {
+    dst.push(src.buf[i])
+  }
+}
+
+///|
 /// Appends all elements in order into `dst` without allocating an intermediate
 /// array (Go-style caller-buffer reuse).
 pub fn[T] StaticVec::append_to(self : StaticVec[T], dst : Array[T]) -> Unit {
-  for i in 0..<self.len {
-    dst.push(self.buf[i])
-  }
+  static_vec_append_to(self, dst)
 }
 
 ///|
 /// Moves all elements in order into `dst` and clears this vector while keeping
 /// its fixed backing array intact (Go-style caller-buffer reuse).
 pub fn[T] StaticVec::drain_into(self : StaticVec[T], dst : Array[T]) -> Unit {
-  for i in 0..<self.len {
-    dst.push(self.buf[i])
-  }
+  static_vec_append_to(self, dst)
   self.len = 0
 }
 
@@ -183,6 +241,7 @@ pub fn[T] StaticVec::iter(self : StaticVec[T]) -> Iter[T] {
 
 ///|
 /// Applies `f` to every element in index order.
+#locals(f)
 pub fn[T] StaticVec::each(
   self : StaticVec[T],
   f : (T) -> Unit raise?,

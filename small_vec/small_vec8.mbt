@@ -85,23 +85,27 @@ pub fn[T] SmallVec8::from_iter(iter : Iter[T]) -> SmallVec8[T] {
 
 ///|
 /// Returns the number of elements stored in this vector in `O(1)` time.
+#inline
 pub fn[T] SmallVec8::length(self : SmallVec8[T]) -> Int32 {
   self.len
 }
 
 ///|
 /// Returns `true` if the vector contains no elements.
+#inline
 pub fn[T] SmallVec8::is_empty(self : SmallVec8[T]) -> Bool {
   self.len == 0
 }
 
 ///|
 /// Returns `true` if storage is currently inline (not spilled to a heap `Array`).
+#inline
 pub fn[T] SmallVec8::is_inline(self : SmallVec8[T]) -> Bool {
   self.heap is None
 }
 
 ///|
+#inline
 fn[T] SmallVec8::get_inline(self : SmallVec8[T], index : Int32) -> T? {
   match index {
     0 => self.e0
@@ -116,6 +120,7 @@ fn[T] SmallVec8::get_inline(self : SmallVec8[T], index : Int32) -> T? {
 }
 
 ///|
+#inline
 fn[T] SmallVec8::set_inline(
   self : SmallVec8[T],
   index : Int32,
@@ -134,6 +139,7 @@ fn[T] SmallVec8::set_inline(
 }
 
 ///|
+#inline
 fn[T] SmallVec8::clear_inline_slots(self : SmallVec8[T]) -> Unit {
   self.e0 = None
   self.e1 = None
@@ -146,6 +152,7 @@ fn[T] SmallVec8::clear_inline_slots(self : SmallVec8[T]) -> Unit {
 }
 
 ///|
+#inline(never)
 fn[T] SmallVec8::spill(self : SmallVec8[T], extra : T) -> Unit {
   let arr : Array[T] = Array(capacity=16)
   for i in 0..<8 {
@@ -182,6 +189,7 @@ pub fn[T] SmallVec8::get(self : SmallVec8[T], index : Int32) -> T? {
 ///|
 /// Replaces the element at `index` with `value` in `O(1)` time.
 /// Returns `false` without mutating if `index` is out of bounds.
+#owned(value)
 pub fn[T] SmallVec8::set(self : SmallVec8[T], index : Int32, value : T) -> Bool {
   guard index >= 0 && index < self.len else { false }
   match self.heap {
@@ -194,6 +202,7 @@ pub fn[T] SmallVec8::set(self : SmallVec8[T], index : Int32, value : T) -> Bool 
 ///|
 /// Appends `value` to the end of the vector in amortized `O(1)` time, spilling
 /// to heap storage if length exceeds 8.
+#owned(value)
 pub fn[T] SmallVec8::push(self : SmallVec8[T], value : T) -> Unit {
   match self.heap {
     Some(arr) => {
@@ -239,6 +248,7 @@ pub fn[T] SmallVec8::pop(self : SmallVec8[T]) -> T? {
 ///|
 /// Inserts `value` at `index` (`0 <= index <= length`) in `O(n)` time, shifting
 /// subsequent elements right. Returns `false` if `index` is out of bounds.
+#owned(value)
 pub fn[T] SmallVec8::insert(
   self : SmallVec8[T],
   index : Int32,
@@ -354,15 +364,28 @@ pub fn[T] SmallVec8::truncate(self : SmallVec8[T], new_len : Int32) -> Unit {
 
 ///|
 /// Retains only elements for which `pred(elem)` returns `true`, preserving
-/// relative order in `O(n)` time.
+/// relative order in `O(n)` time. If `pred` raises an error, untested trailing
+/// elements are shifted back cleanly so the vector stays consistent.
+#locals(pred)
 pub fn[T] SmallVec8::retain(
   self : SmallVec8[T],
   pred : (T) -> Bool raise?,
 ) -> Unit raise? {
+  let orig_len = self.len
   match self.heap {
     Some(arr) => {
       let mut write = 0
-      for read in 0..<self.len {
+      let mut cur = 0
+      errdefer {
+        for j in cur..<orig_len {
+          arr[write] = arr[j]
+          write += 1
+        }
+        arr.truncate(write)
+        self.len = write
+      }
+      for read in 0..<orig_len {
+        cur = read
         let v = arr[read]
         if pred(v) {
           if write != read {
@@ -376,7 +399,19 @@ pub fn[T] SmallVec8::retain(
     }
     None => {
       let mut write = 0
-      for read in 0..<self.len {
+      let mut cur = 0
+      errdefer {
+        for j in cur..<orig_len {
+          self.set_inline(write, self.get_inline(j))
+          write += 1
+        }
+        for i in write..<orig_len {
+          self.set_inline(i, None)
+        }
+        self.len = write
+      }
+      for read in 0..<orig_len {
+        cur = read
         if self.get_inline(read) is Some(v) && pred(v) {
           if write != read {
             self.set_inline(write, Some(v))
@@ -384,7 +419,80 @@ pub fn[T] SmallVec8::retain(
           write += 1
         }
       }
-      for i in write..<self.len {
+      for i in write..<orig_len {
+        self.set_inline(i, None)
+      }
+      self.len = write
+    }
+  }
+}
+
+///|
+/// Removes every element for which `pred(elem)` returns `true` and appends the
+/// removed elements in order into `dst` (combining Rust `extract_if` with
+/// Go-style caller-buffer reuse). If `pred` raises an error, untested trailing
+/// elements are shifted back cleanly so the vector stays consistent.
+#locals(pred)
+pub fn[T] SmallVec8::extract_if(
+  self : SmallVec8[T],
+  pred : (T) -> Bool raise?,
+  dst : Array[T],
+) -> Unit raise? {
+  let orig_len = self.len
+  match self.heap {
+    Some(arr) => {
+      let mut write = 0
+      let mut cur = 0
+      errdefer {
+        for j in cur..<orig_len {
+          arr[write] = arr[j]
+          write += 1
+        }
+        arr.truncate(write)
+        self.len = write
+      }
+      for read in 0..<orig_len {
+        cur = read
+        let v = arr[read]
+        if pred(v) {
+          dst.push(v)
+        } else {
+          if write != read {
+            arr[write] = v
+          }
+          write += 1
+        }
+      }
+      arr.truncate(write)
+      self.len = write
+    }
+    None => {
+      let mut write = 0
+      let mut cur = 0
+      errdefer {
+        for j in cur..<orig_len {
+          self.set_inline(write, self.get_inline(j))
+          write += 1
+        }
+        for i in write..<orig_len {
+          self.set_inline(i, None)
+        }
+        self.len = write
+      }
+      for read in 0..<orig_len {
+        cur = read
+        if self.get_inline(read) is Some(v) {
+          if pred(v) {
+            dst.push(v)
+          } else {
+            if write != read {
+              self.set_inline(write, Some(v))
+            }
+            write += 1
+          }
+        }
+      }
+      for i in write..<orig_len {
         self.set_inline(i, None)
       }
       self.len = write
@@ -404,17 +512,15 @@ pub fn[T] SmallVec8::shrink_to_inline(self : SmallVec8[T]) -> Unit {
 }
 
 ///|
-/// Appends all elements in order into `dst` without allocating an intermediate
-/// array (Go-style caller-buffer reuse).
-pub fn[T] SmallVec8::append_to(self : SmallVec8[T], dst : Array[T]) -> Unit {
-  match self.heap {
+fn[T] small_vec8_append_to(src : SmallVec8[T], dst : Array[T]) -> Unit {
+  match src.heap {
     Some(arr) =>
       for x in arr {
         dst.push(x)
       }
     None =>
-      for i in 0..<self.len {
-        if self.get_inline(i) is Some(v) {
+      for i in 0..<src.len {
+        if src.get_inline(i) is Some(v) {
           dst.push(v)
         }
       }
@@ -422,21 +528,17 @@ pub fn[T] SmallVec8::append_to(self : SmallVec8[T], dst : Array[T]) -> Unit {
 }
 
 ///|
+/// Appends all elements in order into `dst` without allocating an intermediate
+/// array (Go-style caller-buffer reuse).
+pub fn[T] SmallVec8::append_to(self : SmallVec8[T], dst : Array[T]) -> Unit {
+  small_vec8_append_to(self, dst)
+}
+
+///|
 /// Moves all elements in order into `dst` and resets this vector to empty
 /// inline mode (Go-style caller-buffer reuse).
 pub fn[T] SmallVec8::drain_into(self : SmallVec8[T], dst : Array[T]) -> Unit {
-  match self.heap {
-    Some(arr) =>
-      for x in arr {
-        dst.push(x)
-      }
-    None =>
-      for i in 0..<self.len {
-        if self.get_inline(i) is Some(v) {
-          dst.push(v)
-        }
-      }
-  }
+  small_vec8_append_to(self, dst)
   self.clear()
 }
 
@@ -474,12 +576,16 @@ pub fn[T] SmallVec8::iter(self : SmallVec8[T]) -> Iter[T] {
 
 ///|
 /// Applies `f` to every element in index order.
+#locals(f)
 pub fn[T] SmallVec8::each(
   self : SmallVec8[T],
   f : (T) -> Unit raise?,
 ) -> Unit raise? {
   match self.heap {
-    Some(arr) => arr.each(f)
+    Some(arr) =>
+      for i in 0..<arr.length() {
+        f(arr.unsafe_get(i))
+      }
     None =>
       for i in 0..<self.len {
         if self.get_inline(i) is Some(v) {

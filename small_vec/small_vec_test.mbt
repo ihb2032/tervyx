@@ -349,6 +349,17 @@ test "SmallBitSet edge cases, traits, and 4000-step differential test against Ma
   let jump_buf : Array[Int32] = []
   jump.append_to(jump_buf)
   assert_eq(jump_buf, [5, 300, 2000])
+  let jump_each : Array[Int32] = []
+  jump.each(b => jump_each.push(b))
+  assert_eq(jump_each, [5, 300, 2000])
+  let jump_drain : Array[Int32] = []
+  jump.drain_into(jump_drain)
+  assert_eq(jump_drain, [5, 300, 2000])
+  assert_true(jump.is_empty())
+  assert_true(jump.is_inline())
+  assert_true(jump.insert(5))
+  assert_true(jump.insert(300))
+  assert_true(jump.insert(2000))
   assert_false(jump == bs)
 
   // Union / intersect / difference across inline & heap combinations.
@@ -373,6 +384,9 @@ test "SmallBitSet edge cases, traits, and 4000-step differential test against Ma
   let in_buf : Array[Int32] = []
   u_in.append_to(in_buf)
   assert_eq(in_buf, [2, 7, 31, 32, 63])
+  let in_each : Array[Int32] = []
+  u_in.each(b => in_each.push(b))
+  assert_eq(in_each, [2, 7, 31, 32, 63])
   u_heap_low.union_with(u_in)
   assert_eq(u_heap_low.to_array(), [2, 7, 31, 32, 63])
   assert_eq(u_heap_low.iter().collect(), [2, 7, 31, 32, 63])
@@ -462,4 +476,233 @@ test "SmallBitSet edge cases, traits, and 4000-step differential test against Ma
     assert_eq(set_a.to_array(), expected)
     assert_eq(set_a.min(), expected.get(0))
   }
+}
+
+///|
+suberror RetainBoom
+
+///|
+test "SmallVec4/SmallVec8/StaticVec retain preserves untested elements on error" {
+  // SmallVec4 inline
+  let sv4_in = @small_vec.SmallVec4([1, 2, 3, 4])
+  try
+    sv4_in.retain(x => {
+      if x == 1 {
+        false
+      } else if x == 2 {
+        true
+      } else {
+        raise RetainBoom
+      }
+    })
+  catch {
+    RetainBoom => ()
+  } noraise {
+    _ => fail("expected RetainBoom")
+  }
+  assert_eq(sv4_in.to_array(), [2, 3, 4])
+
+  // SmallVec4 heap
+  let sv4_heap = @small_vec.SmallVec4([1, 2, 3, 4, 5])
+  try
+    sv4_heap.retain(x => {
+      if x == 1 {
+        false
+      } else if x == 2 {
+        true
+      } else {
+        raise RetainBoom
+      }
+    })
+  catch {
+    RetainBoom => ()
+  } noraise {
+    _ => fail("expected RetainBoom")
+  }
+  assert_eq(sv4_heap.to_array(), [2, 3, 4, 5])
+
+  // SmallVec8 inline
+  let sv8_in = @small_vec.SmallVec8([10, 20, 30, 40])
+  try
+    sv8_in.retain(x => {
+      if x == 10 {
+        false
+      } else if x == 20 {
+        true
+      } else {
+        raise RetainBoom
+      }
+    })
+  catch {
+    RetainBoom => ()
+  } noraise {
+    _ => fail("expected RetainBoom")
+  }
+  assert_eq(sv8_in.to_array(), [20, 30, 40])
+
+  // SmallVec8 heap
+  let sv8_heap = @small_vec.SmallVec8([1, 2, 3, 4, 5, 6, 7, 8, 9])
+  try
+    sv8_heap.retain(x => {
+      if x == 1 {
+        false
+      } else if x == 2 {
+        true
+      } else {
+        raise RetainBoom
+      }
+    })
+  catch {
+    RetainBoom => ()
+  } noraise {
+    _ => fail("expected RetainBoom")
+  }
+  assert_eq(sv8_heap.to_array(), [2, 3, 4, 5, 6, 7, 8, 9])
+
+  // StaticVec
+  let st : @small_vec.StaticVec[Int32] = StaticVec(5)
+  ignore(st.try_push(1))
+  ignore(st.try_push(2))
+  ignore(st.try_push(3))
+  ignore(st.try_push(4))
+  try
+    st.retain(x => {
+      if x == 1 {
+        false
+      } else if x == 2 {
+        true
+      } else {
+        raise RetainBoom
+      }
+    })
+  catch {
+    RetainBoom => ()
+  } noraise {
+    _ => fail("expected RetainBoom")
+  }
+  assert_eq(st.to_array(), [2, 3, 4])
+}
+
+///|
+test "SmallVec4/SmallVec8/StaticVec extract_if normal and exception safety" {
+  // SmallVec4 inline & heap
+  let sv4_in = @small_vec.SmallVec4([1, 2, 3, 4])
+  let ext4_in : Array[Int32] = []
+  sv4_in.extract_if(x => x % 2 == 0, ext4_in)
+  assert_eq(ext4_in, [2, 4])
+  assert_eq(sv4_in.to_array(), [1, 3])
+  let sv4_in_err = @small_vec.SmallVec4([10, 20, 30, 40])
+  let ext4_in_err : Array[Int32] = []
+  try
+    sv4_in_err.extract_if(
+      x => {
+        if x == 10 {
+          true
+        } else if x == 20 {
+          false
+        } else {
+          raise RetainBoom
+        }
+      },
+      ext4_in_err,
+    )
+  catch {
+    RetainBoom => ()
+  } noraise {
+    _ => fail("expected RetainBoom")
+  }
+  assert_eq(ext4_in_err, [10])
+  assert_eq(sv4_in_err.to_array(), [20, 30, 40])
+
+  let sv4_h = @small_vec.SmallVec4([1, 2, 3, 4, 5, 6])
+  let ext4_h : Array[Int32] = []
+  sv4_h.extract_if(x => x % 2 == 1, ext4_h)
+  assert_eq(ext4_h, [1, 3, 5])
+  assert_eq(sv4_h.to_array(), [2, 4, 6])
+  let sv4_h_err = @small_vec.SmallVec4([1, 2, 3, 4, 5])
+  let ext4_h_err : Array[Int32] = []
+  try
+    sv4_h_err.extract_if(
+      x => if x == 1 { true } else if x == 2 { false } else { raise RetainBoom },
+      ext4_h_err,
+    )
+  catch {
+    RetainBoom => ()
+  } noraise {
+    _ => fail("expected RetainBoom")
+  }
+  assert_eq(ext4_h_err, [1])
+  assert_eq(sv4_h_err.to_array(), [2, 3, 4, 5])
+
+  // SmallVec8 inline & heap
+  let sv8_in = @small_vec.SmallVec8([1, 2, 3, 4, 5])
+  let ext8_in : Array[Int32] = []
+  sv8_in.extract_if(x => x % 2 == 0, ext8_in)
+  assert_eq(ext8_in, [2, 4])
+  assert_eq(sv8_in.to_array(), [1, 3, 5])
+  let sv8_in_err = @small_vec.SmallVec8([10, 20, 30, 40])
+  let ext8_in_err : Array[Int32] = []
+  try
+    sv8_in_err.extract_if(
+      x => {
+        if x == 10 {
+          true
+        } else if x == 20 {
+          false
+        } else {
+          raise RetainBoom
+        }
+      },
+      ext8_in_err,
+    )
+  catch {
+    RetainBoom => ()
+  } noraise {
+    _ => fail("expected RetainBoom")
+  }
+  assert_eq(ext8_in_err, [10])
+  assert_eq(sv8_in_err.to_array(), [20, 30, 40])
+
+  let sv8_h = @small_vec.SmallVec8([1, 2, 3, 4, 5, 6, 7, 8, 9])
+  let ext8_h : Array[Int32] = []
+  sv8_h.extract_if(x => x % 2 == 1, ext8_h)
+  assert_eq(ext8_h, [1, 3, 5, 7, 9])
+  assert_eq(sv8_h.to_array(), [2, 4, 6, 8])
+  let sv8_h_err = @small_vec.SmallVec8([1, 2, 3, 4, 5, 6, 7, 8, 9])
+  let ext8_h_err : Array[Int32] = []
+  try
+    sv8_h_err.extract_if(
+      x => if x == 1 { true } else if x == 2 { false } else { raise RetainBoom },
+      ext8_h_err,
+    )
+  catch {
+    RetainBoom => ()
+  } noraise {
+    _ => fail("expected RetainBoom")
+  }
+  assert_eq(ext8_h_err, [1])
+  assert_eq(sv8_h_err.to_array(), [2, 3, 4, 5, 6, 7, 8, 9])
+
+  // StaticVec normal & error safety
+  let st : @small_vec.StaticVec[Int32] = StaticVec(6)
+  for x in [1, 2, 3, 4, 5] {
+    ignore(st.try_push(x))
+  }
+  let ext_st : Array[Int32] = []
+  st.extract_if(x => x % 2 == 0, ext_st)
+  assert_eq(ext_st, [2, 4])
+  assert_eq(st.to_array(), [1, 3, 5])
+  let ext_st_err : Array[Int32] = []
+  try
+    st.extract_if(
+      x => if x == 1 { true } else if x == 3 { false } else { raise RetainBoom },
+      ext_st_err,
+    )
+  catch {
+    RetainBoom => ()
+  } noraise {
+    _ => fail("expected RetainBoom")
+  }
+  assert_eq(ext_st_err, [1])
+  assert_eq(st.to_array(), [3, 5])
 }
