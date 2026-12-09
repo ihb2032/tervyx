@@ -13,6 +13,8 @@ test "ring_common verified arithmetic helpers" {
   assert_eq(ring_phys_cap(4), 4)
   assert_eq(ring_phys_cap(5), 8)
   assert_eq(ring_phys_cap(9), 16)
+  assert_eq(ring_phys_cap(RING_MAX_CAP), RING_MAX_CAP)
+  assert_eq(ring_phys_cap(RING_MAX_CAP + 1), RING_MAX_CAP)
 
   assert_eq(ring_first_len(0, 0, 0), 0)
   assert_eq(ring_first_len(2, 0, 4), 0)

@@ -1,5 +1,21 @@
-// Formally verified capacity, power-of-two sizing, contiguous-segment, and
-// slice-range arithmetic shared across all backends.
+// Formally verified capacity, power-of-two sizing, contiguous-segment,
+// slice-range arithmetic, and `UninitializedArray` slot helpers shared across
+// all backends.
+
+///|
+#inline
+fn[T] UninitializedArray::unsafe_get(
+  self : UninitializedArray[T],
+  index : Int32,
+) -> T = "%fixedarray.unsafe_get"
+
+///|
+#inline
+fn[T] UninitializedArray::unsafe_set(
+  self : UninitializedArray[T],
+  index : Int32,
+  value : T,
+) -> Unit = "%fixedarray.unsafe_set"
 
 ///|
 /// Maximum supported logical capacity (`2^29`), chosen so `phys_cap <= 2^29`
@@ -22,37 +38,29 @@ fn clamp_ring_cap(
 }
 
 ///|
-fn grow_ring_pow2(
-  cur : Int32,
-  cap : Int32,
-) -> Int32 where {
-  proof_require: cur >= 1,
-  proof_require: cur <= 1073741824,
-  proof_require: cap >= 1,
-  proof_require: cap <= RING_MAX_CAP,
-  proof_decrease: ring_grow_measure(cur, cap),
-  proof_ensure: res => ring_phys_cap_ok(cap, res),
-} {
-  if cur >= cap {
-    cur
-  } else {
-    grow_ring_pow2(cur * 2, cap)
-  }
-}
-
-///|
 /// Returns `0` for `cap <= 0`, or the smallest power of two `>= cap`
-/// (up to `RING_MAX_CAP`).
+/// (clamped at `RING_MAX_CAP`).
 fn ring_phys_cap(
   cap : Int32,
 ) -> Int32 where {
-  proof_require: cap <= RING_MAX_CAP,
   proof_ensure: res => ring_phys_cap_ok(cap, res),
 } {
   if cap <= 0 {
     0
+  } else if cap > RING_MAX_CAP {
+    RING_MAX_CAP
   } else {
-    grow_ring_pow2(1, cap)
+    for phys = 1; phys < RING_MAX_CAP; {
+      if phys >= cap {
+        break phys
+      }
+      continue phys * 2
+    } nobreak {
+      RING_MAX_CAP
+    } where {
+      proof_invariant: ring_is_pow2(phys),
+      proof_yield: res => ring_phys_cap_ok(cap, res),
+    }
   }
 }
 

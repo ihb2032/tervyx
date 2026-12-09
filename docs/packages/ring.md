@@ -52,9 +52,12 @@ Sequence & Buffer vocabulary ([api_conventions.md](../api_conventions.md)):
   - **`js`**: Signed `Int32` two's-complement arithmetic avoids `BigInt` and
     unsigned coercion overhead on V8, beating `core/deque` across the 5
     benchmark workloads.
-  - **Contiguous bulk export**: `ring_first_len` returns a scalar `Int32` (no
+  - **Contiguous bulk export & exception safety**: `ring_first_len` returns a scalar `Int32` (no
     tuple allocation); `append_to` and `drain_into` delegate to
-    `dst.reserve_capacity` + `dst.append(buf.unsafe_view(...))`.
+    `dst.reserve_capacity` + `dst.append(buf.unsafe_view(...))`. `RingBuf::retain`
+    and `RingBuf::extract_if` restore the circular suffix via `errdefer` if a
+    predicate raises; `RingBuf::as_views` exposes live backing views that must
+    not be read after subsequent mutations.
 - **`ByteRing` (`FixedArray[Byte]`)**:
   - **Zero-clear bulk export**: Avoiding `dst.resize(old + n, 0)` +
     `Array::unsafe_blit_fixed` in favor of `dst.reserve_capacity` +
@@ -71,15 +74,15 @@ Sequence & Buffer vocabulary ([api_conventions.md](../api_conventions.md)):
 
 ## 3. Invariants & Formal Verification
 
-- **Colocated Why3/Z3 formal verification (`ring/ring_common.mbt` + `ring/proof.mbtp`, `proof_enabled = true`)**:
+- **Colocated Why3/Z3 formal verification (`ring/ring_common.mbt` + `ring/proof.mbtp`, `proof_enabled = true`, 6 proved goals)**:
   - `clamp_ring_cap`: proves `0 <= res <= 536870912` (`2^29`), preserving
     in-range capacities verbatim while preventing signed 32-bit overflow.
-  - `grow_ring_pow2` & `ring_phys_cap`: proves termination via
-    `ring_grow_measure` and guarantees `phys_cap == 0` for `cap <= 0` and
-    `cap <= phys_cap <= 2^30` otherwise.
-  - `ring_first_len`: proves `0 <= first <= len`, `head + first <= phys_cap`,
-    and `len - first <= head`, guaranteeing both physical segments stay strictly
-    in bounds.
+  - `ring_phys_cap`: iterative power-of-two sizing loop proving `phys_cap == 0`
+    for `cap <= 0` and exact `ring_is_pow2(phys_cap)` with
+    `cap <= phys_cap <= 536870912` (`2^29`) otherwise.
+  - `ring_first_len` & `lemma ring_segments_partition`: proves `0 <= first <= len`,
+    `head + first <= phys_cap`, and `len - first <= head`, guaranteeing both
+    physical segments partition the live range and stay strictly in bounds.
   - `clamp_range_len`: proves caller-supplied `(offset, len)` slices in
     `ByteRing::peek_into` / `ByteRing::read_into` satisfy `0 <= res` and
     `offset + res <= dst.length()`.

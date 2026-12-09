@@ -308,6 +308,20 @@ pub fn ByteRing::skip(self : ByteRing, n : Int32) -> Int32 {
 }
 
 ///|
+fn ByteRing::copy_prefix_bytes(self : ByteRing, n : Int32) -> Bytes {
+  let out = FixedArray::make(n, b'\x00')
+  let buf = self.buf
+  let phys_head = self.head & self.mask
+  let first_len = ring_first_len(phys_head, n, buf.length())
+  let second_len = n - first_len
+  FixedArray::unsafe_blit(out, 0, buf, phys_head, first_len)
+  if second_len > 0 {
+    FixedArray::unsafe_blit(out, first_len, buf, 0, second_len)
+  }
+  fixed_as_bytes(out)
+}
+
+///|
 /// Reads and consumes up to `max_len` oldest bytes into a freshly allocated
 /// `Bytes` value using a single allocation and at most two native blits.
 pub fn ByteRing::read_bytes(self : ByteRing, max_len : Int32) -> Bytes {
@@ -315,18 +329,9 @@ pub fn ByteRing::read_bytes(self : ByteRing, max_len : Int32) -> Bytes {
   let avail = self.tail - self.head
   let n = if max_len <= avail { max_len } else { avail }
   guard n > 0 else { b"" }
-  let out = FixedArray::make(n, b'\x00')
-  let buf = self.buf
-  let head = self.head
-  let phys_head = head & self.mask
-  let first_len = ring_first_len(phys_head, n, buf.length())
-  let second_len = n - first_len
-  FixedArray::unsafe_blit(out, 0, buf, phys_head, first_len)
-  if second_len > 0 {
-    FixedArray::unsafe_blit(out, first_len, buf, 0, second_len)
-  }
-  self.head = head + n
-  fixed_as_bytes(out)
+  let res = self.copy_prefix_bytes(n)
+  self.head = self.head + n
+  res
 }
 
 ///|
@@ -335,16 +340,7 @@ pub fn ByteRing::read_bytes(self : ByteRing, max_len : Int32) -> Bytes {
 pub fn ByteRing::to_bytes(self : ByteRing) -> Bytes {
   let len = self.tail - self.head
   guard len > 0 else { b"" }
-  let out = FixedArray::make(len, b'\x00')
-  let buf = self.buf
-  let phys_head = self.head & self.mask
-  let first_len = ring_first_len(phys_head, len, buf.length())
-  let second_len = len - first_len
-  FixedArray::unsafe_blit(out, 0, buf, phys_head, first_len)
-  if second_len > 0 {
-    FixedArray::unsafe_blit(out, first_len, buf, 0, second_len)
-  }
-  fixed_as_bytes(out)
+  self.copy_prefix_bytes(len)
 }
 
 ///|
@@ -496,6 +492,23 @@ pub fn ByteRing::read_until(self : ByteRing, delim : Byte) -> Bytes? {
 }
 
 ///|
+fn byte_ring_append_prefix(
+  src : ByteRing,
+  n : Int32,
+  dst : Array[Byte],
+) -> Unit {
+  let buf = src.buf
+  let phys_head = src.head & src.mask
+  let first_len = ring_first_len(phys_head, n, buf.length())
+  let second_len = n - first_len
+  dst.reserve_capacity(dst.length() + n)
+  dst.append(buf[phys_head:phys_head + first_len])
+  if second_len > 0 {
+    dst.append(buf[0:second_len])
+  }
+}
+
+///|
 /// Scans across wrap boundaries for `delim` via `@memscan.find_byte`; if found,
 /// appends the complete frame (up to and including `delim`) into `dst`,
 /// consumes those bytes, and returns `true`. Returns `false` without modifying
@@ -508,17 +521,8 @@ pub fn ByteRing::read_until_into(
   match self.find_byte(delim) {
     Some(pos) => {
       let n = pos + 1
-      let buf = self.buf
-      let head = self.head
-      let phys_head = head & self.mask
-      let first_len = ring_first_len(phys_head, n, buf.length())
-      let second_len = n - first_len
-      dst.reserve_capacity(dst.length() + n)
-      dst.append(buf[phys_head:phys_head + first_len])
-      if second_len > 0 {
-        dst.append(buf[0:second_len])
-      }
-      self.head = head + n
+      byte_ring_append_prefix(self, n, dst)
+      self.head = self.head + n
       true
     }
     None => false
@@ -531,15 +535,7 @@ pub fn ByteRing::read_until_into(
 pub fn ByteRing::append_to(self : ByteRing, dst : Array[Byte]) -> Unit {
   let len = self.tail - self.head
   guard len > 0 else { return }
-  let buf = self.buf
-  let phys_head = self.head & self.mask
-  let first_len = ring_first_len(phys_head, len, buf.length())
-  let second_len = len - first_len
-  dst.reserve_capacity(dst.length() + len)
-  dst.append(buf[phys_head:phys_head + first_len])
-  if second_len > 0 {
-    dst.append(buf[0:second_len])
-  }
+  byte_ring_append_prefix(self, len, dst)
 }
 
 ///|
@@ -548,18 +544,10 @@ pub fn ByteRing::append_to(self : ByteRing, dst : Array[Byte]) -> Unit {
 /// caller-buffer reuse).
 pub fn ByteRing::drain_into(self : ByteRing, dst : Array[Byte]) -> Unit {
   let len = self.tail - self.head
-  guard len > 0 else { return }
-  let buf = self.buf
-  let phys_head = self.head & self.mask
-  let first_len = ring_first_len(phys_head, len, buf.length())
-  let second_len = len - first_len
-  dst.reserve_capacity(dst.length() + len)
-  dst.append(buf[phys_head:phys_head + first_len])
-  if second_len > 0 {
-    dst.append(buf[0:second_len])
+  if len > 0 {
+    byte_ring_append_prefix(self, len, dst)
   }
-  self.head = 0
-  self.tail = 0
+  self.clear()
 }
 
 ///|

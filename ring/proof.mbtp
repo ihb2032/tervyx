@@ -1,19 +1,50 @@
 ///|
-predicate ring_cap_clamped(capacity : Int32, res : Int32) {
-  0 <= res &&
-  res <= 536870912 &&
-  (0 <= capacity && capacity <= 536870912 → res == capacity) &&
-  (capacity <= 0 → res == 0) &&
-  (capacity > 536870912 → res == 536870912)
+predicate ring_is_pow2(cap : Int32) {
+  cap == 1 ||
+  cap == 2 ||
+  cap == 4 ||
+  cap == 8 ||
+  cap == 16 ||
+  cap == 32 ||
+  cap == 64 ||
+  cap == 128 ||
+  cap == 256 ||
+  cap == 512 ||
+  cap == 1024 ||
+  cap == 2048 ||
+  cap == 4096 ||
+  cap == 8192 ||
+  cap == 16384 ||
+  cap == 32768 ||
+  cap == 65536 ||
+  cap == 131072 ||
+  cap == 262144 ||
+  cap == 524288 ||
+  cap == 1048576 ||
+  cap == 2097152 ||
+  cap == 4194304 ||
+  cap == 8388608 ||
+  cap == 16777216 ||
+  cap == 33554432 ||
+  cap == 67108864 ||
+  cap == 134217728 ||
+  cap == 268435456 ||
+  cap == 536870912
 }
 
 ///|
-fn ring_grow_measure(cur : Int32, cap : Int32) -> Int32 {
-  if cur >= cap {
-    0
+predicate ring_cap_clamped(capacity : Int32, res : Int32) {
+  0 <= res &&
+  res <= 536870912 &&
+  (if capacity <= 0 {
+    res == 0
   } else {
-    cap - cur
-  }
+    if capacity > 536870912 {
+      res == 536870912
+    } else {
+      res == capacity
+    }
+  })
 }
 
 ///|
@@ -21,7 +52,12 @@ predicate ring_phys_cap_ok(cap : Int32, phys : Int32) {
   if cap <= 0 {
     phys == 0
   } else {
-    phys >= cap && phys >= 1 && phys <= 1073741824
+    ring_is_pow2(phys) &&
+    (if cap <= 536870912 {
+      phys >= cap
+    } else {
+      phys == 536870912
+    })
   }
 }
 
@@ -36,7 +72,11 @@ predicate ring_first_len_ok(
   first <= len &&
   head + first <= phys_cap &&
   len - first <= head &&
-  (len == 0 → first == 0)
+  (if len == 0 {
+    first == 0
+  } else {
+    true
+  })
 }
 
 ///|
@@ -47,9 +87,11 @@ predicate range_len_ok(
   res : Int32,
 ) {
   0 <= res &&
-  (offset < 0 || offset >= buf_len || requested <= 0 → res == 0) &&
-  (offset >= 0 && offset < buf_len && requested > 0 →
-    res <= requested && offset + res <= buf_len)
+  (if offset < 0 || offset >= buf_len || requested <= 0 {
+    res == 0
+  } else {
+    res <= requested && offset + res <= buf_len
+  })
 }
 
 ///|
@@ -60,8 +102,26 @@ predicate overwrite_drop_ok(
   dropped : Int32,
 ) {
   0 <= dropped &&
-  (src_len >= max_cap → dropped == cur_len + (src_len - max_cap)) &&
-  (src_len < max_cap && cur_len + src_len <= max_cap → dropped == 0) &&
-  (src_len < max_cap && cur_len + src_len > max_cap →
-    dropped == cur_len + src_len - max_cap && dropped <= cur_len)
+  (if src_len >= max_cap {
+    dropped == cur_len + (src_len - max_cap)
+  } else {
+    if cur_len + src_len <= max_cap {
+      dropped == 0
+    } else {
+      dropped == cur_len + src_len - max_cap && dropped <= cur_len
+    }
+  })
 }
+
+///|
+lemma ring_segments_partition(
+  head : Int32,
+  len : Int32,
+  phys_cap : Int32,
+  first : Int32,
+) where {
+  proof_require: ring_first_len_ok(head, len, phys_cap, first),
+  proof_ensure: first + (len - first) == len,
+  proof_ensure: head + first <= phys_cap,
+  proof_ensure: len - first <= head,
+} {}
