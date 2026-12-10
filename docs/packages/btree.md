@@ -22,9 +22,9 @@ and contiguous range scans:
 - **Node layout**: Each `Node[K, V]` holds three flat `FixedArray` buffers (`keys` of capacity `16`, `vals` of capacity `16`, and `children` of capacity `0` for leaves or `17` for internal nodes) plus a shared `mut len : Int32`. Storing flat `FixedArray` buffers directly inside `Node` eliminates 3 `Array` wrapper heap objects per node and pre-split buffer reallocations; vacated trailing slots are overwritten with live slot `0` on shrink/split so removed references remain GC-eligible. `BTreeMap` tracks rare splits via an in-place `SplitNode` field, avoiding per-call enum heap allocations during `set` and `change`.
 - **Formally verified unrolled radix-2 search & borrowed tail-recursive lookup**: `search_keys(keys, len, key)` executes a loop-free, division-free 4-step radix-2 lower-bound (`8 → 4 → 2 → 1`) with single `<` comparisons followed by a final `==` hit check (using `keys.unsafe_get`, proved in-bounds by Z3 for `0 <= len <= 15`). `BTreeMap::get` descends via the borrowed tail-recursive method `Node::get_rec`, eliminating Perceus RC `incref`/`decref` traffic on `node`, `keys`, and `children` on `wasm` and `native` (cutting `wasm` 1000-key lookup from `46.58 µs` to **`17.78 µs`**). `BTreeMap::iter`, `BTreeMap::keys`, `BTreeMap::values`, and `BTreeMap::range` maintain two parallel flat cursor stacks (`nodes : Array[Node[K, V]]`, `idxs : Array[Int32]`) and increment `idxs` in place, eliminating per-element cursor tuple allocation across iteration and bulk exports (`append_to`, `to_array`, `range_into`). `BTreeMap::extract_if` and `BTreeSet::extract_if` use `errdefer` to restore `dst` cleanly if a predicate raises, and `BTreeSet::intersection` / `BTreeSet::is_disjoint` iterate the smaller set for asymmetric workloads.
 - **Backend tradeoffs**:
-  - **Sequential / bulk insertion**: `BTreeMap` outperforms `core/sorted_map` across the 4 backends (**2.11×–8.49×**) due to ~10× fewer heap node allocations, flat `FixedArray` node buffers, division-free node search, and zero red-black rotations.
-  - **In-order iteration (`n = 1000`)**: Parallel flat cursor arrays make `BTreeMap::iter2` beat `core/sorted_map` on `native` (**1.39×**), `wasm` (**1.09×**), and `wasm-gc` (**1.05×**).
-  - **Point lookup (`n = 1000`)**: On `wasm`, `BTreeMap` is **3.29× faster** than `core/sorted_map` (`17.78 µs` vs `58.50 µs`). On `wasm-gc`, `BTreeMap` dropped to `9.62 µs` (within `1.28×` of `core/sorted_map`), while excelling on insertion throughput, lower object count, iteration, single-traversal `change`, and contiguous range queries (`range_into`).
+  - **Sequential / bulk insertion**: `BTreeMap` outperforms `core/sorted_map` across the 4 backends (**2.02×–9.62×**) due to ~10× fewer heap node allocations, flat `FixedArray` node buffers, division-free node search, and zero red-black rotations.
+  - **In-order iteration (`n = 1000`)**: Parallel flat cursor arrays make `BTreeMap::iter2` beat `core/sorted_map` on `native` (**1.43×**), `wasm` (**1.20×**), and `wasm-gc` (**1.15×**).
+  - **Point lookup (`n = 1000`)**: On `wasm`, `BTreeMap` is **3.12× faster** than `core/sorted_map` (`22.82 µs` vs `71.23 µs`). On `wasm-gc`, `BTreeMap` runs in `11.14 µs` (within `1.34×` of `core/sorted_map`), while excelling on insertion throughput, lower object count, iteration, single-traversal `change`, and contiguous range queries (`range_into`).
 
 ## 3. Structural Invariants, Tests & Formal Verification
 
@@ -42,21 +42,21 @@ and contiguous range scans:
 ## 4. 4-Backend `--release` Benchmarks (WSL2 Local)
 
 Environment: **AMD Ryzen 7 7840HS** (16 CPUs), `Linux 6.18.58.1-microsoft-standard-WSL2`,
-MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/btree --target all --release`.
+MoonBit `v1.0.0-rc2+ca74ebe6d`, `moon bench -p ihb2032/tervyx/btree --target all --release`.
 
 | Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_btree_insert_seq_1000` | `54.70 µs` | `20.78 µs` | `40.43 µs` | `30.55 µs` |
-| `bench_core_sorted_map_insert_seq_1000` | `464.19 µs` | `68.06 µs` | `85.37 µs` | `115.55 µs` |
-| `bench_btree_lookup_1000` | `17.78 µs` | `9.62 µs` | `17.83 µs` | `14.13 µs` |
-| `bench_core_sorted_map_lookup_1000` | `58.50 µs` | `7.52 µs` | `9.27 µs` | `9.58 µs` |
-| `bench_btree_iter_1000` | `35.72 µs` | `7.73 µs` | `11.88 µs` | `9.37 µs` |
-| `bench_core_sorted_map_iter_1000` | `39.05 µs` | `8.13 µs` | `9.25 µs` | `13.02 µs` |
-| `bench_btree_range_200_of_1000` | `7.30 µs` | `1.64 µs` | `2.23 µs` | `1.98 µs` |
+| `bench_btree_insert_seq_1000` | `50.97 µs` | `23.24 µs` | `46.00 µs` | `29.08 µs` |
+| `bench_core_sorted_map_insert_seq_1000` | `490.13 µs` | `74.11 µs` | `93.00 µs` | `137.30 µs` |
+| `bench_btree_lookup_1000` | `22.82 µs` | `11.14 µs` | `20.31 µs` | `15.35 µs` |
+| `bench_core_sorted_map_lookup_1000` | `71.23 µs` | `8.34 µs` | `9.99 µs` | `11.60 µs` |
+| `bench_btree_iter_1000` | `39.61 µs` | `8.69 µs` | `12.45 µs` | `10.55 µs` |
+| `bench_core_sorted_map_iter_1000` | `47.43 µs` | `9.98 µs` | `11.64 µs` | `15.13 µs` |
+| `bench_btree_range_200_of_1000` | `8.13 µs` | `1.81 µs` | `2.59 µs` | `2.18 µs` |
 
 ### Takeaways & Guidance
 
-- **Write-heavy / sequential builds**: `BTreeMap` beats `core/sorted_map` across the 4 backends — **`wasm` 8.49×**, **`native` 3.78×**, **`wasm-gc` 3.28×**, **`js` 2.11×**.
-- **Ordered iteration & range scans**: `BTreeMap::iter2` beats `core/sorted_map` on **`native` 1.39×**, **`wasm` 1.09×**, and **`wasm-gc` 1.05×**; 200-entry `range` scans finish in `1.64 µs` (`wasm-gc`) and `1.98 µs` (`native`).
-- **Wasm & Wasm-GC lookup**: Borrowed `Node::get_rec` + unrolled `<` radix-2 search makes `BTreeMap` **3.29×** faster than `core/sorted_map` on `wasm` (`17.78 µs` vs `58.50 µs`) and cuts `wasm-gc` lookup to `9.62 µs`.
+- **Write-heavy / sequential builds**: `BTreeMap` beats `core/sorted_map` across the 4 backends — **`wasm` 9.62×**, **`native` 4.72×**, **`wasm-gc` 3.19×**, **`js` 2.02×**.
+- **Ordered iteration & range scans**: `BTreeMap::iter2` beats `core/sorted_map` on **`native` 1.43×**, **`wasm` 1.20×**, and **`wasm-gc` 1.15×**; 200-entry `range` scans finish in `1.81 µs` (`wasm-gc`) and `2.18 µs` (`native`).
+- **Wasm & Wasm-GC lookup**: Borrowed `Node::get_rec` + unrolled `<` radix-2 search makes `BTreeMap` **3.12×** faster than `core/sorted_map` on `wasm` (`22.82 µs` vs `71.23 µs`) and keeps `wasm-gc` lookup at `11.14 µs`.
 - **Range scans & atomic mutations**: Prefer `BTreeMap` / `BTreeSet` when `range`/`range_into`, `pop_min`/`pop_max`, `each`/`drain_into`, or single-traversal `change` matter; for small read-only ordered maps (`<= 256` keys), consider [`SortedFlatMap`](flat_map.md).

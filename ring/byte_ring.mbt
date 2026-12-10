@@ -15,7 +15,6 @@
 // `read_until`, `to_bytes`).
 
 ///|
-#inline
 fn fixed_as_bytes(buf : FixedArray[Byte]) -> Bytes = "%identity"
 
 ///|

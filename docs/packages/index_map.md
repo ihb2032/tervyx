@@ -36,7 +36,7 @@ and sets chase heap pointers on iteration and cannot index by integer position.
     exchange for deterministic order, `O(1)` integer indexing, `O(1)` `pop` /
     `swap_remove`, stable `sort_keys` / `sort` / `sort_by`, cached-hash set
     algebra, and contiguous flat-array iteration (`each` beats `core/Map` and
-    `core/Set` across the 4 targets, up to **4.22×** on `wasm-gc`).
+    `core/Set` across the 4 targets, up to **4.75×** on `wasm-gc`).
 
 ## 2. MoonBit Data Layout & Multi-Backend Optimization
 
@@ -69,8 +69,8 @@ and sets chase heap pointers on iteration and cannot index by integer position.
     table. When `!ever_erased`, an `EMPTY` home bucket in `set` or `get`
     immediately guarantees key absence across both 16-byte SIMD SwissTable and
     scalar linear probing, avoiding probe-helper calls during bulk table
-    construction (accelerating `bench_index_map_insert_1000` to **`5.52 µs`**
-    on `native` and **`7.23 µs`** on `wasm`).
+    construction (keeping `bench_index_map_insert_1000` at **`5.91 µs`**
+    on `native` and **`8.18 µs`** on `wasm`).
 
 ## 3. Invariants & Formal Verification
 
@@ -87,7 +87,7 @@ and sets chase heap pointers on iteration and cannot index by integer position.
   - `lemma index_swap_back_valid`: proves `0 <= idx <= last == len - 1 < len`
     for `O(1)` `swap_remove` tail relocation with zero runtime wrapper overhead.
   - Scope note: `IndexMap` and `IndexSet` contain `mut` fields, which
-    `moonc-prove 1.0.0-rc1` (`[4207]`) does not yet allow inside contracted
+    `moonc-prove 1.0.0-rc2` (`[4207]`) does not yet allow inside contracted
     methods. End-to-end ordering, 10,000-step `IndexMap` + 5,000-step `IndexSet`
     differential fuzzing against ordered reference arrays, multi-group hash
     collisions, tombstone compaction, and sparse-to-dense bijection invariants
@@ -96,48 +96,51 @@ and sets chase heap pointers on iteration and cannot index by integer position.
 ## 4. 4-Backend `--release` Benchmarks (WSL2 Local)
 
 Environment: **AMD Ryzen 7 7840HS** (16 CPUs), `Linux 6.18.58.1-microsoft-standard-WSL2`,
-MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/index_map --target all --release`.
+MoonBit `v1.0.0-rc2+ca74ebe6d`, `moon bench -p ihb2032/tervyx/index_map --target all --release`.
 
 ### `IndexMap[Int32, Int32]` vs `core/Map[Int32, Int32]` (1,000 entries)
 
 | Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_index_map_insert_1000` | `7.23 µs` | `8.71 µs` | `15.90 µs` | `5.52 µs` |
-| `bench_core_map_insert_1000` | `38.24 µs` | `8.90 µs` | `17.40 µs` | `15.20 µs` |
-| `bench_index_map_hit_1000` | `10.56 µs` | `4.62 µs` | `6.16 µs` | `3.17 µs` |
-| `bench_core_map_hit_1000` | `5.81 µs` | `3.09 µs` | `5.78 µs` | `2.97 µs` |
-| `bench_index_map_each_1000` | `1.62 µs` | `537.48 ns` | `1.57 µs` | `1.35 µs` |
-| `bench_core_map_each_1000` | `2.09 µs` | `2.27 µs` | `2.95 µs` | `1.38 µs` |
-| `bench_index_map_iter_1000` | `28.37 µs` | `4.51 µs` | `6.08 µs` | `6.81 µs` |
-| `bench_core_map_iter_1000` | `33.09 µs` | `5.64 µs` | `5.55 µs` | `7.48 µs` |
-| `bench_index_map_get_index_1000` | `24.76 µs` | `2.57 µs` | `4.19 µs` | `5.04 µs` |
-| `bench_index_map_swap_remove_500` | `16.96 µs` | `13.69 µs` | `26.94 µs` | `9.30 µs` |
-| `bench_core_map_remove_500` | `54.29 µs` | `14.88 µs` | `29.17 µs` | `21.38 µs` |
+| `bench_index_map_insert_1000` | `8.18 µs` | `9.03 µs` | `16.08 µs` | `5.91 µs` |
+| `bench_core_map_insert_1000` | `39.93 µs` | `8.16 µs` | `15.86 µs` | `16.46 µs` |
+| `bench_index_map_hit_1000` | `11.35 µs` | `4.35 µs` | `6.57 µs` | `3.45 µs` |
+| `bench_core_map_hit_1000` | `6.16 µs` | `3.09 µs` | `5.75 µs` | `3.09 µs` |
+| `bench_index_map_each_1000` | `632.20 ns` | `471.92 ns` | `987.49 ns` | `383.33 ns` |
+| `bench_core_map_each_1000` | `2.37 µs` | `2.24 µs` | `3.00 µs` | `1.50 µs` |
+| `bench_index_map_iter_1000` | `36.92 µs` | `3.33 µs` | `6.24 µs` | `7.35 µs` |
+| `bench_core_map_iter_1000` | `33.89 µs` | `4.02 µs` | `6.26 µs` | `8.25 µs` |
+| `bench_index_map_get_index_1000` | `29.16 µs` | `2.56 µs` | `4.78 µs` | `5.48 µs` |
+| `bench_index_map_swap_remove_500` | `19.18 µs` | `15.12 µs` | `27.60 µs` | `10.30 µs` |
+| `bench_core_map_remove_500` | `56.78 µs` | `14.77 µs` | `29.32 µs` | `23.60 µs` |
 
 ### `IndexSet[Int32]` vs built-in `Set[Int32]` (1,000 / 500 elements)
 
 | Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_index_set_insert_1000` | `8.89 µs` | `8.14 µs` | `15.16 µs` | `6.30 µs` |
-| `bench_core_set_insert_1000` | `41.49 µs` | `9.09 µs` | `12.22 µs` | `14.51 µs` |
-| `bench_index_set_each_1000` | `1.42 µs` | `447.71 ns` | `963.88 ns` | `1.14 µs` |
-| `bench_core_set_each_1000` | `1.76 µs` | `1.72 µs` | `2.96 µs` | `1.45 µs` |
-| `bench_index_set_intersection_500` | `3.88 µs` | `2.67 µs` | `7.67 µs` | `2.58 µs` |
-| `bench_core_set_intersection_500` | `16.24 µs` | `5.96 µs` | `9.68 µs` | `7.25 µs` |
-| `bench_index_set_swap_remove_500` | `17.68 µs` | `14.20 µs` | `28.00 µs` | `9.57 µs` |
-| `bench_core_set_remove_500` | `52.38 µs` | `16.30 µs` | `24.50 µs` | `18.99 µs` |
+| `bench_index_set_insert_1000` | `10.01 µs` | `7.71 µs` | `17.33 µs` | `6.89 µs` |
+| `bench_core_set_insert_1000` | `45.02 µs` | `8.83 µs` | `15.74 µs` | `18.46 µs` |
+| `bench_index_set_each_1000` | `458.75 ns` | `497.08 ns` | `739.55 ns` | `500.84 ns` |
+| `bench_core_set_each_1000` | `1.87 µs` | `1.75 µs` | `2.66 µs` | `1.53 µs` |
+| `bench_index_set_intersection_500` | `5.80 µs` | `3.00 µs` | `8.85 µs` | `3.20 µs` |
+| `bench_core_set_intersection_500` | `17.75 µs` | `6.24 µs` | `10.99 µs` | `8.23 µs` |
+| `bench_index_set_swap_remove_500` | `19.93 µs` | `13.41 µs` | `29.41 µs` | `10.61 µs` |
+| `bench_core_set_remove_500` | `56.13 µs` | `16.22 µs` | `22.79 µs` | `21.16 µs` |
 
 ### Takeaways & Guidance
 
 - **Cached-hash set algebra (`IndexSet::intersection`, 500 elements)**: Scanning dense
   `keys_buf` + `hashes_buf` without re-hashing beats built-in `Set::intersection`
-  across the 4 targets (**4.19×** on `wasm`, **2.81×** on `native`, **2.23×**
-  on `wasm-gc`, **1.26×** on `js`).
-- **Dense iteration (`each_1000`)**: Both `IndexMap::each` (**1.02×–4.22×**)
-  and `IndexSet::each` (**1.24×–3.84×**, down to `447.71 ns` on `wasm-gc` and
-  `963.88 ns` on `js`) beat built-in `Map` / `Set` across the 4 targets.
+  across the 4 targets (**3.06×** on `wasm`, **2.57×** on `native`, **2.08×**
+  on `wasm-gc`, **1.24×** on `js`).
+- **Dense iteration (`each_1000`)**: Both `IndexMap::each` (**3.04×–4.75×**,
+  down to `383.33 ns` on `native`, `471.92 ns` on `wasm-gc`, `632.20 ns` on
+  `wasm`, and `987.49 ns` on `js`) and `IndexSet::each` (**3.05×–4.08×**,
+  down to `458.75 ns` on `wasm` and `497.08 ns` on `wasm-gc`) beat built-in
+  `Map` / `Set` across the 4 targets.
 - **Bulk construction & `O(1)` `swap_remove`**: `IndexMap` beats `core/Map`
-  across the 4 targets on both `insert_1000` (**1.02×–5.29×**) and
-  `swap_remove_500` (**1.08×–3.20×**); `IndexSet` beats built-in `Set` on
-  `wasm` (**4.67×** insert, **2.96×** remove), `native` (**2.30×** insert,
-  **1.98×** remove), and `wasm-gc` (**1.12×** insert, **1.15×** remove).
+  on `insert_1000` on `wasm` (**4.88×**) and `native` (**2.79×**) and on
+  `swap_remove_500` on `wasm` (**2.96×**), `native` (**2.29×**), and `js`
+  (**1.06×**); `IndexSet` beats built-in `Set` on `wasm` (**4.50×** insert,
+  **2.82×** remove), `native` (**2.68×** insert, **1.99×** remove), and
+  `wasm-gc` (**1.15×** insert, **1.21×** remove).

@@ -124,50 +124,51 @@ static `@filter.BinaryFuse8` and `@filter.BinaryFuse16` (depending on
 ## 4. 4-Backend `--release` Benchmarks (WSL2 Local)
 
 Environment: **AMD Ryzen 7 7840HS** (16 CPUs), `Linux 6.18.58.1-microsoft-standard-WSL2`,
-MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/filter --target all --release`.
+MoonBit `v1.0.0-rc2+ca74ebe6d`, `moon bench -p ihb2032/tervyx/filter --target all --release`.
 
 `SplitBlockBloom` vs classic 7-probe scalar Bloom filter & `@flat_map.FlatHashSet` (10,000 operations):
 
 | Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_sbbf_l3_hit_10000_of_1m` (2 MiB, single cache line) | `104.19 µs` | `85.61 µs` | `212.79 µs` | `65.05 µs` |
-| `bench_classic_bloom_l3_hit_10000_of_1m` (2 MiB, 7 scattered probes) | `134.71 µs` | `110.43 µs` | `1.42 ms` | `73.68 µs` |
-| `bench_sbbf_contains_int_miss_10000` (16 KiB) | `45.85 µs` | `33.88 µs` | `121.89 µs` | `21.10 µs` |
-| `bench_flat_hash_set_contains_miss_10000` (~160+ KiB) | `98.16 µs` | `60.70 µs` | `63.27 µs` | `38.79 µs` |
-| `bench_sbbf_contains_hash_miss_10000` (pre-hashed) | `32.43 µs` | `31.36 µs` | `496.20 µs` | `21.06 µs` |
-| `bench_sbbf_contains_hash_hit_10000` (pre-hashed) | `64.32 µs` | `62.57 µs` | `466.27 µs` | `40.27 µs` |
-| `bench_sbbf_insert_hash_10000` (pre-hashed) | `73.96 µs` | `69.38 µs` | `476.42 µs` | `43.17 µs` |
+| `bench_sbbf_l3_hit_10000_of_1m` (2 MiB, single cache line) | `116.64 µs` | `97.58 µs` | `333.97 µs` | `73.70 µs` |
+| `bench_classic_bloom_l3_hit_10000_of_1m` (2 MiB, 7 scattered probes) | `160.34 µs` | `143.45 µs` | `2.73 ms` | `89.31 µs` |
+| `bench_sbbf_contains_int_miss_10000` (16 KiB) | `57.05 µs` | `37.40 µs` | `216.94 µs` | `25.26 µs` |
+| `bench_flat_hash_set_contains_miss_10000` (~160+ KiB) | `117.59 µs` | `71.20 µs` | `63.71 µs` | `41.31 µs` |
+| `bench_sbbf_contains_hash_miss_10000` (pre-hashed) | `35.27 µs` | `34.03 µs` | `576.13 µs` | `24.53 µs` |
+| `bench_sbbf_contains_hash_hit_10000` (pre-hashed) | `70.94 µs` | `70.86 µs` | `524.49 µs` | `41.44 µs` |
+| `bench_sbbf_insert_hash_10000` (pre-hashed) | `78.69 µs` | `77.03 µs` | `556.89 µs` | `44.45 µs` |
 
 ### `BinaryFuse8` & `BinaryFuse16` (`n = 10,000` keys: `12.8 KiB` / `25.6 KiB`, 10,000 ops)
 
 | Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_bfuse8_build_10000` (3-hypergraph peeling) | `199.22 µs` | `234.23 µs` | `4.67 ms` | `177.44 µs` |
-| `bench_bfuse8_contains_hash_miss_10000` | `53.86 µs` | `41.78 µs` | `915.67 µs` | `31.16 µs` |
-| `bench_bfuse16_contains_hash_miss_10000` | `50.25 µs` | `40.75 µs` | `948.27 µs` | `29.05 µs` |
-| `bench_bfuse8_contains_int_miss_10000` | `73.35 µs` | `56.56 µs` | `291.11 µs` | `44.16 µs` |
-| `bench_bfuse8_contains_int_hit_10000` | `76.22 µs` | `70.23 µs` | `294.08 µs` | `42.30 µs` |
-| `bench_bfuse16_contains_int_miss_10000` | `78.82 µs` | `56.14 µs` | `287.97 µs` | `36.72 µs` |
+| `bench_bfuse8_build_10000` (3-hypergraph peeling) | `263.12 µs` | `249.93 µs` | `5.70 ms` | `192.83 µs` |
+| `bench_bfuse8_contains_hash_miss_10000` | `60.11 µs` | `45.46 µs` | `1.04 ms` | `36.95 µs` |
+| `bench_bfuse16_contains_hash_miss_10000` | `57.69 µs` | `44.21 µs` | `1.10 ms` | `34.79 µs` |
+| `bench_bfuse8_contains_int_miss_10000` | `87.16 µs` | `59.82 µs` | `341.56 µs` | `48.01 µs` |
+| `bench_bfuse8_contains_int_hit_10000` | `79.71 µs` | `75.11 µs` | `364.12 µs` | `46.83 µs` |
+| `bench_bfuse16_contains_int_miss_10000` | `90.92 µs` | `58.57 µs` | `345.24 µs` | `45.86 µs` |
 
 ### Takeaways & Guidance
 
 - **Out-of-L2 cache locality (`2 MiB` filter, `l3_hit_10000_of_1m`)**:
   `SplitBlockBloom` beats a classic 7-probe scalar Bloom filter across the 4
-  targets — **6.67×** on `js` (`212.79 µs` vs `1.42 ms`), **1.29×** on `wasm`
-  and `wasm-gc`, and **1.13×** on `native` (`65.05 µs` vs `73.68 µs`).
+  targets — **8.17×** on `js` (`333.97 µs` vs `2.73 ms`), **1.47×** on
+  `wasm-gc`, **1.37×** on `wasm`, and **1.21×** on `native` (`73.70 µs` vs
+  `89.31 µs`).
 - **Negative-lookup fast reject vs exact hash set (`contains_int_miss_10000`)**:
   Using `~10×` less memory (`16 KiB`), `SplitBlockBloom` beats
-  `@flat_map.FlatHashSet` by **2.14×** on `wasm` (`45.85 µs`), **1.84×** on
-  `native` (`21.10 µs`, `2.11 ns`/lookup including full 64-bit `mix64`), and
-  **1.79×** on `wasm-gc` (`33.88 µs`).
+  `@flat_map.FlatHashSet` by **2.06×** on `wasm` (`57.05 µs`), **1.90×** on
+  `wasm-gc` (`37.40 µs`), and **1.64×** on `native` (`25.26 µs`, `2.53 ns`/lookup
+  including full 64-bit `mix64`).
 - **Pre-hashed `UInt64` lookups on `js`**: Because `UInt64` is boxed as a
   JavaScript `BigInt`, prefer `insert` / `contains` with `Int32` keys over
   `insert_hash` / `contains_hash` on `js` hot paths to stay completely
   `BigInt`-free.
 - **Static `BinaryFuse8` / `BinaryFuse16` density & throughput**: Builds a
   10,000-key `BinaryFuse8` (`12.8 KiB`, `~10.2` bits/key at `~0.39%` FPR;
-  `~9.0` bits/key at `n = 1M`) in `177.44 µs` on `native` (~`56M` keys/sec) and
-  `199.22 µs` on `wasm` (~`50M` keys/sec), while probing pre-hashed keys in
-  `29.05–31.16 µs` (`2.9–3.1 ns`/lookup) on `native` and `40.75–41.78 µs` on
-  `wasm-gc`. Zero-`BigInt` 32-bit `Int32` `contains` runs **~3×** faster than
-  `UInt64` `contains_hash` on `js`.
+  `~9.0` bits/key at `n = 1M`) in `192.83 µs` on `native` (~`51.9M` keys/sec)
+  and `263.12 µs` on `wasm` (~`38.0M` keys/sec), while probing pre-hashed keys
+  in `34.79–36.95 µs` (`3.5–3.7 ns`/lookup) on `native` and `44.21–45.46 µs` on
+  `wasm-gc`. Zero-`BigInt` 32-bit `Int32` `contains` runs **3.04×–3.19×** faster
+  than `UInt64` `contains_hash` on `js`.
