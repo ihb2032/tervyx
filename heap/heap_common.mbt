@@ -3,14 +3,12 @@
 // and `TopK`.
 
 ///|
-#inline
 fn[T] UninitializedArray::unsafe_get(
   self : UninitializedArray[T],
   index : Int32,
 ) -> T = "%fixedarray.unsafe_get"
 
 ///|
-#inline
 fn[T] UninitializedArray::unsafe_set(
   self : UninitializedArray[T],
   index : Int32,
