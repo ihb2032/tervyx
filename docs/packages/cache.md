@@ -17,7 +17,7 @@ complementary primitives sharing `#valtype @cache.CacheStats`:
       re-accessed victims straight into Main.
     - **Zero linked-list mutation on hits**: `get` bumps a 2-bit counter packed
       in `meta[s]` and becomes read-only once saturated at `3`, outperforming
-      strict-LRU promotion across the 4 targets (`3.56 ns`/hit on `native`).
+      strict-LRU promotion across the 4 targets (`3.89 ns`/hit on `native`).
     - **OCaml Jane Street `Core`** single-lookup `change` and **Go `Append`**
       `append_to` / `drain_into` (plus zero-allocation `each`).
   - **Tradeoffs**:
@@ -33,7 +33,7 @@ complementary primitives sharing `#valtype @cache.CacheStats`:
       `append_to` / `drain_into` (plus zero-allocation `each`).
   - **Tradeoffs**:
     - Provides exact deterministic MRU..LRU ordering (`peek_mru`, `peek_lru`,
-      `pop_lru`) and fast steady-state eviction (`15.05 ns` on `native`), but
+      `pop_lru`) and fast steady-state eviction (`15.33 ns` on `native`), but
       one-hit scans larger than capacity can flush hot entries.
 - **`@cache.TinyLfuSketch`**:
   - **Cross-language design influences**:
@@ -120,7 +120,7 @@ complementary primitives sharing `#valtype @cache.CacheStats`:
       `ghost_sets_is_pow2(sets)` and `sets * 4 >= main_cap` without overflow
       (`sets <= 2^26`).
   - Scope note: stateful cache structs contain `mut` fields, which
-    `moonc-prove 1.0.0-rc1` (`[4207]`) does not yet allow inside contracted
+    `moonc-prove 1.0.0-rc2` (`[4207]`) does not yet allow inside contracted
     methods. End-to-end recency, scan-resistance, 10,000-step LRU differential
     fuzzing, 5,000-step S3-FIFO structural invariant checking, collision chains,
     and cross-backend parity are verified by unit tests with 100% line coverage
@@ -129,53 +129,53 @@ complementary primitives sharing `#valtype @cache.CacheStats`:
 ## 4. 4-Backend `--release` Benchmarks (WSL2 Local)
 
 Environment: **AMD Ryzen 7 7840HS** (16 CPUs), `Linux 6.18.58.1-microsoft-standard-WSL2`,
-MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/cache --target all --release`.
+MoonBit `v1.0.0-rc2+ca74ebe6d`, `moon bench -p ihb2032/tervyx/cache --target all --release`.
 
 ### `S3FifoCache[Int32, Int32]` (capacity 256, 1,000 operations/run)
 
 | Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_s3_fifo_hit_1000` | `5.98 µs` | `5.49 µs` | `7.44 µs` | `3.56 µs` |
-| `bench_s3_fifo_peek_1000` | `5.67 µs` | `4.64 µs` | `5.79 µs` | `2.39 µs` |
-| `bench_s3_fifo_scan_evict_churn_1000` | `33.29 µs` | `20.81 µs` | `41.32 µs` | `19.10 µs` |
-| `bench_s3_fifo_mixed_hot_and_scan_1000` | `14.80 µs` | `14.04 µs` | `19.72 µs` | `11.10 µs` |
-| `bench_lru_mixed_hot_and_scan_1000` | `16.01 µs` | `13.30 µs` | `17.81 µs` | `10.78 µs` |
+| `bench_s3_fifo_hit_1000` | `6.44 µs` | `5.96 µs` | `8.81 µs` | `3.89 µs` |
+| `bench_s3_fifo_peek_1000` | `6.89 µs` | `4.92 µs` | `6.71 µs` | `3.22 µs` |
+| `bench_s3_fifo_scan_evict_churn_1000` | `50.37 µs` | `25.68 µs` | `47.25 µs` | `22.24 µs` |
+| `bench_s3_fifo_mixed_hot_and_scan_1000` | `16.82 µs` | `15.21 µs` | `20.77 µs` | `12.18 µs` |
+| `bench_lru_mixed_hot_and_scan_1000` | `19.50 µs` | `14.83 µs` | `19.99 µs` | `11.94 µs` |
 
 ### `LruCache[Int32, Int32]` (capacity 256, 1,000 operations/run)
 
 | Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_lru_cache_hit_1000` | `6.98 µs` | `9.34 µs` | `9.75 µs` | `4.28 µs` |
-| `bench_core_map_lru_sim_hit_1000` | `65.05 µs` | `38.00 µs` | `55.73 µs` | `29.27 µs` |
-| `bench_lru_cache_peek_1000` | `5.74 µs` | `4.63 µs` | `6.09 µs` | `2.63 µs` |
-| `bench_core_map_lookup_1000` | `5.77 µs` | `2.91 µs` | `4.81 µs` | `3.03 µs` |
-| `bench_lru_cache_evict_churn_1000` | `36.75 µs` | `14.58 µs` | `30.66 µs` | `15.05 µs` |
-| `bench_core_map_lru_evict_churn_1000` | `207.48 µs` | `72.00 µs` | `110.78 µs` | `72.31 µs` |
+| `bench_lru_cache_hit_1000` | `9.21 µs` | `7.07 µs` | `10.41 µs` | `5.40 µs` |
+| `bench_core_map_lru_sim_hit_1000` | `73.29 µs` | `36.21 µs` | `68.31 µs` | `30.04 µs` |
+| `bench_lru_cache_peek_1000` | `6.91 µs` | `6.52 µs` | `6.51 µs` | `3.32 µs` |
+| `bench_core_map_lookup_1000` | `6.26 µs` | `3.28 µs` | `5.33 µs` | `3.14 µs` |
+| `bench_lru_cache_evict_churn_1000` | `42.91 µs` | `16.44 µs` | `32.72 µs` | `15.33 µs` |
+| `bench_core_map_lru_evict_churn_1000` | `255.43 µs` | `76.03 µs` | `86.71 µs` | `86.06 µs` |
 
 ### `TinyLfuSketch` (capacity 1,024, 1,000 operations/run)
 
 | Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_tiny_lfu_increment_1000` | `7.00 µs` | `6.54 µs` | `10.15 µs` | `4.90 µs` |
-| `bench_core_map_freq_increment_1000` | `45.73 µs` | `17.28 µs` | `26.04 µs` | `16.99 µs` |
-| `bench_tiny_lfu_estimate_1000` | `4.38 µs` | `4.08 µs` | `4.73 µs` | `2.62 µs` |
-| `bench_core_map_freq_lookup_1000` | `6.84 µs` | `4.07 µs` | `4.10 µs` | `3.01 µs` |
-| `bench_tiny_lfu_reset_halve_1024` (16,384 counters) | `747.19 ns` | `792.71 ns` | `1.87 µs` | `589.11 ns` |
+| `bench_tiny_lfu_increment_1000` | `8.04 µs` | `7.00 µs` | `11.32 µs` | `5.17 µs` |
+| `bench_core_map_freq_increment_1000` | `53.08 µs` | `18.73 µs` | `25.18 µs` | `18.50 µs` |
+| `bench_tiny_lfu_estimate_1000` | `4.74 µs` | `6.16 µs` | `4.96 µs` | `2.66 µs` |
+| `bench_core_map_freq_lookup_1000` | `5.51 µs` | `4.64 µs` | `4.49 µs` | `3.20 µs` |
+| `bench_tiny_lfu_reset_halve_1024` (16,384 counters) | `803.60 ns` | `930.51 ns` | `2.10 µs` | `612.15 ns` |
 
 ### Takeaways & Guidance
 
 - **Read-heavy & scan-heavy workloads (`S3FifoCache`)**: Zero linked-list
-  pointer updates on hits make `S3FifoCache::get` **1.17×–1.70× faster than
-  `LruCache::get`** and **6.92×–10.88× faster than `core/Map` LRU simulation**
-  (`3.56 ns`/hit on `native`, `5.49 ns` on `wasm-gc`, `5.98 ns` on `wasm`,
-  `7.44 ns` on `js`), while 4-way set-associative Ghost filtering keeps scan
-  churn at `33.29 µs` on `wasm` (**6.23×** vs `core/Map`) and `19.10 µs` on
-  `native` (**3.79×**).
+  pointer updates on hits make `S3FifoCache::get` **1.18×–1.43× faster than
+  `LruCache::get`** and **6.08×–11.38× faster than `core/Map` LRU simulation**
+  (`3.89 ns`/hit on `native`, `5.96 ns` on `wasm-gc`, `6.44 ns` on `wasm`,
+  `8.81 ns` on `js`), while 4-way set-associative Ghost filtering keeps scan
+  churn at `50.37 µs` on `wasm` (**5.07×** vs `core/Map`) and `22.24 µs` on
+  `native` (**3.87×**).
 - **Strict recency workloads (`LruCache`)**: Beats `core/Map` LRU simulation on
-  hits (**4.07×–9.32×**, `4.28 ns`/hit on `native`) and eviction churn
-  (**3.61×–5.65×**, `14.58 µs` on `wasm-gc`, `15.05 µs` on `native`), with
-  `peek` beating `core/Map::get` on `native` (**1.15×**) and `wasm` (**1.01×**).
+  hits (**5.12×–7.96×**, `5.40 ns`/hit on `native`) and eviction churn
+  (**2.65×–5.95×**, `15.33 µs` on `native`, `16.44 µs` on `wasm-gc`), with
+  `peek` running in `3.32 µs` on `native` (within `1.06×` of `core/Map::get`).
 - **Admission & frequency counting (`TinyLfuSketch`)**: Beats `core/Map`
-  frequency updates across the 4 targets (**2.57×–6.53×**, `4.90 µs` on
-  `native`) and halves 16,384 four-bit counters in `589.11 ns` on `native` and
-  `1.87 µs` on `js`.
+  frequency updates across the 4 targets (**2.22×–6.60×**, `5.17 µs` on
+  `native`) and halves 16,384 four-bit counters in `612.15 ns` on `native` and
+  `2.10 µs` on `js`.

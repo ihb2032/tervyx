@@ -48,7 +48,7 @@ verification, and same-machine 4-backend `--release` benchmarks:
 | `ihb2032/tervyx/filter` | `FilterKey` trait, Parquet `SplitBlockBloom`, & static `BinaryFuse8` / `BinaryFuse16` | `moon prove` (`proof_enabled`) | [packages/filter.md](packages/filter.md) |
 | `ihb2032/tervyx/intern` | `#valtype Symbol`, zero-allocation-on-hit `StringInterner` & `BytesInterner` | `moon prove` (`proof_enabled`) | [packages/intern.md](packages/intern.md) |
 
-> **Scope note on `moonc-prove 1.0.0-rc1`**: Contracts (`where { proof_require / proof_ensure }`) live directly on live production functions in each owning package (`proof_enabled = true` + colocated `proof.mbtp`, zero separate shadow proof sub-packages). Current toolchain boundaries shape what can be contracted directly today:
+> **Scope note on `moonc-prove 1.0.0-rc2`**: Contracts (`where { proof_require / proof_ensure }`) live directly on live production functions in each owning package (`proof_enabled = true` + colocated `proof.mbtp`, zero separate shadow proof sub-packages). Current toolchain boundaries shape what can be contracted directly today:
 > 1. Structs with `mut` fields are not yet supported inside contracted functions (`[4207]`).
 > 2. Mutable `Array[T]` is not yet modeled in `moonbit_builtin_prelude.mlw`, whereas `FixedArray[T]` is first-class — so `BTreeMap` nodes and `SortedFlatMap` use flat `FixedArray` buffers to verify their generic `K : Compare` binary searches directly.
 > 3. `V128` SIMD intrinsics do not yet have a Why3 theory.

@@ -44,11 +44,11 @@ Sequence & Buffer vocabulary ([api_conventions.md](../api_conventions.md)):
     and immediately loading `buf[head]` let GCC fold `movslq 0x10(%rax), %r8`,
     causing a store-to-load forwarding stall (~`2.02 µs`–`2.09 µs` per 1000
     ops). Switching to monotonic `(head, tail)` with `head & mask` indexing and
-    updating `head`/`tail` before `buf.unsafe_set`/`unsafe_get` halved both
-    `sliding_window_1000` and `push_pop_1000` to **`1.00 µs`** (**1.79×** and
-    **1.52×** faster than `core/deque`).
-  - **`wasm` & `wasm-gc`**: Single-field updates reach **`1.99 µs`** (`3.73×`)
-    on `wasm` and **`1.28 µs`** (`5.33×`) on `wasm-gc` for `push_pop_1000`.
+    updating `head`/`tail` before `buf.unsafe_set`/`unsafe_get` brought
+    `sliding_window_1000` to **`1.04 µs`** (**1.97×** faster than `core/deque`)
+    and `push_pop_1000` to **`1.07 µs`** (**1.58×** faster than `core/deque`).
+  - **`wasm` & `wasm-gc`**: Single-field updates reach **`2.18 µs`** (`3.30×`)
+    on `wasm` and **`1.29 µs`** (`5.44×`) on `wasm-gc` for `push_pop_1000`.
   - **`js`**: Signed `Int32` two's-complement arithmetic avoids `BigInt` and
     unsigned coercion overhead on V8, beating `core/deque` across the 5
     benchmark workloads.
@@ -62,13 +62,12 @@ Sequence & Buffer vocabulary ([api_conventions.md](../api_conventions.md)):
   - **Zero-clear bulk export**: Avoiding `dst.resize(old + n, 0)` +
     `Array::unsafe_blit_fixed` in favor of `dst.reserve_capacity` +
     `dst.append(buf[start:end])` eliminated the redundant zero-fill pass and
-    sped up `native` `append_to_1024` by **9.21×** (`248.89 ns` -> **`27.02 ns`**,
-    ~`37.9 GB/s`) and `read_until_into_512` by **3.33×** (`166.41 ns` ->
-    **`50.02 ns`**).
+    kept `native` `append_to_1024` at **`29.60 ns`** (~`34.6 GB/s`) and
+    `read_until_into_512` at **`52.12 ns`**.
   - **Cross-wrap `@memscan` dispatch**: `find_byte`, `find_byte2`, `find_any`,
     `count_byte`, and `is_valid_ascii` scan at most two contiguous physical
     views with zero copies, inheriting `V128` 32-byte SIMD on `wasm`/`native`
-    (`106.07 ns` on `native`, `149.63 ns` on `wasm` — **17.0×–34.9×** faster
+    (`108.45 ns` on `native`, `153.77 ns` on `wasm` — **17.3×–36.7×** faster
     than naive per-byte ring indexing) and 8×/4× unrolled scalar loops on
     `wasm-gc`/`js`.
 
@@ -90,7 +89,7 @@ Sequence & Buffer vocabulary ([api_conventions.md](../api_conventions.md)):
     `ByteRing::write_overwrite` across non-evicting, partial-evicting, and
     `src_len >= max_cap` cases.
   - Scope note: `RingBuf` and `ByteRing` contain `mut` fields (`head`, `tail`),
-    which `moonc-prove 1.0.0-rc1` (`[4207]`) does not yet allow inside
+    which `moonc-prove 1.0.0-rc2` (`[4207]`) does not yet allow inside
     contracted methods. Both types are verified by whitebox `0x7FFF_FFFF`
     signed wrap-around tests, differential fuzz suites across power-of-two and
     non-power-of-two capacities, and 100% line coverage across the 4 targets.
@@ -98,44 +97,45 @@ Sequence & Buffer vocabulary ([api_conventions.md](../api_conventions.md)):
 ## 4. 4-Backend `--release` Benchmarks (WSL2 Local)
 
 Environment: **AMD Ryzen 7 7840HS** (16 CPUs), `Linux 6.18.58.1-microsoft-standard-WSL2`,
-MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/ring --target all --release`.
+MoonBit `v1.0.0-rc2+ca74ebe6d`, `moon bench -p ihb2032/tervyx/ring --target all --release`.
 
 ### `RingBuf[Int32]` vs `core/deque`
 
 | Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_ring_buf_sliding_window_1000` | `5.68 µs` | `1.13 µs` | `2.12 µs` | `1.00 µs` |
-| `bench_core_deque_sliding_window_1000` | `6.37 µs` | `1.88 µs` | `2.90 µs` | `1.79 µs` |
-| `bench_ring_buf_push_pop_1000` | `1.99 µs` | `1.28 µs` | `2.23 µs` | `1.00 µs` |
-| `bench_core_deque_push_pop_1000` | `7.43 µs` | `6.82 µs` | `2.55 µs` | `1.52 µs` |
-| `bench_ring_buf_random_get_1000` | `1.62 µs` | `1.51 µs` | `1.42 µs` | `1.07 µs` |
-| `bench_core_deque_random_get_1000` | `2.96 µs` | `1.52 µs` | `1.67 µs` | `1.01 µs` |
-| `bench_ring_buf_append_to_256` | `52.24 ns` | `33.91 ns` | `267.57 ns` | `27.99 ns` |
-| `bench_core_deque_to_array_256` | `649.48 ns` | `348.08 ns` | `455.98 ns` | `221.71 ns` |
-| `bench_ring_buf_each_256` | `388.80 ns` | `129.03 ns` | `235.19 ns` | `385.85 ns` |
-| `bench_core_deque_each_256` | `1.18 µs` | `1.22 µs` | `809.24 ns` | `454.43 ns` |
+| `bench_ring_buf_sliding_window_1000` | `6.16 µs` | `1.15 µs` | `2.25 µs` | `1.04 µs` |
+| `bench_core_deque_sliding_window_1000` | `6.90 µs` | `2.05 µs` | `3.08 µs` | `2.05 µs` |
+| `bench_ring_buf_push_pop_1000` | `2.18 µs` | `1.29 µs` | `2.40 µs` | `1.07 µs` |
+| `bench_core_deque_push_pop_1000` | `7.19 µs` | `7.02 µs` | `2.74 µs` | `1.69 µs` |
+| `bench_ring_buf_random_get_1000` | `1.64 µs` | `1.56 µs` | `1.60 µs` | `1.11 µs` |
+| `bench_core_deque_random_get_1000` | `3.26 µs` | `1.53 µs` | `2.04 µs` | `1.07 µs` |
+| `bench_ring_buf_append_to_256` | `57.03 ns` | `35.94 ns` | `404.14 ns` | `29.11 ns` |
+| `bench_core_deque_to_array_256` | `652.71 ns` | `352.84 ns` | `531.64 ns` | `233.13 ns` |
+| `bench_ring_buf_each_256` | `145.72 ns` | `138.70 ns` | `203.93 ns` | `95.15 ns` |
+| `bench_core_deque_each_256` | `1.27 µs` | `1.23 µs` | `909.71 ns` | `482.99 ns` |
 
 ### `ByteRing` vs `core/buffer` & Naive Ring Scan
 
 | Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_byte_ring_stream_write_read_4096` | `381.91 ns` | `291.84 ns` | `9.13 µs` | `230.27 ns` |
-| `bench_core_buffer_write_reset_4096` | `847.18 ns` | `489.24 ns` | `30.27 µs` | `312.75 ns` |
-| `bench_byte_ring_find_byte_wrapped_4096` | `149.63 ns` | `1.12 µs` | `1.35 µs` | `106.07 ns` |
-| `bench_byte_ring_find_byte_naive_4096` | `5.22 µs` | `3.33 µs` | `2.82 µs` | `1.80 µs` |
-| `bench_byte_ring_read_until_into_512` | `76.56 ns` | `237.95 ns` | `1.38 µs` | `50.02 ns` |
-| `bench_byte_ring_write_overwrite_4096` | `203.21 ns` | `218.34 ns` | `4.03 µs` | `100.00 ns` |
-| `bench_byte_ring_append_to_1024` | `46.10 ns` | `33.50 ns` | `1.23 µs` | `27.02 ns` |
+| `bench_byte_ring_stream_write_read_4096` | `404.45 ns` | `294.01 ns` | `9.87 µs` | `241.28 ns` |
+| `bench_core_buffer_write_reset_4096` | `923.38 ns` | `566.72 ns` | `33.85 µs` | `350.56 ns` |
+| `bench_byte_ring_find_byte_wrapped_4096` | `153.77 ns` | `1.15 µs` | `1.36 µs` | `108.45 ns` |
+| `bench_byte_ring_find_byte_naive_4096` | `5.64 µs` | `3.26 µs` | `3.10 µs` | `1.88 µs` |
+| `bench_byte_ring_read_until_into_512` | `83.03 ns` | `200.50 ns` | `1.81 µs` | `52.12 ns` |
+| `bench_byte_ring_write_overwrite_4096` | `224.81 ns` | `227.78 ns` | `4.90 µs` | `107.09 ns` |
+| `bench_byte_ring_append_to_1024` | `48.58 ns` | `38.76 ns` | `1.46 µs` | `29.60 ns` |
 
 ### Takeaways & Guidance
 
 - **`RingBuf`**: Beats `core/deque` across the 4 targets on sliding windows
-  (**1.12×–1.79×**), bounded push/pop (**1.14×–5.33×**), contiguous `each`
-  (**1.18×–9.46×**), and bulk `append_to` (**1.70×–12.43×**).
+  (**1.12×–1.97×**), bounded push/pop (**1.14×–5.44×**), contiguous `each`
+  (**4.46×–8.87×**, down to `95.15 ns` on `native` and `145.72 ns` on `wasm`),
+  and bulk `append_to` (**1.32×–11.45×**).
 - **`ByteRing`**: Beats `core/buffer` on 4 KiB streaming write/read cycles
-  across the 4 targets (`js` **3.32×**, `wasm` **2.22×**, `wasm-gc` **1.68×**,
-  `native` **1.36×**); cross-wrap `find_byte` beats naive circular indexing by
-  **34.9×** on `wasm`, **17.0×** on `native` (`106.07 ns`), **2.97×** on
-  `wasm-gc`, and **2.09×** on `js`; 512 B end-to-end write + delimiter scan +
-  frame extract (`read_until_into`) runs in **`50.02 ns`** on `native` and
-  **`76.56 ns`** on `wasm`.
+  across the 4 targets (`js` **3.43×**, `wasm` **2.28×**, `wasm-gc` **1.93×**,
+  `native` **1.45×**); cross-wrap `find_byte` beats naive circular indexing by
+  **36.7×** on `wasm`, **17.3×** on `native` (`108.45 ns`), **2.83×** on
+  `wasm-gc`, and **2.28×** on `js`; 512 B end-to-end write + delimiter scan +
+  frame extract (`read_until_into`) runs in **`52.12 ns`** on `native` and
+  **`83.03 ns`** on `wasm`.

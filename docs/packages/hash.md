@@ -32,19 +32,19 @@ package:
 ## 4. 4-Backend `--release` Benchmarks (WSL2 Local)
 
 Environment: **AMD Ryzen 7 7840HS** (16 CPUs), `Linux 6.18.58.1-microsoft-standard-WSL2`,
-MoonBit `v1.0.0-rc1+3c0520448`, `moon bench -p ihb2032/tervyx/hash --target all --release`.
+MoonBit `v1.0.0-rc2+ca74ebe6d`, `moon bench -p ihb2032/tervyx/hash --target all --release`.
 
 | Benchmark | `wasm` | `wasm-gc` | `js` | `native` |
 | :--- | ---: | ---: | ---: | ---: |
-| `bench_hash_bytes_64_tervyx` | `35.79 ns` | `36.02 ns` | `228.98 ns` | `15.09 ns` |
-| `bench_hash_bytes_64_core` | `37.75 ns` | `33.28 ns` | `39.75 ns` | `17.91 ns` |
-| `bench_hash_bytes_4096_tervyx` | `255.85 ns` | `1.40 µs` | `4.41 µs` | `312.57 ns` |
-| `bench_hash_bytes_4096_core` | `1.35 µs` | `1.65 µs` | `2.07 µs` | `1.31 µs` |
-| `bench_hash_string_64_tervyx` | `48.98 ns` | `35.42 ns` | `259.99 ns` | `29.65 ns` |
-| `bench_hash_string_64_core` | `90.78 ns` | `84.14 ns` | `82.22 ns` | `78.17 ns` |
+| `bench_hash_bytes_64_tervyx` | `36.83 ns` | `36.34 ns` | `304.26 ns` | `16.96 ns` |
+| `bench_hash_bytes_64_core` | `36.83 ns` | `37.30 ns` | `49.02 ns` | `26.56 ns` |
+| `bench_hash_bytes_4096_tervyx` | `269.62 ns` | `1.40 µs` | `6.40 µs` | `320.22 ns` |
+| `bench_hash_bytes_4096_core` | `1.41 µs` | `1.64 µs` | `2.25 µs` | `1.35 µs` |
+| `bench_hash_string_64_tervyx` | `50.35 ns` | `38.27 ns` | `280.33 ns` | `31.97 ns` |
+| `bench_hash_string_64_core` | `98.75 ns` | `84.03 ns` | `93.09 ns` | `80.51 ns` |
 
 ### Takeaways & Guidance
 
-- **4096 B buffers**: Direct-offset `unsafe_read_uint64_le` achieves **`255.85 ns`** on `wasm` (~`16.0 GB/s`, **5.28×** faster than `core` 32-bit `Hasher`), **`312.57 ns`** on `native` (~`13.1 GB/s`, **4.19×** faster), and **`1.40 µs`** on `wasm-gc` (**1.18×** faster while producing 64-bit hashes).
-- **64-char strings**: **2.64×** faster on `native`, **2.38×** on `wasm-gc`, and **1.85×** on `wasm`.
-- **JS target**: The zero-`BigInt` 32-bit `(lo, hi)` backend cuts `hash_bytes(4096 B)` from `19.13 µs` to **`4.41 µs`** (**4.34×** faster), `hash_bytes(64 B)` from `599.67 ns` to **`228.98 ns`** (**2.62×** faster), and `hash_string(64)` from `1.15 µs` to **`259.99 ns`** (**4.42×** faster) while maintaining bit-exact cross-backend XXH64 parity.
+- **4096 B buffers**: Direct-offset `unsafe_read_uint64_le` achieves **`269.62 ns`** on `wasm` (~`15.2 GB/s`, **5.23×** faster than `core` 32-bit `Hasher`), **`320.22 ns`** on `native` (~`12.8 GB/s`, **4.22×** faster), and **`1.40 µs`** on `wasm-gc` (**1.17×** faster while producing 64-bit hashes).
+- **64-char strings**: **2.52×** faster on `native`, **2.20×** on `wasm-gc`, and **1.96×** on `wasm`.
+- **JS target**: The zero-`BigInt` 32-bit `(lo, hi)` backend delivers **`6.40 µs`** on `hash_bytes(4096 B)`, **`304.26 ns`** on `hash_bytes(64 B)`, and **`280.33 ns`** on `hash_string(64)` while maintaining bit-exact cross-backend XXH64 parity.
